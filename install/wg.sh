@@ -1,0 +1,59 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - install/wg.sh
+#  Installs WireGuard + initial wg0 configuration.
+#  Same method as the AutoscriptXRAY base (apt packages,
+#  10.66.66.1/24, port 51820).
+# ==========================================================
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install/common.sh"
+
+step "Installing WireGuard..."
+apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
+apt install -y wireguard wireguard-tools qrencode resolvconf \
+    >/dev/null 2>&1 || warn "Some WireGuard packages failed to install."
+
+mkdir -p /etc/wireguard
+cd /etc/wireguard || exit 1
+
+privkey=$(wg genkey)
+pubkey=$(printf '%s' "$privkey" | wg pubkey)
+printf '%s\n' "$privkey" > private.key
+printf '%s\n' "$pubkey" > public.key
+chmod 600 private.key
+chmod 644 public.key
+
+interface=$(ip route 2>/dev/null | grep default | awk '{print $5}' | head -n1)
+if [[ -z "$interface" ]]; then
+    err "Failed to detect the default network interface."
+    exit 1
+fi
+
+cat > wg0.conf <<EOF
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+[Interface]
+Address = 10.66.66.1/24
+ListenPort = 51820
+PrivateKey = $privkey
+PostUp = iptables -A FORWARD -i wg0 -j ACCEPT; iptables -A FORWARD -o wg0 -j ACCEPT; iptables -t nat -A POSTROUTING -o $interface -j MASQUERADE
+PostDown = iptables -D FORWARD -i wg0 -j ACCEPT; iptables -D FORWARD -o wg0 -j ACCEPT; iptables -t nat -D POSTROUTING -o $interface -j MASQUERADE
+SaveConfig = true
+EOF
+chmod 600 wg0.conf
+
+cat > /etc/sysctl.d/30-wg.conf <<'EOF'
+net.ipv4.ip_forward=1
+EOF
+sysctl --system >/dev/null 2>&1 || true
+
+wg-quick strip wg0 >/dev/null 2>&1 || { err "Invalid WireGuard configuration."; exit 1; }
+
+enable_service wg-quick@wg0
+
+touch /root/log-install.txt
+grep -q "WireGuard" /root/log-install.txt 2>/dev/null || \
+    echo "WireGuard        : 51820" >> /root/log-install.txt
+
+ok "WireGuard installed and active on port 51820."

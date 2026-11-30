@@ -1,0 +1,199 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - setup.sh
+#  Main installer. Run as root on a fresh VPS:
+#    git clone https://github.com/PacketBreaker/AutoVPN-Pro.git
+#    cd AutoVPN-Pro && chmod +x setup.sh && ./setup.sh
+#
+#  Design rules learned from real installs:
+#   - every module runs through run_module(): a failed module warns
+#     and the install CONTINUES; the menu is always installed.
+#   - installer logs go to stderr; setup_domain() prints ONLY the
+#     domain on stdout, so it can never corrupt a config value.
+#   - service config files are installed 644 (services running as
+#     DynamicUser cannot read 600 files).
+#   - any `read` under `set -e` must end with `|| true`.
+# ==========================================================
+
+set -u
+# NOTE: no `set -e` here on purpose — run_module() handles failures.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR" || exit 1
+
+source "$SCRIPT_DIR/install/common.sh"
+source "$SCRIPT_DIR/theme.sh"
+
+echo "" > /root/log-install.txt 2>/dev/null || true
+start_time=$(date +%s)
+
+# ---------- root check ----------
+if [[ "${EUID}" -ne 0 ]]; then
+    err "This script must be run as root."
+    exit 1
+fi
+
+# ---------- virtualization check ----------
+if [[ "$(systemd-detect-virt 2>/dev/null)" == "openvz" ]]; then
+    err "OpenVZ is not supported. Use KVM/VMware."
+    exit 1
+fi
+
+clear
+theme_banner "INSTALLATION"
+echo ""
+step "AutoVPN-Pro installer starting."
+step "Repository: $REPO_URL"
+
+# ---------- /etc/hosts fix ----------
+localip=$(hostname -I 2>/dev/null | awk '{print $1}')
+hostname_now=$(hostname)
+if ! grep -qw "$hostname_now" /etc/hosts 2>/dev/null; then
+    printf '%s %s\n' "$localip" "$hostname_now" >> /etc/hosts
+fi
+
+# ---------- directories ----------
+mkdir -p /etc/xray /etc/v2ray /etc/vpn/users /var/lib /etc/autoscriptvpn/cache
+for f in domain scdomain; do
+    touch "/etc/xray/$f" "/etc/v2ray/$f" "/root/$f" 2>/dev/null || true
+done
+touch /var/lib/ipvps.conf
+
+# ---------- timezone (UTC, neutral default) ----------
+ln -fs /usr/share/zoneinfo/UTC /etc/localtime 2>/dev/null || true
+
+# ---------- base dependencies ----------
+step "Installing base dependencies..."
+apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
+apt install -y curl wget git screen unzip bzip2 gzip coreutils python3 \
+    python3-pip iptables iptables-persistent netfilter-persistent vnstat \
+    openssl ufw jq socat cron lsof gnupg ca-certificates qrencode \
+    resolvconf >/dev/null 2>&1 || warn "Some base packages failed to install."
+
+# ---------- domain ----------
+clear
+theme_banner "DOMAIN SETUP"
+echo ""
+domain="$(setup_domain)"
+step "Domain set: $domain"
+sleep 1
+
+# ---------- ask about Web UI and Telegram ----------
+INSTALL_WEBUI="y"
+INSTALL_TELEGRAM="y"
+read -rp "Install the Web UI (login panel)? [Y/n]: " _ans || true
+[[ "${_ans,,}" == "n" ]] && INSTALL_WEBUI="n"
+read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || true
+[[ "${_ans,,}" == "n" ]] && INSTALL_TELEGRAM="n"
+
+# ---------- run installer modules ----------
+run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
+run_module "Xray Core + SSL"     "$SCRIPT_DIR/install/xray.sh"
+run_module "SSH + WebSocket"     "$SCRIPT_DIR/install/ssh.sh"
+run_module "WireGuard"           "$SCRIPT_DIR/install/wg.sh"
+run_module "UDP ZiVPN"           "$SCRIPT_DIR/install/zivpn.sh"
+run_module "OpenVPN"             "$SCRIPT_DIR/install/openvpn.sh"
+run_module "SlowDNS (DNSTT)"     "$SCRIPT_DIR/install/slowdns.sh"
+run_module "HAProxy"             "$SCRIPT_DIR/install/haproxy.sh"
+if [[ "$INSTALL_WEBUI" == "y" ]]; then
+    run_module "Web UI"          "$SCRIPT_DIR/install/webui.sh"
+fi
+if [[ "$INSTALL_TELEGRAM" == "y" ]]; then
+    run_module "Telegram Bot"    "$SCRIPT_DIR/install/telegram.sh"
+fi
+run_module "Account Limits"      "$SCRIPT_DIR/install/limits.sh"
+
+# ---------- install menu, sub-menus, tools (ALWAYS, even on failures) ----------
+step "Installing the menu and tools..."
+mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,tools,webui}
+
+cp -f "$SCRIPT_DIR/theme.sh" /etc/autoscriptvpn/theme.sh
+cp -f "$SCRIPT_DIR/lib.sh"   /etc/autoscriptvpn/lib.sh
+cp -f "$SCRIPT_DIR/menu.sh"  /etc/autoscriptvpn/menu.sh
+cp -f "$SCRIPT_DIR/uninstall.sh" /etc/autoscriptvpn/uninstall.sh
+cp -rf "$SCRIPT_DIR/ssh/"*  /etc/autoscriptvpn/ssh/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/xray/"* /etc/autoscriptvpn/xray/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/wg/"*   /etc/autoscriptvpn/wg/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/udp/"*  /etc/autoscriptvpn/udp/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/tools/"* /etc/autoscriptvpn/tools/ 2>/dev/null || true
+if [[ -d "$SCRIPT_DIR/webui" ]]; then
+    cp -rf "$SCRIPT_DIR/webui/"* /etc/autoscriptvpn/webui/ 2>/dev/null || true
+fi
+
+# Repo checkouts lose the exec bit — make sure every installed tool is
+# executable, otherwise the menu reports "not found" for it.
+chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
+          /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
+          /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
+          2>/dev/null || true
+chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
+
+# Menu entry points
+install -m 755 "$SCRIPT_DIR/menu.sh" /usr/bin/menu
+install -m 755 "$SCRIPT_DIR/menu.sh" /usr/local/bin/vpn
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn tools-menu; do
+    src=""
+    for d in ssh xray wg udp tools; do
+        [[ -f "$SCRIPT_DIR/$d/$m" ]] && src="$SCRIPT_DIR/$d/$m"
+    done
+    [[ -n "$src" ]] && install -m 755 "$src" "/usr/bin/$m"
+done
+for t in backup.sh speedtest.sh domain.sh running.sh list-users.sh online.sh; do
+    [[ -f "$SCRIPT_DIR/tools/$t" ]] && install -m 755 "$SCRIPT_DIR/tools/$t" "/usr/bin/$t"
+done
+
+# Verify the copyright line survived in every installed file.
+for f in /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh \
+         /etc/autoscriptvpn/menu.sh /etc/autoscriptvpn/uninstall.sh; do
+    verify_copyright "$f"
+done
+
+# ---------- install marker ----------
+mkdir -p /etc/vpn
+printf 'AutoVPN-Pro installed %s\n' "$(date -u +%F)" > /etc/vpn/.autovpn-installed
+
+# ---------- auto menu on root login ----------
+cat > /root/.profile <<'EOF'
+if [ "$BASH" ]; then
+    if [ -f ~/.bashrc ]; then
+        . ~/.bashrc
+    fi
+fi
+
+clear
+menu
+EOF
+chmod 644 /root/.profile
+
+# ---------- finish ----------
+end_time=$(date +%s)
+elapsed=$(( end_time - start_time ))
+
+clear
+theme_banner "INSTALLATION DONE"
+echo ""
+echo -e " SSH / SSH WS / SSL : INSTALLED"
+echo -e " Xray (VMess/VLESS/Trojan/Shadowsocks) : INSTALLED"
+echo -e " WireGuard           : INSTALLED"
+echo -e " UDP ZiVPN           : INSTALLED"
+echo -e " OpenVPN             : INSTALLED"
+echo -e " SlowDNS (DNSTT)     : INSTALLED"
+echo -e " HAProxy             : INSTALLED (front door disabled by default)"
+echo -e " Web UI              : ${INSTALL_WEBUI}"
+echo -e " Telegram Bot        : ${INSTALL_TELEGRAM}"
+echo ""
+echo -e " Installation time   : $(( elapsed / 60 )) minutes $(( elapsed % 60 )) seconds"
+echo ""
+if [[ ${#FAILED_MODULES[@]} -gt 0 ]]; then
+    warn "These modules failed (the menu was still installed):"
+    for m in "${FAILED_MODULES[@]}"; do echo "  - $m"; done
+    echo "Re-run the matching install/<module>.sh script to retry one."
+    echo ""
+fi
+theme_footer
+echo ""
+echo -e "Open the menu any time with:  menu   (or: vpn)"
+echo -e "Web UI (if installed):       https://<your-domain>/panel/"
+echo -e "A reboot is recommended:     reboot"
+echo ""

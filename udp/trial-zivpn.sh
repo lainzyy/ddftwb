@@ -1,0 +1,30 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - udp/trial-zivpn.sh — 1-day trial ZiVPN user.
+DB="/etc/zivpn/users.db"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/udp ]] && DIR=/etc/autoscriptvpn/udp
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+
+clear
+theme_banner "TRIAL ZIVPN USER"
+echo ""
+user="trial$(date +%H%M%S)"
+exp=$(date -d "1 day" +%Y-%m-%d)
+echo "$user $exp" >> "$DB"
+user_record "$user" "zivpn" "" "$exp" "1" "1"
+bash "$DIR/rebuild-config.sh"
+DOMAIN=$(cat /etc/xray/domain 2>/dev/null || get_public_ip)
+echo "Username : $user"
+echo "Password : $user"
+echo "Expired  : $exp (trial: 1 GB, 1 connection)"
+echo "Host     : $DOMAIN"
+echo "UDP Port : 5667"
+echo ""
+pause
+exec m-zivpn

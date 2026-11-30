@@ -1,0 +1,123 @@
+<!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ PRODUCT }} - {% block title %}Dashboard{% endblock %}</title>
+<style>
+  :root {
+    --violet: #7b2ff7;
+    --magenta: #ff2fb3;
+    --gold: #f5c542;
+    --bg: #0f0a1e;
+    --card: #1a1233;
+    --card-border: #3b2a6b;
+    --text: #f2eefc;
+    --muted: #b9a8e0;
+    --green: #2fd47a;
+    --red: #ff4d6d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: linear-gradient(135deg, #0f0a1e 0%, #241040 55%, #3d0f4a 100%);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header {
+    background: linear-gradient(90deg, var(--violet), var(--magenta));
+    padding: 16px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  header h1 { margin: 0; font-size: 1.5rem; letter-spacing: 1px; }
+  header h1 span { color: var(--gold); }
+  nav a {
+    color: #fff; text-decoration: none; margin: 0 8px;
+    font-weight: 600; padding: 6px 10px; border-radius: 6px;
+  }
+  nav a:hover { background: rgba(255,255,255,0.2); }
+  nav a.active { background: rgba(0,0,0,0.25); }
+  main { max-width: 1100px; margin: 24px auto; padding: 0 16px 40px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.35);
+  }
+  .card h2 { margin-top: 0; color: var(--gold); font-size: 1.2rem; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--card-border); }
+  th { color: var(--gold); }
+  .badge {
+    display: inline-block; padding: 2px 10px; border-radius: 20px;
+    font-size: 0.85rem; font-weight: 700;
+  }
+  .badge.active { background: var(--green); color: #062b16; }
+  .badge.inactive { background: var(--red); color: #fff; }
+  .badge.unknown { background: #888; color: #fff; }
+  .flash { padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-weight: 600; }
+  .flash.success { background: #123d26; border: 1px solid var(--green); }
+  .flash.error { background: #45101c; border: 1px solid var(--red); }
+  label { display: block; margin: 10px 0 4px; color: var(--muted); font-weight: 600; }
+  input[type=text], input[type=password], input[type=number], select, textarea {
+    width: 100%; padding: 9px 10px; border-radius: 8px;
+    border: 1px solid var(--card-border);
+    background: #241a45; color: var(--text); font-size: 1rem;
+  }
+  textarea { min-height: 120px; font-family: monospace; }
+  button, .btn {
+    background: linear-gradient(90deg, var(--violet), var(--magenta));
+    color: #fff; border: none; padding: 9px 18px; border-radius: 8px;
+    font-weight: 700; cursor: pointer; font-size: 0.95rem;
+    text-decoration: none; display: inline-block;
+  }
+  button:hover, .btn:hover { opacity: 0.85; }
+  button.danger { background: var(--red); }
+  button.ghost { background: #2c2150; border: 1px solid var(--card-border); }
+  form.inline { display: inline; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+  .stat { text-align: center; }
+  .stat .num { font-size: 2rem; font-weight: 800; color: var(--gold); }
+  .stat .label { color: var(--muted); }
+  .note { color: var(--muted); font-size: 0.9rem; }
+  footer {
+    text-align: center; padding: 20px; color: var(--muted);
+    border-top: 1px solid var(--card-border); font-size: 0.9rem;
+  }
+  .mono { font-family: monospace; word-break: break-all; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{ PRODUCT }} <span>// VPN Panel</span></h1>
+  {% if session.get('logged_in') %}
+  <nav>
+    <a href="{{ url_for('dashboard') }}">Dashboard</a>
+    <a href="{{ url_for('users_page') }}">Users</a>
+    <a href="{{ url_for('usage_page') }}">Usage</a>
+    <a href="{{ url_for('services_page') }}">Services</a>
+    <a href="{{ url_for('online_page') }}">Online</a>
+    <a href="{{ url_for('tools_page') }}">Tools</a>
+    <a href="{{ url_for('logout') }}">Logout ({{ session.get('username') }})</a>
+  </nav>
+  {% endif %}
+</header>
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="flash {{ category }}">{{ message }}</div>
+    {% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer>{{ COPYRIGHT }}</footer>
+</body>
+</html>

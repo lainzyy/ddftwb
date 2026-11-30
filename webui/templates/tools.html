@@ -1,0 +1,118 @@
+<!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
+{% extends "base.html" %}
+{% block title %}Tools{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Edit Ports</h2>
+  <p class="note">Ports are stored in /etc/vpn/ports.conf (KEY=VALUE). Changing a port restarts the affected service.</p>
+  <form method="post" action="{{ url_for('edit_ports') }}">
+    {% for key, value in ports.items() %}
+    <label for="port_{{ key }}">{{ key }}</label>
+    <input type="number" id="port_{{ key }}" name="port_{{ key }}" min="1" max="65535" value="{{ value }}" required>
+    {% else %}
+    <p>No ports configured yet.</p>
+    {% endfor %}
+    <div style="margin-top: 16px;"><button type="submit">Save Ports</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Certificate</h2>
+  <p class="note">Renews the TLS certificate for the configured domain ({{ domain or 'no domain set' }}).</p>
+  <form method="post" action="{{ url_for('renew_cert') }}" onsubmit="return confirm('Renew the certificate for {{ domain }}?');">
+    <button type="submit">Renew Certificate</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Speed Test</h2>
+  {% if speedtest_available %}
+  <p class="note">Runs <span class="mono">speedtest --simple</span> on the server.</p>
+  <form method="post" action="{{ url_for('speedtest') }}">
+    <button type="submit">Run Speed Test</button>
+  </form>
+  {% else %}
+  <p class="note">speedtest is not installed. Install it with: <span class="mono">apt install speedtest-cli</span> (or download the official Speedtest CLI) and try again.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Enable / Disable a Service</h2>
+  <form method="post" action="{{ url_for('service_toggle') }}">
+    <label for="toggle_service">Service</label>
+    <select id="toggle_service" name="service">
+      <option value="xray">xray</option>
+      <option value="nginx">nginx</option>
+      <option value="ssh">ssh</option>
+      <option value="dropbear">dropbear</option>
+      <option value="ws-dropbear">ws-dropbear</option>
+      <option value="ws-stunnel">ws-stunnel</option>
+      <option value="udpgw">udpgw</option>
+      <option value="udp-custom">udp-custom</option>
+      <option value="wg-quick@wg0">wg-quick@wg0</option>
+      <option value="zivpn">zivpn</option>
+      <option value="openvpn-server@server">openvpn-server@server</option>
+      <option value="slowdns">slowdns</option>
+      <option value="haproxy">haproxy</option>
+      <option value="autovpn-webui">autovpn-webui</option>
+      <option value="autovpn-telegram">autovpn-telegram</option>
+    </select>
+    <label for="toggle_action">Action</label>
+    <select id="toggle_action" name="action">
+      <option value="enable">Enable</option>
+      <option value="disable">Disable</option>
+    </select>
+    <div style="margin-top: 16px;"><button type="submit">Apply</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>SSH Banner (/etc/issue.net)</h2>
+  <form method="post" action="{{ url_for('edit_banner') }}">
+    <label for="banner">Banner text</label>
+    <textarea id="banner" name="banner">{{ banner }}</textarea>
+    <div style="margin-top: 16px;"><button type="submit">Save Banner</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Telegram Settings</h2>
+  <p class="note">Bot token and chat ID are stored in /etc/vpn/telegram.conf (mode 600). The current token is never shown. Leave the token blank to keep the existing one. Saving restarts the autovpn-telegram service.</p>
+  <p class="note">Telegram is currently: <strong>{{ 'configured' if telegram_configured else 'not configured' }}</strong></p>
+  <form method="post" action="{{ url_for('edit_telegram') }}">
+    <label for="bot_token">Bot Token (leave blank to keep current)</label>
+    <input type="password" id="bot_token" name="bot_token" autocomplete="off">
+    <label for="chat_id">Chat ID</label>
+    <input type="text" id="chat_id" name="chat_id" autocomplete="off">
+    <div style="margin-top: 16px;"><button type="submit">Save Telegram Settings</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Domain Settings</h2>
+  <p class="note">Changing the domain updates /etc/xray/domain and restarts Xray and Nginx.</p>
+  <form method="post" action="{{ url_for('edit_domain') }}" onsubmit="return confirm('Change the domain to the value entered? Xray and Nginx will restart.');">
+    <label for="domain">Domain</label>
+    <input type="text" id="domain" name="domain" value="{{ domain }}" required>
+    <div style="margin-top: 16px;"><button type="submit">Save Domain</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Backup</h2>
+  <p class="note">Creates a zip of /etc/xray, /etc/vpn and /etc/wireguard at /root/backup-autovpn-pro.zip.</p>
+  <form method="post" action="{{ url_for('backup') }}" onsubmit="return confirm('Create a backup now?');">
+    <button type="submit">Create Backup</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Restore</h2>
+  <p class="note">Upload a backup zip. It will be extracted over /etc and Xray will restart.</p>
+  <form method="post" action="{{ url_for('restore') }}" enctype="multipart/form-data" onsubmit="return confirm('Restore from this backup? Current config will be overwritten.');">
+    <label for="backup_file">Backup zip file</label>
+    <input type="file" id="backup_file" name="backup_file" accept=".zip" required>
+    <div style="margin-top: 16px;"><button type="submit" class="danger">Restore Backup</button></div>
+  </form>
+</div>
+{% endblock %}

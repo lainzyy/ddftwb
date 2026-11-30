@@ -1,0 +1,68 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - wg/wg-add.sh — add a WireGuard account.
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+
+[[ -f /etc/wireguard/wg0.conf ]] || { echo "WireGuard is not installed!"; exit 1; }
+
+read -rp "Enter username: " user
+valid_username "$user" || { echo "Invalid username!"; exit 1; }
+grep -q "^# $user$" /etc/wireguard/wg0.conf && { echo "User already exists!"; exit 1; }
+
+priv_key=$(wg genkey)
+pub_key=$(printf '%s' "$priv_key" | wg pubkey)
+psk=$(wg genpsk)
+
+last_ip=$(grep "^AllowedIPs = 10\.66\.66\." /etc/wireguard/wg0.conf \
+    | tail -n1 | awk '{print $3}' | cut -d'.' -f4 | cut -d'/' -f1)
+[[ -z "$last_ip" ]] && last_ip=1
+next_ip=$((last_ip + 1))
+(( next_ip > 254 )) && { echo "IP pool exhausted!"; exit 1; }
+client_ip="10.66.66.${next_ip}/32"
+
+mkdir -p /etc/wireguard/clients
+client_config="/etc/wireguard/clients/$user.conf"
+
+server_ip=$(get_public_ip)
+[[ -z "$server_ip" || "$server_ip" == "N/A" ]] && { echo "Failed to get server IP!"; exit 1; }
+server_port=$(grep ListenPort /etc/wireguard/wg0.conf | awk '{print $3}')
+server_pubkey=$(wg show wg0 public-key)
+
+printf '\n# %s\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s\n' \
+    "$user" "$pub_key" "$psk" "$client_ip" >> /etc/wireguard/wg0.conf
+
+cat > "$client_config" <<EOF
+[Interface]
+PrivateKey = $priv_key
+Address = $client_ip
+DNS = 1.1.1.1
+
+[Peer]
+PublicKey = $server_pubkey
+PresharedKey = $psk
+Endpoint = $server_ip:$server_port
+AllowedIPs = 0.0.0.0/0, ::/0
+PersistentKeepalive = 25
+EOF
+chmod 600 "$client_config"
+
+qrencode -o "/etc/wireguard/clients/${user}.png" < "$client_config" 2>/dev/null || true
+
+wg-quick strip wg0 >/dev/null 2>&1 || { echo "Invalid WireGuard configuration!"; exit 1; }
+systemctl restart wg-quick@wg0
+sleep 2
+systemctl is-active --quiet wg-quick@wg0 || { echo "WireGuard failed to restart!"; exit 1; }
+
+user_record "$user" "wireguard" "" "unlimited" "0" "0"
+
+echo ""
+echo "WireGuard account '$user' created successfully!"
+echo "Config:"
+cat "$client_config"
+echo ""
+echo "QR Code (scan with the WireGuard app):"
+qrencode -t ansiutf8 < "$client_config" 2>/dev/null || true
+pause
+exec m-wg

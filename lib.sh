@@ -1,0 +1,248 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - lib.sh
+#  Shared runtime library for the menu, sub-menus and tools.
+#  Installed to /etc/autoscriptvpn/lib.sh by setup.sh.
+#  Sourced by menu.sh, xray/*.sh, ssh/*.sh, wg/*.sh, udp/*.sh
+#  and tools/*.sh — never run directly.
+# ==========================================================
+
+VPN_DIR="/etc/vpn"
+USERS_DIR="/etc/vpn/users"
+XRAY_CONFIG="/etc/xray/config.json"
+XRAY_LOG="/var/log/xray/access.log"
+COPYRIGHT_LINE="Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+
+mkdir -p "$USERS_DIR" 2>/dev/null || true
+
+# ---------- validation ----------
+valid_username() { [[ "$1" =~ ^[a-zA-Z0-9_-]{3,32}$ ]]; }
+valid_uuid() { [[ "${1,,}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; }
+new_uuid() { cat /proc/sys/kernel/random/uuid; }
+
+# ---------- user records (shared by CLI, web UI and Telegram bot) ----------
+# user_record USERNAME PROTOCOL UUID EXPIRY DATA_GB CONN_LIMIT
+user_record() {
+    local user="$1" proto="$2" uuid="$3" exp="$4" gb="$5" conn="$6"
+    mkdir -p "$USERS_DIR"
+    cat > "$USERS_DIR/$user.json" <<EOF
+{
+  "username": "$user",
+  "protocol": "$proto",
+  "uuid": "$uuid",
+  "expiry": "$exp",
+  "data_limit_gb": ${gb:-0},
+  "conn_limit": ${conn:-0},
+  "created": "$(date +%F)"
+}
+EOF
+    chmod 600 "$USERS_DIR/$user.json"
+}
+
+user_field() {  # user_field USERNAME FIELD -> value (or empty)
+    [[ -f "$USERS_DIR/$1.json" ]] || return 1
+    if command -v jq >/dev/null 2>&1; then
+        jq -r --arg f "$2" '.[$f] // empty' "$USERS_DIR/$1.json" 2>/dev/null
+    else
+        grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$USERS_DIR/$1.json" \
+            | head -n1 | sed 's/^"[^"]*":[[:space:]]*"//; s/"$//'
+    fi
+}
+
+user_delete_record() { rm -f "$USERS_DIR/$1.json"; }
+
+# list_users PROTOCOL -> "username|expiry|uuid" lines, one per user.
+# Reads the Xray config (source of truth for clients) and merges the
+# record files so expiry/limits are shown. One line per real user —
+# a user with several protocol inbounds is listed ONCE.
+list_users() {
+    local proto="$1" tag_prefix=""
+    case "$proto" in
+        vmess) tag_prefix="vmess" ;;
+        vless) tag_prefix="vless" ;;
+        trojan) tag_prefix="trojan" ;;
+        ssws) tag_prefix="ssws" ;;
+        ssh) tag_prefix="ssh" ;;
+        *) tag_prefix="$proto" ;;
+    esac
+    if [[ "$proto" == "ssh" ]]; then
+        for f in "$USERS_DIR"/*.json; do
+            [[ -f "$f" ]] || continue
+            local u p e
+            u=$(basename "$f" .json)
+            p=$(user_field "$u" protocol)
+            [[ "$p" == "ssh" ]] || continue
+            e=$(user_field "$u" expiry)
+            printf '%s|%s|\n' "$u" "${e:-unlimited}"
+        done
+        return 0
+    fi
+    if [[ "$proto" == "wireguard" ]]; then
+        grep "^# " /etc/wireguard/wg0.conf 2>/dev/null | awk '{print $2}' | while read -r u; do
+            local e
+            e=$(user_field "$u" expiry)
+            printf '%s|%s|\n' "$u" "${e:-unlimited}"
+        done
+        return 0
+    fi
+    if [[ "$proto" == "zivpn" ]]; then
+        awk '{print $1"|"$2"|"}' /etc/zivpn/users.db 2>/dev/null
+        return 0
+    fi
+    [[ -f "$XRAY_CONFIG" ]] || return 0
+    jq -r --arg p "$tag_prefix" '
+        [.inbounds[] | select(.tag | startswith($p)) | .settings.clients[]?]
+        | unique_by(.email)
+        | .[] | "\(.email)"' "$XRAY_CONFIG" 2>/dev/null | while read -r u; do
+        [[ -n "$u" ]] || continue
+        local e uuid
+        e=$(user_field "$u" expiry); uuid=$(user_field "$u" uuid)
+        printf '%s|%s|%s\n' "$u" "${e:-unlimited}" "${uuid:-}"
+    done
+}
+
+# ---------- Xray config helpers ----------
+# xray_backup — copy config to .bak (called before every edit)
+xray_backup() { cp -f "$XRAY_CONFIG" "$XRAY_CONFIG.bak" 2>/dev/null || true; }
+
+# xray_validate FILE -> 0 when the JSON is valid and xray accepts it
+xray_validate() {
+    jq empty "$1" >/dev/null 2>&1 || return 1
+    xray -test -config "$1" >/dev/null 2>&1 || return 1
+    return 0
+}
+
+# xray_apply TMPFILE — validate, replace, restart; restores backup on failure
+xray_apply() {
+    local tmp="$1"
+    if ! xray_validate "$tmp"; then
+        echo "ERROR: New Xray config is invalid — keeping the old one." >&2
+        rm -f "$tmp"
+        return 1
+    fi
+    mv "$tmp" "$XRAY_CONFIG"
+    chmod 644 "$XRAY_CONFIG"
+    systemctl restart xray 2>/dev/null || true
+    if ! systemctl is-active --quiet xray 2>/dev/null; then
+        echo "ERROR: Xray failed to start — restoring backup." >&2
+        cp -f "$XRAY_CONFIG.bak" "$XRAY_CONFIG"
+        systemctl restart xray 2>/dev/null || true
+        return 1
+    fi
+    return 0
+}
+
+# xray_tags_for PROTOCOL -> space-separated inbound tags
+xray_tags_for() {
+    case "$1" in
+        vmess)  echo "vmess-ws-tls vmess-ws-nontls vmess-grpc" ;;
+        vless)  echo "vless-ws-tls vless-ws-nontls vless-grpc" ;;
+        trojan) echo "trojan-ws-tls trojan-grpc" ;;
+        ssws)   echo "ssws-ws-tls ssws-ws-nontls ssws-grpc" ;;
+        *)      echo "" ;;
+    esac
+}
+
+# xray_client_field PROTOCOL -> client identity field ("id" or "password")
+xray_client_field() {
+    case "$1" in vmess|vless) echo "id" ;; *) echo "password" ;; esac
+}
+
+# ---------- pause ----------
+pause() { read -n 1 -s -r -p "Press any key to continue..." ; echo ""; }
+
+# ==========================================================
+#  ONLINE USERS — REAL counting, no invented numbers.
+#  How each protocol is counted (also documented in README):
+#   SSH:       `who` — real logged-in sshd sessions. A user is online
+#              while at least one sshd session exists for them.
+#   Xray:      /var/log/xray/access.log, last 15 minutes. Xray writes
+#              one "accepted ... [email >> outbound]" line per
+#              connection; distinct emails in the window are online.
+#              This counts users with traffic in the last 15 minutes
+#              (Xray keeps no persistent session table).
+#   WireGuard: `wg show wg0 latest-handshakes` — a peer is online
+#              when its last handshake was within the last 180 seconds.
+#   OpenVPN:   /etc/openvpn/server/openvpn-status.log CLIENT_LIST rows.
+#   ZiVPN / UDP Custom / BadVPN / SlowDNS: no per-user session table
+#              exists, so these report nothing (never a fake number).
+# ==========================================================
+
+# ssh_online_users -> distinct usernames with an active sshd session
+ssh_online_users() {
+    who 2>/dev/null | awk '{print $1}' | sort -u
+}
+
+# ssh_session_count USER -> number of active sessions for that user
+ssh_session_count() {
+    who 2>/dev/null | awk -v u="$1" '$1 == u' | wc -l
+}
+
+# xray_online_users [WINDOW_MINUTES] -> "email|last_ip" lines, distinct emails
+# Xray log timestamps sort lexicographically ("2026/11/30 07:00:00"),
+# so the 15-minute window is a plain string comparison — no awk
+# time functions, works with mawk and gawk alike.
+xray_online_users() {
+    local window="${1:-15}" cutoff
+    [[ -f "$XRAY_LOG" ]] || return 0
+    cutoff=$(date -d "$window minutes ago" "+%Y/%m/%d %H:%M:%S" 2>/dev/null) || return 0
+    awk -v cutoff="$cutoff" '
+        /accepted/ {
+            if (($1" "$2) < cutoff) next;
+            i = index($0, "["); j = index($0, " >>");
+            if (i > 0 && j > i) {
+                em = substr($0, i + 1, j - i - 1);
+                ip = $3; sub(/:[0-9]+$/, "", ip);
+                seen[em] = ip;
+            }
+        }
+        END { for (e in seen) print e"|"seen[e]; }
+    ' "$XRAY_LOG" 2>/dev/null | sort
+}
+
+# wg_online_users -> usernames with a handshake in the last 180 seconds
+wg_online_users() {
+    local now peer key ts user
+    [[ -f /etc/wireguard/wg0.conf ]] || return 0
+    command -v wg >/dev/null 2>&1 || return 0
+    now=$(date +%s)
+    wg show wg0 latest-handshakes 2>/dev/null | while read -r key ts; do
+        [[ "$ts" == "0" ]] && continue
+        if (( now - ts <= 180 )); then
+            user=$(awk -v k="$key" '
+                /^# / { name=$2 }
+                $1 == "PublicKey" && $3 == k { print name; exit }
+            ' /etc/wireguard/wg0.conf)
+            [[ -n "$user" ]] && printf '%s\n' "$user"
+        fi
+    done | sort -u
+}
+
+# openvpn_online_users -> usernames in the OpenVPN status file
+openvpn_online_users() {
+    local f="/etc/openvpn/server/openvpn-status.log"
+    [[ -f "$f" ]] || return 0
+    awk -F, '$1 == "CLIENT_LIST" { print $2 }' "$f" 2>/dev/null | sort -u
+}
+
+# online_count PROTOCOL -> number of real online users for that protocol
+online_count() {
+    case "$1" in
+        ssh)     ssh_online_users | wc -l ;;
+        xray)    xray_online_users | wc -l ;;
+        wireguard) wg_online_users | wc -l ;;
+        openvpn) openvpn_online_users | wc -l ;;
+        *)       echo 0 ;;
+    esac
+}
+
+# total_online -> sum of distinct online users across protocols
+total_online() {
+    local t=0
+    t=$(( t + $(online_count ssh) ))
+    t=$(( t + $(online_count xray) ))
+    t=$(( t + $(online_count wireguard) ))
+    t=$(( t + $(online_count openvpn) ))
+    printf '%s' "$t"
+}

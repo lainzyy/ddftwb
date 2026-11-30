@@ -1,0 +1,16 @@
+# AutoVPN-Pro - Web UI service
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+[Unit]
+Description=AutoVPN-Pro Web UI
+After=network.target xray.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/etc/autoscriptvpn/webui
+ExecStart=/usr/bin/python3 /etc/autoscriptvpn/webui/app.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

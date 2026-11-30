@@ -1,0 +1,78 @@
+<!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="grid">
+  <div class="card stat">
+    <div class="num">{{ total_online }}</div>
+    <div class="label">Users Online (real count)</div>
+  </div>
+  <div class="card stat">
+    <div class="num">{{ counts.values() | sum }}</div>
+    <div class="label">Total Users</div>
+  </div>
+  <div class="card stat">
+    <div class="num">{{ info.ip }}</div>
+    <div class="label">Server IP</div>
+  </div>
+  <div class="card stat">
+    <div class="num" style="font-size: 1.2rem; padding-top: 10px;">{{ info.domain }}</div>
+    <div class="label">Domain</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Server Info</h2>
+  <table>
+    <tr><th>IP Address</th><td>{{ info.ip }}</td></tr>
+    <tr><th>Domain</th><td>{{ info.domain }}</td></tr>
+    <tr><th>Operating System</th><td>{{ info.os }}</td></tr>
+    <tr><th>Uptime</th><td>{{ info.uptime }}</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Users per Protocol</h2>
+  <table>
+    <tr><th>Protocol</th><th>Users in Records</th><th>Users in Xray Config</th></tr>
+    {% for proto in ['vmess', 'vless', 'trojan', 'ssws', 'ssh', 'wireguard', 'zivpn'] %}
+    <tr>
+      <td>{{ proto }}</td>
+      <td>{{ counts.get(proto, 0) }}</td>
+      <td>{{ xray_counts.get(proto, '-') if proto in xray_counts else '-' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>Online Users (Real Counting)</h2>
+  <p class="note">Counting method: SSH from <span class="mono">who</span>; Xray from the access log, last 15 minutes only; WireGuard from handshakes in the last 180 seconds; OpenVPN from its status file. ZiVPN / UDP Custom / BadVPN / SlowDNS have no per-user session data, so they show "-". Nothing is estimated.</p>
+  <table>
+    <tr><th>Protocol</th><th>Online</th><th>Users</th></tr>
+    <tr><td>SSH</td><td>{{ online.ssh | length }}</td><td>{{ online.ssh.keys() | list | join(', ') or '-' }}</td></tr>
+    <tr><td>Xray</td><td>{{ online.xray | length }}</td><td>{{ online.xray.keys() | list | join(', ') or '-' }}</td></tr>
+    <tr><td>WireGuard</td><td>{{ online.wireguard | length }}</td><td>{{ online.wireguard.keys() | list | join(', ') or '-' }}</td></tr>
+    <tr><td>OpenVPN</td><td>{{ online.openvpn | length }}</td><td>{{ online.openvpn.keys() | list | join(', ') or '-' }}</td></tr>
+    <tr><td>ZiVPN / UDP Custom / BadVPN / SlowDNS</td><td>-</td><td>No per-user session data</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Service Status</h2>
+  <table>
+    <tr><th>Service</th><th>Status</th></tr>
+    {% for unit, state in statuses.items() %}
+    <tr>
+      <td>{{ unit }}</td>
+      <td>
+        {% if state == 'active' %}<span class="badge active">active</span>
+        {% elif state == 'inactive' or state == 'failed' %}<span class="badge inactive">{{ state }}</span>
+        {% else %}<span class="badge unknown">{{ state }}</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p style="margin-top: 12px;"><a class="btn" href="{{ url_for('services_page') }}">Manage Services</a></p>
+</div>
+{% endblock %}

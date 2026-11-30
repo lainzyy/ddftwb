@@ -1,0 +1,12 @@
+NOTICE
+
+AutoVPN-Pro
+Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+
+This project is an improved copy of AutoscriptXRAY
+(https://github.com/PacketBreaker/AutoscriptXRAY, MIT licensed).
+It uses the AutoscriptXRAY files and the same release downloads
+(deps-v2) and methods; no release version or download URL was changed.
+
+This project stands on the shoulders of XTLS / Xray-core, BadVPN,
+WireGuard, acme.sh and NGINX.

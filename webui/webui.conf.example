@@ -1,0 +1,22 @@
+# AutoVPN-Pro - Web UI config template
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+#
+# Copy this file to /etc/vpn/webui.conf and fill in the values.
+# Set file permissions to 600 (owner root only).
+# The web UI refuses to start without a valid config and never uses
+# a default password.
+
+# Admin username for the web UI login.
+WEBUI_USER=
+
+# Password hash for the admin user, created with:
+#   python3 -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('YOUR_PASSWORD'))"
+# Never put a plain-text password in this file.
+WEBUI_PASS_HASH=
+
+# Port the web UI listens on. Default: 8080.
+WEBUI_PORT=
+
+# Address the web UI binds to. Default: 127.0.0.1 (local only).
+# Set to 0.0.0.0 only if you serve it behind a reverse proxy.
+WEBUI_BIND=

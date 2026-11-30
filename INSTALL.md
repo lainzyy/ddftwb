@@ -1,0 +1,223 @@
+<!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
+# AutoVPN-Pro — Installation Guide
+
+Complete installation guide for a fresh VPS. Read it once before you start.
+
+## 1. Fresh VPS requirements
+
+| Requirement | Details |
+| ----------- | ------- |
+| OS | Ubuntu 22.04 / 24.04 or Debian 11 / 12 (64-bit). Fresh install, nothing else on it. |
+| RAM | Minimum 1 GB (2 GB recommended if you enable the Web UI). |
+| CPU | 1 vCPU is enough for a small server. |
+| Disk | Minimum 10 GB free. |
+| Access | Root SSH access (log in as `root`, or as a sudo user and switch with `sudo -i`). |
+| Virtualization | KVM or VMware. OpenVZ is **not** supported. |
+| Network | A public IPv4 address. Ports 22, 53, 80, 443, 1194, 51820 and 5667 must be reachable (check your provider's firewall / security group). |
+
+## 2. One-command install
+
+```bash
+apt update -y && apt upgrade -y
+apt install git curl screen sudo -y
+
+git clone https://github.com/PacketBreaker/AutoVPN-Pro.git
+cd AutoVPN-Pro
+
+chmod +x setup.sh
+screen -S setup ./setup.sh
+```
+
+(`screen` keeps the install running if your SSH session drops. Reattach
+with `screen -r setup`.)
+
+The installer:
+
+1. Checks root access and rejects OpenVZ.
+2. Installs base packages.
+3. Asks for your **main domain** (see section 3).
+4. Asks whether to install the Web UI and the Telegram bot.
+5. Installs, in order: Nginx, Xray + SSL certificate, SSH + WebSocket,
+   WireGuard, UDP ZiVPN, OpenVPN, SlowDNS (DNSTT), HAProxy, Web UI,
+   Telegram bot, account limits.
+6. Installs the menu (`menu` / `vpn`) and all sub-menus and tools.
+
+A failed module prints a warning and the install **continues** — the menu
+is always installed. Failed modules are listed at the end; re-run the
+matching `install/<module>.sh` script to retry one.
+
+When the install finishes, a reboot is recommended:
+
+```bash
+reboot
+```
+
+Then log in again — the menu opens automatically — or run `menu` any time.
+
+## 3. Domain setup
+
+### Main domain
+
+You need a domain name whose **A record points at the VPS public IP**.
+Example: `vpn.example.com` → `203.0.113.10`.
+
+- The installer asks for it once and saves it to `/root/domain`,
+  `/etc/xray/domain` and `/etc/v2ray/domain`.
+- The Let's Encrypt certificate is issued for this domain automatically
+  (webroot method, through Nginx). If the certificate fails, check that
+  the domain really resolves to the VPS (`ping vpn.example.com`) and
+  run `bash /etc/autoscriptvpn/tools/cert-renew.sh`.
+- To change the domain later: menu → Tools → Change XRAY Domain
+  (this also re-issues the certificate).
+
+### SlowDNS NS domain
+
+SlowDNS (DNSTT) needs a **second domain (or subdomain) used only for DNS
+tunnelling**, for example `dns.example.com`.
+
+1. In your DNS provider, create an **NS record** for it pointing at the
+   main domain: `dns.example.com  NS  vpn.example.com`.
+   (Or an A record for the NS host pointing at the VPS IP — the NS
+   record must ultimately resolve to this VPS.)
+2. During the install, when asked for the SlowDNS NS domain, enter
+   `dns.example.com` (the default offered is `dns.<your-main-domain>`).
+3. The DNSTT public key is saved to `/etc/vpn/dnstt.pub` — clients need
+   it. Show it with: `cat /etc/vpn/dnstt.pub`.
+4. SlowDNS listens on UDP 5300; iptables redirects UDP 53 to it.
+   If UDP 53 is already used by another DNS service on the VPS
+   (for example `systemd-resolved` on port 53), stop it first:
+   `systemctl stop systemd-resolved; systemctl disable systemd-resolved`.
+
+## 4. Web UI — first login and password change
+
+The Web UI is installed at `https://<your-domain>/panel/`
+(Nginx proxies `/panel/` to the panel on 127.0.0.1:18080).
+
+1. During the install you are asked for an **admin username**
+   (default `admin`) and an **admin password**. There is no default
+   password — if you skipped the Web UI at install time, run
+   `bash install/webui.sh` from the repo folder.
+2. Open `https://<your-domain>/panel/` in a browser and log in.
+3. **Change the password right after the first login.** There is no
+   "change password" button yet — change it from the server:
+   ```bash
+   python3 -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('NEW-PASSWORD'))"
+   ```
+   Then put the printed hash into `/etc/vpn/webui.conf` as
+   `WEBUI_PASS_HASH=<hash>` and restart the panel:
+   ```bash
+   systemctl restart autovpn-webui
+   ```
+4. The panel controls everything the menu does: users (create / delete /
+   renew / edit UUID), SSH limits, services (start / stop / restart /
+   enable / disable), online users, usage monitoring (GB limit / used /
+   remaining per client, with GB-limit mode), and tools (ports,
+   certificate, speed test, banner, Telegram settings, domain, backup).
+5. If the panel shows an error page, check:
+   `systemctl status autovpn-webui` and `journalctl -u autovpn-webui -n 50`.
+
+## 5. Telegram bot setup
+
+1. Talk to [@BotFather](https://t.me/BotFather) in Telegram, send
+   `/newbot`, follow the questions, and copy the **bot token**.
+2. Talk to [@userinfobot](https://t.me/userinfobot) and copy your
+   **chat ID** (a number).
+3. During the install you are asked for the token and the chat ID.
+   They are stored in `/etc/vpn/telegram.conf` (mode 600). To set or
+   change them later, edit that file and restart the bot:
+   ```bash
+   systemctl restart autovpn-telegram
+   ```
+4. **Open the bot in Telegram and press `/start`.** This is required:
+   until you do, Telegram answers "chat not found" and no notification
+   or button can reach you. `/start` is the only command — everything
+   else is inline buttons (menus, Back/Refresh, Confirm/Cancel for
+   destructive actions, multi-step create-user flows).
+5. The bot only answers the configured chat ID. Messages from any other
+   chat are ignored.
+6. If the bot does not answer: `systemctl status autovpn-telegram`,
+   then check the token and chat ID in `/etc/vpn/telegram.conf`.
+
+## 6. First users
+
+- **SSH:** menu → `1` (SSH) → `1` (Add SSH Account). You are asked for
+  a username, password (empty = generate one), expiry in days
+  (0 = unlimited), data limit in GB (0 = Unlimited) and max
+  simultaneous connections (0 = Unlimited).
+- **V2Ray:** menu → `2`/`3`/`4`/`5` (VMess/VLESS/Trojan/Shadowsocks) →
+  `1` (Add Account). The menu prints the connection links.
+- **Change a UUID later:** the same protocol menu → `5` (Edit UUID).
+- **Check who is online:** menu → `16` (Online Users), or the web UI
+  Online page. **Check usage:** menu → `17` (Usage), or the web UI
+  Usage page.
+
+## 7. Troubleshooting
+
+### The menu shows `(unknown)` for ISP
+The ISP lookup tries five free APIs with short timeouts and caches the
+answer for 7 days. `(unknown)` means all five failed or were
+rate-limited (or the VPS has no outgoing internet). It clears itself
+on the next lookup after the cache expires. Delete the cache to retry
+immediately: `rm -f /etc/autoscriptvpn/cache/isp`.
+
+### Certificate failed to issue
+- The domain must resolve to the VPS IP (`ping <domain>`).
+- Port 80 must be free for Nginx (`ss -tlnp | grep ':80'`).
+- Retry: `bash /etc/autoscriptvpn/tools/cert-renew.sh`.
+- The certificate is issued with the Let's Encrypt CA and the webroot
+  method. The old `--standalone` method fails when Nginx owns port 80.
+
+### A service is OFFLINE in the menu
+```bash
+systemctl status <service> --no-pager
+journalctl -u <service> -n 50 --no-pager
+```
+Common causes: a port already in use (check with `ss -tulpn`), or a
+config error (check with `nginx -t` / `xray -test -config
+/etc/xray/config.json`).
+
+### The menu says a tool is "not found"
+The installed tool scripts lost their executable bit (repo checkouts
+do this). Fix it:
+```bash
+chmod 755 /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/*/*.sh
+```
+
+### Telegram notifications say "chat not found"
+Open the bot in Telegram and press `/start` (see section 5, step 4).
+
+### SlowDNS does not answer
+- Check the service: `systemctl status slowdns`.
+- Check the NAT redirect: `iptables -t nat -L PREROUTING -n | grep 5300`.
+- Check that the NS record for the SlowDNS domain points at this VPS:
+  `dig NS dns.example.com`.
+- The DNSTT public key is in `/etc/vpn/dnstt.pub`.
+
+### HAProxy fails to start
+Validate the config: `haproxy -c -f /etc/haproxy/haproxy.cfg`.
+If it reports "incompatible tcp backend", a backend used by the HTTP
+frontend is missing `mode http` — regenerate it:
+`bash /etc/autoscriptvpn/tools/haproxy.sh regen`.
+To give ports 80/443 back to Nginx: `bash /etc/autoscriptvpn/tools/haproxy.sh disable`.
+
+### Usage shows 0.00 GB for everyone
+Usage is collected every 5 minutes by cron
+(`/etc/cron.d/autovpn-usage`). Wait 5 minutes after creating a user,
+or run the collector once by hand:
+`bash /etc/autoscriptvpn/tools/usage-collect.sh`
+and check `/etc/vpn/usage/*.json`. Xray usage needs the statistics API
+inbound (port 10085) — check that `xray` is active.
+
+### I want to remove everything
+```bash
+bash /etc/autoscriptvpn/uninstall.sh
+```
+It asks twice, then removes every service, unit, binary, config, menu
+entry, cron job and iptables rule the installer created, and restores
+the Nginx default site, the stock `/root/.profile` and the default SSH
+banner. VPN system user accounts are listed, not deleted — remove them
+yourself with `userdel -f <username>`.
+
+## License
+
+Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.

@@ -1,0 +1,112 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - install/openvpn.sh
+#  Installs OpenVPN (UDP 1194) with a local PKI built by
+#  easy-rsa. ORIGINAL module for AutoVPN-Pro — the
+#  AutoscriptXRAY base has no OpenVPN, so this was written
+#  for this project (system packages only, no downloads).
+#
+#  Fix applied from a real install: the server config and all
+#  certificates MUST live in /etc/openvpn/server/, because the
+#  systemd unit openvpn-server@server resolves relative paths
+#  there. Configs left in /etc/openvpn/ are never loaded.
+# ==========================================================
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install/common.sh"
+
+step "Installing OpenVPN..."
+apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
+apt install -y openvpn easy-rsa iptables >/dev/null 2>&1 \
+    || warn "Some OpenVPN packages failed to install."
+
+mkdir -p /etc/openvpn/server /etc/openvpn/easy-rsa
+domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
+[[ -n "$domain" ]] || domain="autovpn-pro"
+
+# ---------- PKI (easy-rsa, non-interactive) ----------
+if [[ ! -f /etc/openvpn/server/ca.crt ]]; then
+    step "Building OpenVPN PKI (easy-rsa)..."
+    cp -r /usr/share/easy-rsa/* /etc/openvpn/easy-rsa/ 2>/dev/null || true
+    cd /etc/openvpn/easy-rsa || exit 1
+    [[ -f vars ]] || cp vars.example vars 2>/dev/null || true
+    export EASYRSA_BATCH=1 EASYRSA_REQ_CN="AutoVPN-Pro-CA"
+    ./easyrsa init-pki >/dev/null 2>&1 || true
+    ./easyrsa --batch build-ca nopass >/dev/null 2>&1 \
+        || { err "Failed to build the OpenVPN CA."; exit 1; }
+    ./easyrsa --batch build-server-full server nopass >/dev/null 2>&1 \
+        || { err "Failed to build the OpenVPN server certificate."; exit 1; }
+    ./easyrsa --batch gen-dh >/dev/null 2>&1 || warn "DH parameters generation failed."
+    openvpn --genkey secret ta.key >/dev/null 2>&1 || warn "TLS-auth key generation failed."
+    cp pki/ca.crt pki/issued/server.crt pki/private/server.key \
+       pki/dh.pem ta.key /etc/openvpn/server/ 2>/dev/null \
+        || { err "Failed to copy OpenVPN certificates."; exit 1; }
+    chmod 644 /etc/openvpn/server/ca.crt /etc/openvpn/server/server.crt /etc/openvpn/server/dh.pem
+    chmod 600 /etc/openvpn/server/server.key /etc/openvpn/server/ta.key
+fi
+
+# ---------- server config (in /etc/openvpn/server/ — where systemd looks) ----------
+cat > /etc/openvpn/server/server.conf <<EOF
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+port 1194
+proto udp
+dev tun
+ca ca.crt
+cert server.crt
+key server.key
+dh dh.pem
+topology subnet
+server 10.8.0.0 255.255.255.0
+ifconfig-pool-persist /etc/openvpn/server/ipp.txt
+push "redirect-gateway def1 bypass-dhcp"
+push "dhcp-option DNS 1.1.1.1"
+push "dhcp-option DNS 8.8.8.8"
+keepalive 10 120
+tls-auth ta.key 0
+cipher AES-256-GCM
+auth SHA256
+user nobody
+group nogroup
+persist-key
+persist-tun
+status /etc/openvpn/server/openvpn-status.log
+log /var/log/openvpn.log
+verb 3
+explicit-exit-notify 1
+EOF
+chmod 644 /etc/openvpn/server/server.conf
+
+# ---------- forwarding + NAT ----------
+interface=$(ip route 2>/dev/null | grep default | awk '{print $5}' | head -n1)
+cat > /etc/sysctl.d/30-openvpn.conf <<'EOF'
+net.ipv4.ip_forward=1
+EOF
+sysctl --system >/dev/null 2>&1 || true
+if [[ -n "$interface" ]]; then
+    iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "$interface" -j MASQUERADE 2>/dev/null || \
+    iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o "$interface" -j MASQUERADE 2>/dev/null || true
+    netfilter-persistent save >/dev/null 2>&1 || true
+fi
+
+# ---------- client template ----------
+mkdir -p /etc/openvpn/client-template
+cat > /etc/openvpn/client-template/client.ovpn <<EOF
+client
+dev tun
+proto udp
+remote $domain 1194
+resolv-retry infinite
+nobind
+persist-key
+persist-tun
+remote-cert-tls server
+cipher AES-256-GCM
+auth SHA256
+key-direction 1
+verb 3
+EOF
+chmod 644 /etc/openvpn/client-template/client.ovpn
+
+enable_service openvpn-server@server
+ok "OpenVPN installed. UDP 1194 | Config: /etc/openvpn/server/server.conf"

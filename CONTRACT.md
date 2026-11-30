@@ -1,0 +1,123 @@
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# Shared contract — AutoVPN-Pro v2 (read this first, follow it exactly)
+
+Project: fresh VPS VPN script, violet-to-magenta theme, English ONLY (zero
+non-English words anywhere), copyright in EVERY file:
+"Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+
+## Sourcing rule (user correction, binding)
+
+This is ONLY an improved copy of the old AutoscriptXRAY repo. All binaries
+and downloads use the old repo's EXACT files, URLs and methods — nothing
+is switched to another upstream and no release version or URL is changed:
+- Xray: https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
+- AutoscriptXRAY release deps-v2 (https://github.com/PacketBreaker/AutoscriptXRAY/releases/download/deps-v2/):
+  dropbear-bin_2019.78-2build1_amd64.deb, dropbear_2019.78-2build1_all.deb,
+  badvpn-udpgw, udp-custom-linux-amd64, udp-zivpn-linux-amd64.
+- Everything else comes from the system package manager (apt) or is
+  written originally for this project. No other repo or upstream is used.
+- NOTE (verified 2026-11-30): the old repo contains NO DNSTT/SlowDNS,
+  NO OpenVPN and NO HAProxy at all. Those three modules are original code
+  written for this project because the brief requires them; DNSTT is built
+  from the Bam Software git source, the only DNSTT source this project
+  has ever used.
+
+## Usage accounting (per-client GB used / limit / remaining)
+
+Real measured usage only, never estimated. Two real sources:
+- V2Ray (VMess/VLESS/Trojan/Shadowsocks): the Xray statistics API.
+  config.json enables "stats": {} plus policy level 0
+  statsUserUplink/statsUserDownlink, an "api" block (StatsService) and
+  a dokodemo-door inbound tagged "api" on 127.0.0.1:10085. The collector
+  runs `xray api statsquery --server=127.0.0.1:10085` and reads
+  "user>>><email>>>>traffic>>>uplink" and "...>>>downlink" values.
+- SSH: iptables owner-match accounting. Chain VPNACCT is jumped to from
+  OUTPUT; per-user rule `-m owner --uid-owner <uid> -j RETURN` counts
+  bytes sent by that user's processes (outbound only — owner match does
+  not work for inbound). Read with `iptables -L VPNACCT -vnx`.
+- Accumulation: tools/usage-collect.sh (cron, every 5 minutes) reads both
+  counters, stores the last-seen counter per user, adds the delta to a
+  persistent total, and writes /etc/vpn/usage/<username>.json:
+  {"username": "...", "used_bytes": N, "updated": "YYYY-MM-DD HH:MM"}.
+  Counters reset on reboot/restart, so the delta logic (current < last
+  means reset, delta = current) is what makes the total persistent.
+- GB used = used_bytes / 1073741824. GB remaining = limit - used (0 when
+  exceeded; "Unlimited" when the limit is 0). The web UI Usage section
+  and tools/usage.sh read ONLY these files. When no usage file exists
+  yet for a user, GB used shows 0.00 (collection has not run yet), never
+  a dash and never an invented number.
+- The same used_bytes total drives the data-limit enforcement in
+  tools/check-limits.sh: when used >= limit (and limit > 0), the account
+  is locked until the limit is raised.
+
+## Paths the CLI menu and the web UI / Telegram bot share
+
+- Xray config: /etc/xray/config.json
+  Inbound tags (exact, do not change): vmess-ws-tls (port 23456), vmess-ws-nontls
+  (23457), vmess-grpc (31234), vless-ws-tls (14016), vless-ws-nontls (14017),
+  vless-grpc (24456), trojan-ws-tls (25432), trojan-grpc (33456),
+  ssws-ws-tls (30300), ssws-ws-nontls (30301), ssws-grpc (30310).
+  Client identity: VMess/VLESS client field "id" (UUID), "email" = username.
+  Trojan client field "password" (UUID), "email" = username. Shadowsocks client
+  field "password" (UUID), "email" = username.
+- Domain file: /etc/xray/domain (single line). Public IP cache: /etc/autoscriptvpn/cache/ip
+- User records (single source of truth for metadata): /etc/vpn/users/<username>.json
+  {"username": "...", "protocol": "vmess|vless|trojan|ssws|ssh|wireguard|zivpn",
+   "uuid": "<uuid or empty>", "expiry": "YYYY-MM-DD or \"unlimited\"",
+   "data_limit_gb": 0 (=unlimited), "conn_limit": 0 (=unlimited),
+   "created": "YYYY-MM-DD"}
+  One record per username. For Xray users the username == client "email".
+  SSH users also have a system account and a details file /root/accounts/<user>.txt.
+- Web UI config: /etc/vpn/webui.conf (mode 600), KEY=VALUE lines:
+  WEBUI_USER, WEBUI_PASS_HASH (werkzeug generate_password_hash),
+  WEBUI_PORT (default 8080), WEBUI_BIND (default 127.0.0.1).
+- Telegram config: /etc/vpn/telegram.conf (mode 600), KEY=VALUE lines:
+  BOT_TOKEN, CHAT_ID.
+- Web UI secret key: /etc/vpn/webui-secret (mode 600, random 32 bytes hex).
+- Xray access log: /var/log/xray/access.log (for online-user counting).
+- Services (systemd unit names, exact): xray, nginx, ssh, dropbear,
+  ws-dropbear, ws-stunnel, udpgw, udp-custom, wg-quick@wg0, zivpn,
+  openvpn-server@server, slowdns, haproxy, autovpn-webui, autovpn-telegram.
+
+## Rules for web UI and bot code
+
+- Python 3, standard library + Flask only (web UI). The Telegram bot must use
+  ONLY the Python standard library (urllib + json, long polling) — no
+  python-telegram-bot, no extra pip packages.
+- NO hardcoded secrets, tokens or passwords anywhere. Read them from the
+  config files above (600 perms). If a config file is missing, fail with a
+  clear English error message, never invent a default password.
+- Every HTML page footer renders the copyright line from the backend
+  (a COPYRIGHT constant in app.py passed into every template). No setting
+  may hide it. Same line in the bot /start message and main menu.
+- English only. No Arabic, Indonesian, Malay, Tagalog or any other language.
+- The web UI and bot must shell out ONLY to: systemctl (status/start/stop/
+  restart), jq, xray -test, and the shared CLI tools in
+  /etc/autoscriptvpn/tools/ and /etc/autoscriptvpn/xray|ssh|wg|udp/*.sh
+  when they exist; otherwise do the JSON/config edits directly in Python
+  (read /etc/xray/config.json with json, edit, validate, write back, run
+  `xray -test -config /etc/xray/config.json`, then `systemctl restart xray`).
+  Never edit the config without validating it first; on failure restore the
+  backup (/etc/xray/config.json.bak) and report the error.
+- UUID validation regex (case-insensitive):
+  ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+- Username validation: ^[a-zA-Z0-9_-]{3,32}$
+
+## Online users — real counting only (shared logic)
+
+- SSH: `who` output — distinct usernames currently logged in via sshd.
+  Per-user session count = lines in `who` for that user.
+- Xray: parse /var/log/xray/access.log, last 15 minutes only. Log lines look
+  like: `2026/11/30 07:00:00 1.2.3.4:12345 accepted tcp:example.com:443
+  [user@example.com >> direct]`. The email inside [...] before " >> " is the
+  client email (= username). Count DISTINCT emails seen in the window.
+  This counts users with traffic in the last 15 minutes — say so in the UI.
+- WireGuard: `wg show wg0 latest-handshakes` — peers whose last handshake
+  was within the last 180 seconds are online. Map public key to username
+  from the "# <username>" comment lines in /etc/wireguard/wg0.conf.
+- OpenVPN: /etc/openvpn/server/openvpn-status.log — lines starting with
+  "CLIENT_LIST" give connected clients (username is field 2).
+- ZiVPN / UDP Custom / BadVPN / SlowDNS: no per-user session table exists,
+  so show "—" (not a number) with the note "No per-user session data".
+- Total online = sum of distinct users per protocol. Never invent a number;
+  show 0 honestly when nothing is connected.

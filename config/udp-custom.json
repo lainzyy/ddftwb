@@ -1,0 +1,5 @@
+{
+  "listen": ":36712",
+  "target": "127.0.0.1:22",
+  "_copyright": "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+}

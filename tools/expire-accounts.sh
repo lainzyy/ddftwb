@@ -1,0 +1,79 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - tools/expire-accounts.sh
+#  Removes expired accounts. Usage:
+#    expire-accounts.sh           (all protocols)
+#    expire-accounts.sh ssh       (SSH only)
+#    expire-accounts.sh xray      (Xray only)
+#    expire-accounts.sh zivpn     (ZiVPN only)
+#  Rule: expiry is taken from the user record in
+#  /etc/vpn/users/<user>.json. "unlimited" never expires.
+#  SSH: sessions killed, system user removed, record removed.
+#  Xray: client removed from every inbound, record removed.
+#  ZiVPN: line removed from users.db, config rebuilt.
+# ==========================================================
+set -u
+SCOPE="${1:-all}"
+USERS_DIR="/etc/vpn/users"
+XRAY_CONFIG="/etc/xray/config.json"
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+
+now=$(date +%s)
+removed=0
+
+for rec in "$USERS_DIR"/*.json; do
+    [[ -f "$rec" ]] || continue
+    user=$(basename "$rec" .json)
+    proto=$(user_field "$user" protocol)
+    exp=$(user_field "$user" expiry)
+    [[ -z "$exp" || "$exp" == "unlimited" ]] && continue
+    date -d "$exp" +%s >/dev/null 2>&1 || continue
+    (( $(date -d "$exp" +%s) >= now )) && continue
+
+    case "$SCOPE" in
+        ssh)   [[ "$proto" == "ssh" ]] || continue ;;
+        xray)  [[ "$proto" =~ ^(vmess|vless|trojan|ssws)$ ]] || continue ;;
+        zivpn) [[ "$proto" == "zivpn" ]] || continue ;;
+    esac
+
+    case "$proto" in
+        ssh)
+            pkill -u "$user" 2>/dev/null || true
+            userdel -f -r "$user" >/dev/null 2>&1 || userdel -f "$user" >/dev/null 2>&1 || true
+            rm -f "/root/accounts/$user.txt"
+            echo "Expired: removed SSH user $user (expired $exp)."
+            ;;
+        vmess|vless|trojan|ssws)
+            xray_backup
+            tmp=$(mktemp)
+            if jq --arg u "$user" \
+                --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
+                (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) |=
+                map(select(.email != $u))' "$XRAY_CONFIG" > "$tmp" 2>/dev/null; then
+                xray_apply "$tmp" && echo "Expired: removed $proto user $user (expired $exp)."
+            else
+                rm -f "$tmp"
+            fi
+            ;;
+        zivpn)
+            sed -i "/^$user /d" /etc/zivpn/users.db 2>/dev/null || true
+            bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || true
+            echo "Expired: removed ZiVPN user $user (expired $exp)."
+            ;;
+        wireguard)
+            sed -i "/# $user/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true
+            rm -f "/etc/wireguard/clients/$user.conf"
+            systemctl restart wg-quick@wg0 2>/dev/null || true
+            echo "Expired: removed WireGuard user $user (expired $exp)."
+            ;;
+    esac
+    user_delete_record "$user"
+    rm -f "/etc/vpn/usage/$user.json" "$USERS_DIR/$user.locked"
+    removed=$((removed + 1))
+done
+
+echo "Expired accounts removed: $removed"
+exit 0

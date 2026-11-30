@@ -1,0 +1,8 @@
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+__pycache__/
+*.pyc
+*.log
+*.bak
+*.zip
+*.tar.gz
+.DS_Store

@@ -1,0 +1,199 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - menu.sh
+#  Main menu. Same layout as AutoscriptXRAY (System Info,
+#  Bandwidth, User Stats, Service, Main Menu) with real
+#  online-user counts — see lib.sh for how each protocol is
+#  counted. Run with: menu  (or: vpn)
+# ==========================================================
+
+PANEL_VERSION="V2.0"
+
+# ---------- theme + library ----------
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+
+RED='\033[1;38;5;203m'
+GREEN='\033[1;38;5;48m'
+YELLOW='\033[1;38;5;220m'
+BLUE='\033[1;38;5;99m'
+CYAN='\033[1;38;5;51m'
+WHITE='\033[1;38;5;231m'
+NC='\033[0m'
+
+CONFIG="/etc/xray/config.json"
+
+# ---------- animation ----------
+loading() {
+    local text="$1"
+    echo -ne "${CYAN}> ${text}${NC}"
+    for _ in 1 2 3; do echo -ne "."; sleep 0.3; done
+    echo ""
+}
+
+type_text() {
+    local delay="${2:-0.02}"
+    while IFS= read -r -n1 char; do printf "%s" "$char"; sleep "$delay"; done
+    echo
+}
+
+# ---------- system info ----------
+IP=$(get_public_ip)
+DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
+ISP=$(get_isp "$IP")
+UPTIME=$(uptime -p 2>/dev/null | sed 's/up //')
+TIME=$(date "+%d-%m-%Y %H:%M:%S")
+OS=$(grep PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d '"')
+CPU=$(top -bn1 2>/dev/null | grep "Cpu(s)" | awk '{print $2+$4"%"}')
+RAM=$(free -m 2>/dev/null | awk 'NR==2{printf "%sMB / %sMB",$3,$2}')
+DISK=$(df -h / 2>/dev/null | awk 'NR==2{print $3 "/" $2}')
+
+# ---------- bandwidth ----------
+IFACE=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $5; exit}')
+MONTH_NAME=$(date +"%Y-%m")
+TODAY=$(vnstat -i "$IFACE" 2>/dev/null | awk '/today/ {print $8" "$9}')
+YESTERDAY=$(vnstat -i "$IFACE" 2>/dev/null | awk '/yesterday/ {print $8" "$9}')
+MONTH=$(vnstat -i "$IFACE" 2>/dev/null | awk -v m="$MONTH_NAME" '$1 ~ m {print $8" "$9}')
+TOTAL_BW=$(vnstat --oneline 2>/dev/null | cut -d\; -f15)
+[[ -z "$YESTERDAY" ]] && YESTERDAY="0 B"
+[[ -z "$TOTAL_BW" ]] && TOTAL_BW="0 B"
+[[ -z "$TODAY" ]] && TODAY="0 B"
+[[ -z "$MONTH" ]] && MONTH="0 B"
+
+# ---------- service status ----------
+svc_status() {
+    if systemctl is-active --quiet "$1" 2>/dev/null; then
+        printf '%bONLINE%b' "$GREEN" "$NC"
+    else
+        printf '%bOFFLINE%b' "$RED" "$NC"
+    fi
+}
+XRAY=$(svc_status xray)
+NGINX=$(svc_status nginx)
+WG=$(svc_status wg-quick@wg0)
+ZIVPN=$(svc_status zivpn)
+UDPCUSTOM=$(svc_status udp-custom)
+DROPBEARWS=$(svc_status dropbear-ws)
+STUNNELWS=$(svc_status stunnel-ws)
+DROPBEAR=$(svc_status dropbear)
+OPENVPN=$(svc_status openvpn-server@server)
+SLOWDNS=$(svc_status slowdns)
+HAPROXY=$(svc_status haproxy)
+
+# ---------- user counts (registered accounts, not online) ----------
+VMESS=$(jq '[.inbounds[] | select(.tag=="vmess-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
+VLESS=$(jq '[.inbounds[] | select(.tag=="vless-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
+TROJAN=$(jq '[.inbounds[] | select(.tag=="trojan-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
+SSWS=$(jq '[.inbounds[] | select(.tag=="ssws-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
+ZIVPN_USER=$(grep -vc '^$' /etc/zivpn/users.db 2>/dev/null || echo 0)
+SSH_USER=$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd 2>/dev/null | wc -l)
+TOTAL=$(( VMESS + VLESS + TROJAN + SSWS + ZIVPN_USER + SSH_USER ))
+
+# ---------- REAL online users (see lib.sh for the method) ----------
+ONLINE_SSH=$(online_count ssh)
+ONLINE_XRAY=$(online_count xray)
+ONLINE_WG=$(online_count wireguard)
+ONLINE_OVPN=$(online_count openvpn)
+ONLINE=$(( ONLINE_SSH + ONLINE_XRAY + ONLINE_WG + ONLINE_OVPN ))
+
+# ---------- init ----------
+clear
+echo -ne "${MAGENTA}"
+printf "Loading AutoVPN-Pro" | type_text
+echo -e "${NC}"
+loading "Loading System Modules"
+loading "Checking Services"
+loading "Reading Traffic Database"
+echo ""
+echo -e "${GREEN}System Ready!${NC}"
+sleep 1
+clear
+
+# ---------- header ----------
+theme_banner_main
+
+# ---------- system info ----------
+theme_section "SYSTEM INFO"
+printf " ${AQUA}IP VPS      ${NC}: %-25s\n" "$IP"
+printf " ${AQUA}DOMAIN      ${NC}: %-25s\n" "$DOMAIN"
+printf " ${AQUA}ISP         ${NC}: %-25s\n" "$ISP"
+printf " ${AQUA}OS          ${NC}: %-25s\n" "$OS"
+printf " ${AQUA}UPTIME      ${NC}: %-25s\n" "$UPTIME"
+printf " ${AQUA}CPU USAGE   ${NC}: %-25s\n" "$CPU"
+printf " ${AQUA}RAM USAGE   ${NC}: %-25s\n" "$RAM"
+printf " ${AQUA}DISK USAGE  ${NC}: %-25s\n" "$DISK"
+printf " ${AQUA}SERVER TIME ${NC}: %-25s\n" "$TIME"
+theme_end
+
+# ---------- bandwidth ----------
+theme_section "BANDWIDTH"
+printf " ${AQUA}TODAY${NC}   : %-10s" "$TODAY"
+printf " ${AQUA}YESTERDAY${NC}  : %-10s\n" "$YESTERDAY"
+printf " ${AQUA}MONTH${NC}   : %-10s" "$MONTH"
+printf " ${AQUA}TOTAL${NC}      : %-10s\n" "$TOTAL_BW"
+theme_end
+
+# ---------- user stats ----------
+theme_section "USER STATS"
+echo -e " ${AQUA}VMESS${NC} : $VMESS     ${AQUA}VLESS${NC} : $VLESS     ${AQUA}TROJAN${NC} : $TROJAN"
+echo -e " ${AQUA}SSWS${NC}  : $SSWS     ${AQUA}SSH${NC}   : $SSH_USER     ${AQUA}ZIVPN${NC} : $ZIVPN_USER"
+echo -e " ${AQUA}TOTAL${NC} : $TOTAL    ${AQUA}ONLINE${NC} : $ONLINE  (SSH $ONLINE_SSH | Xray $ONLINE_XRAY | WG $ONLINE_WG | OpenVPN $ONLINE_OVPN)"
+theme_end
+
+# ---------- service ----------
+theme_section "SERVICE"
+echo -e " ${AQUA}XRAY${NC}      : $XRAY  ${AQUA}NGINX${NC}     : $NGINX     "
+echo -e " ${AQUA}DROPBEAR${NC}  : $DROPBEAR  ${AQUA}WIREGUARD${NC} : $WG        "
+echo -e " ${AQUA}UDP CUSTOM${NC}: $UDPCUSTOM  ${AQUA}UDP ZIVPN${NC} : $ZIVPN     "
+echo -e " ${AQUA}SSH WS${NC}    : $DROPBEARWS ${AQUA}WSS${NC}       : $STUNNELWS "
+echo -e " ${AQUA}OPENVPN${NC}   : $OPENVPN  ${AQUA}SLOWDNS${NC}   : $SLOWDNS   "
+echo -e " ${AQUA}HAPROXY${NC}   : $HAPROXY"
+theme_end
+
+# ---------- menu ----------
+theme_section "MAIN MENU"
+echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} ${WHITE}SSH${NC}          ${MAGENTA}❮${GOLD}8${MAGENTA}❯${NC} ${WHITE}TOOLS${NC}"
+echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} ${WHITE}VMESS${NC}        ${MAGENTA}❮${GOLD}9${MAGENTA}❯${NC} ${WHITE}STATUS${NC}"
+echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} ${WHITE}VLESS${NC}        ${MAGENTA}❮${GOLD}10${MAGENTA}❯${NC} ${WHITE}CLEAR RAM${NC}"
+echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} ${WHITE}TROJAN${NC}       ${MAGENTA}❮${GOLD}11${MAGENTA}❯${NC} ${WHITE}REBOOT VPS${NC}"
+echo -e " ${MAGENTA}❮${GOLD}5${MAGENTA}❯${NC} ${WHITE}SSWS${NC}         ${MAGENTA}❮${GOLD}12${MAGENTA}❯${NC} ${WHITE}UNINSTALL${NC}"
+echo -e " ${MAGENTA}❮${GOLD}6${MAGENTA}❯${NC} ${WHITE}WIREGUARD${NC}    ${MAGENTA}❮${GOLD}13${MAGENTA}❯${NC} ${WHITE}UDP CUSTOM${NC}"
+echo -e " ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} ${WHITE}UDP ZIVPN${NC}    ${MAGENTA}❮${GOLD}14${MAGENTA}❯${NC} ${WHITE}OPENVPN${NC}"
+echo -e " ${MAGENTA}❮${GOLD}15${MAGENTA}❯${NC} ${WHITE}SLOWDNS${NC}      ${MAGENTA}❮${GOLD}16${MAGENTA}❯${NC} ${WHITE}ONLINE USERS${NC}"
+echo -e " ${MAGENTA}❮${GOLD}17${MAGENTA}❯${NC} ${WHITE}USAGE${NC}        ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
+theme_end
+
+theme_footer
+
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" menu
+
+case $menu in
+1) m-ssh ;;
+2) m-vmess ;;
+3) m-vless ;;
+4) m-trojan ;;
+5) m-ssws ;;
+6) m-wg ;;
+7) m-zivpn ;;
+8) tools-menu ;;
+9) bash /etc/autoscriptvpn/tools/running.sh ;;
+10) sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null; echo "RAM cache cleared."; sleep 1; exec "$0" ;;
+11) reboot ;;
+12) bash /etc/autoscriptvpn/uninstall.sh ;;
+13) systemctl status udp-custom --no-pager ;;
+14) systemctl status openvpn-server@server --no-pager ;;
+15) systemctl status slowdns --no-pager ;;
+16) bash /etc/autoscriptvpn/tools/online.sh ;;
+17) bash /etc/autoscriptvpn/tools/usage.sh ;;
+x) exit 0 ;;
+*)
+echo -e "${RED}Invalid menu!${NC}"
+sleep 1
+exec "$0"
+;;
+esac

@@ -1,0 +1,318 @@
+<!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
+<div align="center">
+
+# ✦ AutoVPN-Pro ✦
+
+**Install and manage a multi-protocol VPN server from one colorful terminal menu.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Debian](https://img.shields.io/badge/Debian-11%20%7C%2012-A81D33?logo=debian&logoColor=white)](#compatibility)
+[![Ubuntu](https://img.shields.io/badge/Ubuntu-20.04%20%7C%2022.04%20%7C%2024.04-E95420?logo=ubuntu&logoColor=white)](#compatibility)
+[![Shell](https://img.shields.io/badge/Built%20with-Bash%20%2B%20Go%20%2B%20Python-2EA44F?logo=gnu-bash&logoColor=white)](#features)
+
+*Developed by Eng. Abdelrahman Rabie*
+
+</div>
+
+AutoVPN-Pro is an improved copy of AutoscriptXRAY: Bash installers and small
+Go/Python services that set up SSH over WebSocket-style/SSL transports, an
+Xray core (VMess, VLESS, Trojan, Shadowsocks), WireGuard, OpenVPN, SlowDNS
+(DNSTT), UDP tunnels and an HAProxy front door on a fresh VPS, and manage
+them through one interactive menu, a web UI and a Telegram bot. Every screen
+shares one violet-to-magenta theme, defined once in `theme.sh`.
+
+> **Status:** revised build, not yet live-tested on a real VPS. The feature
+> list describes what the scripts are designed to install and manage.
+> Test on a fresh VPS first — see [INSTALL.md](INSTALL.md).
+
+## Features
+
+| Category    | Features                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| SSH WS      | OpenSSH, Dropbear, SSH WS, SSH SSL WS, UDP Custom, BadVPN UDPGW, account limits (days/GB/connections) |
+| XRAY Core   | VMess, VLESS, Trojan, Shadowsocks, gRPC, NGINX Reverse Proxy, Auto SSL, UUID editing, per-user traffic stats |
+| WireGuard   | WireGuard VPN, Client Generator, QR Code                                                    |
+| OpenVPN     | OpenVPN UDP 1194, local PKI, client template                                                |
+| SlowDNS     | DNSTT DNS tunnelling, UDP 53                                                                |
+| UDP Tunnel  | UDP Custom, ZIVPN UDP, BadVPN UDPGW                                                         |
+| HAProxy     | Internal front door: SNI routing on 443, path routing on 80                                |
+| Management  | Backup, Domain Manager, Speedtest, Service Checker, Usage Monitoring (GB per user)          |
+| Web UI      | Full control online: users, limits, UUID edit, services, online users, usage, tools         |
+| Telegram    | Interactive bot (inline buttons only): users, limits, renew, delete, UUID edit, services    |
+| Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
+| Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
+
+Open the menu any time after installation:
+
+```bash
+menu
+```
+
+or:
+
+```bash
+vpn
+```
+
+## Quick Install
+
+> **Note:** this script must be run as root, on a fresh VPS. Full steps:
+> [INSTALL.md](INSTALL.md).
+
+```bash
+# update
+apt update -y && apt upgrade -y
+apt install git curl screen sudo -y
+
+# clone the repo
+git clone https://github.com/PacketBreaker/AutoVPN-Pro.git
+cd AutoVPN-Pro
+
+# run the main installer
+chmod +x setup.sh
+screen -S setup ./setup.sh
+```
+
+## Default Ports
+
+| Service        | Port    |
+| -------------- | ------- |
+| OpenSSH        | 22      |
+| Dropbear       | 109,143 |
+| SSH WS         | 2082    |
+| SSH SSL WS     | 2096    |
+| BadVPN UDPGW   | 7300    |
+| UDP Custom     | 1-65535 (listens on 36712) |
+| VMess TLS      | 443     |
+| VMess None TLS | 80      |
+| VLESS TLS      | 443     |
+| Trojan TLS     | 443     |
+| Shadowsocks WS | 443     |
+| WireGuard      | 51820 (UDP) |
+| OpenVPN        | 1194 (UDP) |
+| ZiVPN          | 5667 (UDP) |
+| SlowDNS        | 53 (UDP, redirected to 5300) |
+
+## What changed vs AutoscriptXRAY
+
+- **English only.** Every non-English word in the old repo was replaced
+  with English (for example the old words for "minutes", "seconds",
+  "validate old config", "get server info" and "restarted"). The
+  project contains zero non-English words in user-visible text,
+  comments or code strings.
+- **Uninstall fixed.** `uninstall.sh` now removes every service, unit,
+  binary, config, menu entry, cron job and iptables rule the installer
+  creates, and restores the Nginx default site, the stock `/root/.profile`
+  and the default SSH banner.
+- **ISP fixed.** The menu header used to show `(unknown)`. `get_isp()`
+  now tries five free no-key IP-info APIs in order (ip-api.com,
+  ipwho.is, ipinfo.io, freeipapi.com, ipapi.co), each with a 4-second
+  timeout, caches the answer per IP for 7 days, and falls back to
+  `(unknown)` without ever hanging the menu.
+- **V2Ray UUID editing.** Every VMess/VLESS/Trojan/Shadowsocks menu has
+  an "Edit UUID" option: pick a user from a numbered list, enter a new
+  UUID (validated), confirm with the old and new UUID shown, and the
+  UUID is updated in every inbound of that protocol, in the user
+  record, and Xray is restarted. Expiry and limits are untouched.
+- **SSH limits.** Creating an SSH user asks for days, a data limit in GB
+  (0 = Unlimited) and max simultaneous connections (0 = Unlimited).
+  Expiry is enforced by account expiry plus a daily cleanup; data is
+  enforced from real iptables counters checked every 10 minutes
+  (account locked at the limit, unlocked when the limit is raised);
+  connections are enforced at login and by a 10-minute sweep that ends
+  sessions over the limit. Renew-by-days and delete-by-numbered-list
+  (with a `Verified:` line) are included.
+- **Online users are real now.** The old menu counted registered users
+  and guessed online users from raw log lines. See
+  [How online users are counted](#how-online-users-are-counted).
+- **Usage monitoring.** Per-client GB limit / GB used / GB remaining for
+  SSH and V2Ray accounts, in the menu (Tools → Usage), in the web UI
+  (dedicated Usage section with GB-limit mode) and from the same real
+  counters the limits use. See [How usage is measured](#how-usage-is-measured).
+- **Web UI.** Flask panel at `https://<domain>/panel/` controlling
+  everything the menu does. **Telegram bot.** Inline buttons only
+  (`/start` is the only command), restricted to the configured chat ID.
+- **HAProxy, OpenVPN, SlowDNS.** These three are original modules written
+  for AutoVPN-Pro — the AutoscriptXRAY base has no HAProxy, OpenVPN or
+  DNSTT/SlowDNS at all. All downloads still use the old repo's exact
+  release URLs (see [Downloads](#downloads)); no release version or URL
+  was changed.
+- **Installer hardening (from real installs).** Installer logs go to
+  stderr so `setup_domain()` can never corrupt the domain string;
+  config files are installed 644; OpenVPN config lands in
+  `/etc/openvpn/server/` where systemd looks; `read` under `set -e`
+  is always guarded with `|| true`; a failed module warns and the
+  install continues, and the menu is always installed.
+
+## How online users are counted
+
+No number is invented. When nothing is connected, the menu shows 0.
+
+| Protocol | Method |
+| -------- | ------ |
+| SSH | `who` — real logged-in sshd sessions. A user is online while at least one sshd session exists. Per-user session counts come from the same source. |
+| Xray (VMess/VLESS/Trojan/Shadowsocks) | `/var/log/xray/access.log`, last 15 minutes. Xray writes one `accepted ... [email >> outbound]` line per connection; distinct emails in the window are online. This counts users with traffic in the last 15 minutes — Xray keeps no persistent session table. |
+| WireGuard | `wg show wg0 latest-handshakes` — a peer is online when its last handshake was within the last 180 seconds. Usernames come from the `# username` comments in `wg0.conf`. |
+| OpenVPN | `/etc/openvpn/server/openvpn-status.log` — `CLIENT_LIST` rows. |
+| ZiVPN / UDP Custom / BadVPN / SlowDNS | No per-user session table exists, so these report nothing (never a fake number). |
+
+## How usage is measured
+
+| Account | Source |
+| ------- | ------ |
+| V2Ray | The Xray statistics API. The config enables `stats` + per-user uplink/downlink and an `api` inbound (dokodemo-door, 127.0.0.1:10085). `tools/usage-collect.sh` reads `user>>><email>>>>traffic>>>uplink` and `>>>downlink` every 5 minutes. |
+| SSH | iptables owner-match accounting. Chain `VPNACCT` (jumped to from OUTPUT) has one rule per user (`-m owner --uid-owner <uid> -j RETURN`). The rule's byte counter is outbound bytes sent by that user's processes. Owner match cannot count inbound traffic — this is documented, not hidden. |
+
+Counters reset when a service restarts or the server reboots, so the
+collector stores the last-seen counter per user and adds only the delta
+to a persistent total in `/etc/vpn/usage/<user>.json`. GB used =
+used bytes / 1073741824. GB remaining = limit − used (0 when exceeded,
+"Unlimited" when the limit is 0). The same total drives data-limit
+enforcement.
+
+## Limits — honest enforcement
+
+- **Expiry:** exact. `useradd -e` sets the account expiry, and
+  `tools/expire-accounts.sh` (daily 03:00) removes expired accounts.
+- **Data:** measured by the real counters above, checked every 10
+  minutes by `tools/check-limits.sh`. At the limit the account is
+  locked (SSH: `usermod -L` + sessions killed; Xray: client removed
+  from the config, record kept). Raising the limit unlocks it on the
+  next run.
+- **Connections:** SSH only. Checked at login by
+  `/etc/profile.d/vpn-limit.sh` (the login is refused over the limit)
+  and by the 10-minute sweep, which ends the newest sessions over the
+  limit. Xray has no persistent session table, so no connection limit
+  is enforced for Xray users.
+
+## ISP lookup — APIs used
+
+Free, no key required. Tried in order, 4-second timeout each, cached
+7 days per IP:
+
+| # | Provider | Request | Field used |
+| - | -------- | ------- | ---------- |
+| 1 | ip-api.com | `GET http://ip-api.com/json/{ip}?fields=status,isp` | `isp` (JSON, `status` must be `success`; free tier is HTTP only, 45 req/min) |
+| 2 | ipwho.is | `GET https://ipwho.is/{ip}` | `connection.isp` (JSON; free tier 10,000 req/month) |
+| 3 | ipinfo.io | `GET https://ipinfo.io/{ip}/json` | `org` (JSON; the `AS<number> ` prefix is stripped; free tier 50,000 req/month) |
+| 4 | freeipapi.com | `GET https://freeipapi.com/api/json/{ip}` | `asnOrganization` (JSON; this API has no `isp` field) |
+| 5 | ipapi.co | `GET https://ipapi.co/{ip}/org/` | plain-text organisation name |
+
+If all five fail or are rate-limited, the menu shows `(unknown)`.
+
+## Downloads
+
+Nothing was switched to another upstream and no release was changed.
+The old AutoscriptXRAY script's exact download URLs:
+
+- Xray: `https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip`
+- AutoscriptXRAY release `deps-v2`
+  (`https://github.com/PacketBreaker/AutoscriptXRAY/releases/download/deps-v2/`):
+  `dropbear-bin_2019.78-2build1_amd64.deb`,
+  `dropbear_2019.78-2build1_all.deb`, `badvpn-udpgw`,
+  `udp-custom-linux-amd64`, `udp-zivpn-linux-amd64`
+- DNSTT: built from the Bam Software git source only
+  (`https://www.bamsoftware.com/git/dnstt.git`). The old repo has no
+  DNSTT method at all, and the `dnsgt/dnstt` GitHub repository has no
+  releases — a GitHub-release download of DNSTT always fails with 404.
+- Everything else: system packages (apt) or code written for this project.
+
+## Transport note: SSH "WebSocket" services
+
+The SSH WS services (`sshws/ws-dropbear.py`, `sshws/ws-stunnel.py` and
+the Go variants in `internal/go/`) implement a minimal HTTP `101
+Switching Protocols` upgrade tunnel, the kind injector-style clients
+such as HTTP Injector or KPN Tunnel expect. They do not implement
+RFC 6455 WebSocket framing, so standards-compliant WebSocket clients
+are not interoperable with them. The Xray protocols are served by
+Xray-core behind NGINX with proper upgrade handling and are unaffected
+by this limitation.
+
+## Debugging
+
+Check listening ports:
+
+```bash
+ss -tulpn
+```
+
+Check NGINX:
+
+```bash
+nginx -t
+systemctl status nginx
+```
+
+Check XRAY:
+
+```bash
+xray -test -config /etc/xray/config.json
+systemctl status xray
+```
+
+Check SSH WS:
+
+```bash
+systemctl status dropbear-ws
+systemctl status stunnel-ws
+```
+
+Check the UDP tunnels:
+
+```bash
+systemctl status udp-custom
+systemctl status udpgw
+```
+
+Check usage collection:
+
+```bash
+bash /etc/autoscriptvpn/tools/usage-collect.sh
+cat /etc/vpn/usage/*.json
+```
+
+## Compatibility
+
+| OS           | Intended status |
+| ------------ | --------------- |
+| Debian 12    | Recommended     |
+| Debian 11    | Intended        |
+| Ubuntu 24.04 | Intended        |
+| Ubuntu 22.04 | Intended        |
+| Ubuntu 20.04 | Limited         |
+| Debian 10    | Deprecated      |
+| OpenVZ       | Unsupported     |
+| KVM          | Recommended     |
+| VMware       | Recommended     |
+
+## Notes
+
+* Recommended on a fresh VPS, minimum 1 GB RAM
+* A domain is required for XRAY TLS
+* Cloudflare supported
+* A second (NS) domain is required for SlowDNS — see [INSTALL.md](INSTALL.md)
+
+## Theme
+
+All screens share one palette defined in `theme.sh` (installed to
+`/etc/autoscriptvpn/theme.sh`). Change the colours once and every menu
+follows. Requires a 256-colour terminal.
+
+## Credits
+
+This project stands on the shoulders of:
+
+* XTLS / Xray-core
+* BadVPN
+* WireGuard
+* acme.sh
+* NGINX
+* AutoscriptXRAY
+
+## Support
+
+[abdelrahmanrabie.24@gmail.com](mailto:abdelrahmanrabie.24@gmail.com)
+
+## License
+
+Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.

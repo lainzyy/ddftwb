@@ -1,0 +1,138 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - install/xray.sh
+#  Installs Xray-core + Nginx site + Let's Encrypt certificate.
+#
+#  Download: exactly the old AutoscriptXRAY method —
+#  https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
+#
+#  Fixes vs the old script (learned from a real install):
+#   - acme.sh default CA is set to Let's Encrypt (ZeroSSL asks for
+#     an email and fails unattended), and the certificate is issued
+#     with --webroot through Nginx instead of --standalone, so the
+#     HTTP-01 challenge is served correctly.
+#   - the Xray config enables the statistics API (stats + policy +
+#     dokodemo-door "api" inbound on 127.0.0.1:10085) so per-user
+#     traffic can be measured for the usage monitor.
+#   - config files are installed 644 (Xray runs as root, Nginx
+#     workers need to read the site config).
+# ==========================================================
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install/common.sh"
+
+BASE_DIR="$REPO_DIR"
+[[ -d "$BASE_DIR" ]] || BASE_DIR="$SCRIPT_DIR"
+
+command -v nginx >/dev/null 2>&1 || { err "Nginx is not installed. Run install/nginx.sh first."; exit 1; }
+[[ -f "$BASE_DIR/config/xray.json" ]] || { err "xray.json not found in $BASE_DIR/config."; exit 1; }
+[[ -f "$BASE_DIR/config/xray.conf" ]] || { err "xray.conf not found in $BASE_DIR/config."; exit 1; }
+
+apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
+apt install -y curl wget socat cron jq unzip gnupg coreutils lsof qrencode \
+    ca-certificates >/dev/null 2>&1 || warn "Some Xray dependencies failed to install."
+
+mkdir -p /etc/xray /var/log/xray /usr/local/bin
+
+# ---------- download Xray (old repo's exact URL) ----------
+step "Downloading Xray Core..."
+mkdir -p /tmp/xray
+if ! download "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip" /tmp/xray.zip; then
+    err "Failed to download Xray Core."
+    exit 1
+fi
+unzip -o /tmp/xray.zip -d /tmp/xray >/dev/null 2>&1
+install -m 755 /tmp/xray/xray /usr/local/bin/xray
+rm -rf /tmp/xray /tmp/xray.zip
+
+# ---------- domain ----------
+domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
+[[ -n "$domain" ]] || { err "File /root/domain not found. Run setup.sh first."; exit 1; }
+printf '%s\n' "$domain" > /etc/xray/domain
+
+# ---------- acme.sh (Let's Encrypt by default) ----------
+systemctl enable cron >/dev/null 2>&1 || true
+systemctl restart cron >/dev/null 2>&1 || true
+
+if [[ ! -f ~/.acme.sh/acme.sh ]]; then
+    step "Installing acme.sh..."
+    curl -s https://get.acme.sh | sh -s email="admin@$domain" >/dev/null 2>&1 \
+        || warn "acme.sh install reported an error."
+fi
+chmod +x ~/.acme.sh/acme.sh 2>/dev/null || true
+~/.acme.sh/acme.sh --set-default-ca --server letsencrypt >/dev/null 2>&1 || true
+~/.acme.sh/acme.sh --register-account -m "admin@$domain" >/dev/null 2>&1 || true
+
+# ---------- issue certificate via webroot (Nginx serves the challenge) ----------
+step "Issuing SSL certificate for $domain (Let's Encrypt, webroot)..."
+mkdir -p /var/www/html
+systemctl stop nginx 2>/dev/null || true
+systemctl start nginx 2>/dev/null || true
+if [[ ! -f /etc/xray/cert.crt ]]; then
+    ~/.acme.sh/acme.sh --issue -d "$domain" --webroot /var/www/html \
+        --keylength ec-256 --force >/dev/null 2>&1 \
+        || warn "Certificate issue failed — Xray will start without TLS; run tools/cert-renew.sh later."
+fi
+if [[ -f ~/.acme.sh/${domain}_ecc/fullchain.cer ]]; then
+    ~/.acme.sh/acme.sh --install-cert -d "$domain" --ecc \
+        --key-file /etc/xray/private.key \
+        --fullchain-file /etc/xray/cert.crt \
+        --reloadcmd "systemctl reload nginx" >/dev/null 2>&1 \
+        || warn "Certificate install failed."
+fi
+chmod 600 /etc/xray/private.key 2>/dev/null || true
+chmod 644 /etc/xray/cert.crt 2>/dev/null || true
+
+# ---------- Xray config + Nginx site (domain substituted, 644) ----------
+sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.json" > /etc/xray/config.json
+sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" > /etc/nginx/conf.d/xray.conf
+chmod 644 /etc/xray/config.json /etc/nginx/conf.d/xray.conf
+
+# ---------- Xray service ----------
+cat > /etc/systemd/system/xray.service <<'EOF'
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+[Unit]
+Description=Xray Service
+Documentation=https://xtls.github.io/
+After=network.target nss-lookup.target
+
+[Service]
+User=root
+NoNewPrivileges=true
+ExecStart=/usr/local/bin/xray -config /etc/xray/config.json
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 644 /etc/systemd/system/xray.service
+
+nginx -t >/dev/null 2>&1 || { err "Invalid Nginx configuration."; nginx -t || true; exit 1; }
+xray -test -config /etc/xray/config.json >/dev/null 2>&1 \
+    || { err "Invalid Xray configuration."; exit 1; }
+
+systemctl daemon-reload
+enable_service xray
+systemctl restart nginx 2>/dev/null || warn "Nginx restart failed."
+
+cat >> /root/log-install.txt <<EOF
+
+----------------------------------------
+XRAY PANEL
+----------------------------------------
+Xray VMess TLS      : 443
+Xray VMess None TLS : 80
+Xray VMess gRPC     : 443
+Xray VLESS TLS      : 443
+Xray VLESS None TLS : 80
+Xray VLESS gRPC     : 443
+Xray Trojan TLS     : 443
+Xray Trojan gRPC    : 443
+Xray Shadowsocks WS TLS     : 443
+Xray Shadowsocks WS None TLS: 80
+Xray Shadowsocks gRPC       : 443
+----------------------------------------
+EOF
+
+ok "Xray installed. Config: /etc/xray/config.json | Nginx site: /etc/nginx/conf.d/xray.conf"

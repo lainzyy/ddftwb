@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+[Unit]
+Description=AutoVPN-Pro SSH WSS (Go, Stunnel)
+After=network.target dropbear.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/stunnelws
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

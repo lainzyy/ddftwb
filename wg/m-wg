@@ -1,0 +1,44 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - WireGuard menu (same layout as AutoscriptXRAY).
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/wg ]] && DIR=/etc/autoscriptvpn/wg
+
+clear
+theme_banner "MENU WIREGUARD VPN"
+theme_item "1" "Add WireGuard Account"
+theme_item "2" "Delete WireGuard Account"
+theme_item "3" "View Account Configuration"
+theme_item "4" "Check WireGuard Status"
+theme_item "5" "Restart WireGuard"
+theme_item "x" "Back to main menu"
+theme_footer
+read -rp "$(echo -e "${GOLD}Select option: ${NC}")" opt
+
+case $opt in
+1) clear; bash "$DIR/wg-add.sh" ;;
+2) clear; bash "$DIR/wg-del.sh" ;;
+3) clear; bash "$DIR/wg-show.sh" ;;
+4) clear; wg show; echo ""; pause; exec m-wg ;;
+5)
+clear
+systemctl restart wg-quick@wg0
+echo ""
+theme_ok "WireGuard restarted."
+echo ""
+pause
+exec m-wg
+;;
+x) exec menu ;;
+*)
+echo "Invalid option!"
+sleep 1
+exec m-wg
+;;
+esac

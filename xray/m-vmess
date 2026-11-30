@@ -1,0 +1,6 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - vmess menu (wrapper).
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/xray ]] && DIR=/etc/autoscriptvpn/xray
+exec bash "$DIR/menu-proto.sh" vmess

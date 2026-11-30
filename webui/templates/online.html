@@ -1,0 +1,65 @@
+<!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
+{% extends "base.html" %}
+{% block title %}Online Users{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Online Users - Real Counting Only</h2>
+  <p class="note">Counting method: SSH from <span class="mono">who</span> (sessions per user); Xray from the access log, last 15 minutes only (email + client IP); WireGuard from handshakes in the last 180 seconds; OpenVPN from its status file. ZiVPN / UDP Custom / BadVPN / SlowDNS have no per-user session data, so they show "-". Nothing is estimated; 0 means nobody is connected.</p>
+  <p><strong>Total online: {{ total_online }}</strong></p>
+</div>
+
+<div class="card">
+  <h2>SSH - {{ online.ssh | length }} online</h2>
+  <table>
+    <tr><th>Username</th><th>Sessions</th></tr>
+    {% for username, count in online.ssh.items() | sort %}
+    <tr><td>{{ username }}</td><td>{{ count }}</td></tr>
+    {% else %}
+    <tr><td colspan="2">No SSH users online.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>Xray - {{ online.xray | length }} online (traffic in the last 15 minutes)</h2>
+  <table>
+    <tr><th>Username (email)</th><th>Log entries</th></tr>
+    {% for username, count in online.xray.items() | sort %}
+    <tr><td>{{ username }}</td><td>{{ count }}</td></tr>
+    {% else %}
+    <tr><td colspan="2">No Xray users with traffic in the last 15 minutes.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>WireGuard - {{ online.wireguard | length }} online</h2>
+  <table>
+    <tr><th>Username</th><th>Status</th></tr>
+    {% for username in online.wireguard.keys() | sort %}
+    <tr><td>{{ username }}</td><td>Handshake in the last 180 seconds</td></tr>
+    {% else %}
+    <tr><td colspan="2">No WireGuard peers online.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>OpenVPN - {{ online.openvpn | length }} online</h2>
+  <table>
+    <tr><th>Username</th><th>Sessions</th></tr>
+    {% for username, count in online.openvpn.items() | sort %}
+    <tr><td>{{ username }}</td><td>{{ count }}</td></tr>
+    {% else %}
+    <tr><td colspan="2">No OpenVPN clients connected.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>ZiVPN / UDP Custom / BadVPN / SlowDNS</h2>
+  <p>- No per-user session data</p>
+</div>
+
+<p><a class="btn" href="{{ url_for('online_page') }}">Refresh</a></p>
+{% endblock %}

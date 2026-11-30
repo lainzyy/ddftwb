@@ -1,0 +1,49 @@
+<!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
+{% extends "base.html" %}
+{% block title %}Services{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Services</h2>
+  <table>
+    <tr><th>Service</th><th>Status</th><th>Enabled at Boot</th><th>Actions</th></tr>
+    {% for unit, state in statuses.items() %}
+    <tr>
+      <td>{{ unit }}</td>
+      <td>
+        {% if state == 'active' %}<span class="badge active">active</span>
+        {% elif state == 'inactive' or state == 'failed' %}<span class="badge inactive">{{ state }}</span>
+        {% else %}<span class="badge unknown">{{ state }}</span>{% endif %}
+      </td>
+      <td>{{ 'Yes' if enabled.get(unit) else 'No' }}</td>
+      <td>
+        <form class="inline" method="post" action="{{ url_for('service_action_route') }}">
+          <input type="hidden" name="service" value="{{ unit }}">
+          <input type="hidden" name="action" value="start">
+          <button type="submit" class="ghost">Start</button>
+        </form>
+        <form class="inline" method="post" action="{{ url_for('service_action_route') }}" onsubmit="return confirm('Stop service {{ unit }}?');">
+          <input type="hidden" name="service" value="{{ unit }}">
+          <input type="hidden" name="action" value="stop">
+          <button type="submit" class="danger">Stop</button>
+        </form>
+        <form class="inline" method="post" action="{{ url_for('service_action_route') }}" onsubmit="return confirm('Restart service {{ unit }}?');">
+          <input type="hidden" name="service" value="{{ unit }}">
+          <input type="hidden" name="action" value="restart">
+          <button type="submit">Restart</button>
+        </form>
+        <form class="inline" method="post" action="{{ url_for('service_action_route') }}">
+          <input type="hidden" name="service" value="{{ unit }}">
+          <input type="hidden" name="action" value="enable">
+          <button type="submit" class="ghost">Enable</button>
+        </form>
+        <form class="inline" method="post" action="{{ url_for('service_action_route') }}">
+          <input type="hidden" name="service" value="{{ unit }}">
+          <input type="hidden" name="action" value="disable">
+          <button type="submit" class="ghost">Disable</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

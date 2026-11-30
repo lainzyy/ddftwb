@@ -1,0 +1,69 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - SSH menu (same layout as AutoscriptXRAY, all items working).
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/ssh ]] && DIR=/etc/autoscriptvpn/ssh
+
+clear
+theme_banner "MENU SSH WS"
+theme_item "1" "Add SSH Account"
+theme_item "2" "Trial SSH Account"
+theme_item "3" "Renew SSH Account"
+theme_item "4" "Delete SSH Account"
+theme_item "5" "Check User Login"
+theme_item "6" "List Member SSH"
+theme_item "7" "Delete Expired SSH"
+theme_item "8" "Check Service SSH"
+theme_item "9" "Restart Service SSH"
+theme_item "x" "Back to main menu"
+theme_footer
+
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" x
+
+case $x in
+1) clear; bash "$DIR/addssh.sh" ;;
+2) clear; bash "$DIR/trialssh.sh" ;;
+3) clear; bash "$DIR/renewssh.sh" ;;
+4) clear; bash "$DIR/delssh.sh" ;;
+5) clear; bash "$DIR/checkssh.sh" ;;
+6) clear; bash "$DIR/listssh.sh" ;;
+7) clear; bash "$DIR/del-expired.sh" ;;
+8)
+clear
+systemctl status ssh --no-pager
+echo ""
+systemctl status dropbear --no-pager
+echo ""
+systemctl status dropbear-ws --no-pager
+echo ""
+systemctl status stunnel-ws --no-pager
+echo ""
+systemctl status udp-custom --no-pager
+echo ""
+systemctl status udpgw --no-pager
+pause
+exec menu
+;;
+9)
+clear
+systemctl restart ssh dropbear dropbear-ws stunnel-ws udp-custom udpgw 2>/dev/null
+echo ""
+theme_ok "All SSH services restarted."
+echo ""
+pause
+exec menu
+;;
+x) exec menu ;;
+*)
+echo "Invalid option!"
+sleep 1
+exec m-ssh
+;;
+esac

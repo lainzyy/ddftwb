@@ -1,0 +1,1064 @@
+# AutoVPN-Pro - Web UI
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+#
+# Flask web UI for AutoVPN-Pro. Flask + Python standard library only.
+# Reads all secrets from /etc/vpn/webui.conf and /etc/vpn/webui-secret.
+# Never invents a default password: if the config files are missing the
+# application refuses to start with a clear English error.
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+import uuid
+from datetime import date, datetime, timedelta
+
+from flask import (Flask, flash, redirect, render_template, request,
+                   session, url_for)
+from werkzeug.security import check_password_hash
+
+COPYRIGHT = "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+PRODUCT = "AutoVPN-Pro"
+
+WEBUI_CONF = "/etc/vpn/webui.conf"
+WEBUI_SECRET = "/etc/vpn/webui-secret"
+TELEGRAM_CONF = "/etc/vpn/telegram.conf"
+XRAY_CONFIG = "/etc/xray/config.json"
+XRAY_CONFIG_BAK = "/etc/xray/config.json.bak"
+DOMAIN_FILE = "/etc/xray/domain"
+USERS_DIR = "/etc/vpn/users"
+USAGE_DIR = "/etc/vpn/usage"
+PORTS_CONF = "/etc/vpn/ports.conf"
+BANNER_FILE = "/etc/issue.net"
+XRAY_ACCESS_LOG = "/var/log/xray/access.log"
+WG_CONF = "/etc/wireguard/wg0.conf"
+OPENVPN_STATUS = "/etc/openvpn/server/openvpn-status.log"
+BACKUP_ZIP = "/root/backup-autovpn-pro.zip"
+IP_CACHE = "/etc/autoscriptvpn/cache/ip"
+
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
+UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.IGNORECASE)
+
+# systemd unit names, exact, from CONTRACT.md
+SERVICES = [
+    "xray", "nginx", "ssh", "dropbear", "dropbear-ws", "stunnel-ws",
+    "ws-dropbear", "ws-stunnel",
+    "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
+    "openvpn-server@server", "slowdns", "haproxy",
+    "autovpn-webui", "autovpn-telegram",
+]
+
+# Xray inbound tags, exact, from CONTRACT.md
+XRAY_PROTOCOLS = {
+    "vmess": ["vmess-ws-tls", "vmess-ws-nontls", "vmess-grpc"],
+    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc"],
+    "trojan": ["trojan-ws-tls", "trojan-grpc"],
+    "ssws": ["ssws-ws-tls", "ssws-ws-nontls", "ssws-grpc"],
+}
+
+# Ports file keys and the services restarted when a port changes.
+PORT_SERVICE_MAP = {
+    "SSH_PORT": ["ssh"],
+    "DROPBEAR_PORT": ["dropbear"],
+    "XRAY_VMESS_TLS": ["xray"],
+    "XRAY_VLESS_TLS": ["xray"],
+    "WG_PORT": ["wg-quick@wg0"],
+    "OPENVPN_PORT": ["openvpn-server@server"],
+    "HAPROXY_PORT": ["haproxy"],
+}
+
+
+def read_kv_file(path):
+    """Read a KEY=VALUE file into a dict. Missing file -> empty dict."""
+    values = {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip().strip('"').strip("'")
+    except FileNotFoundError:
+        pass
+    return values
+
+
+def write_kv_file(path, values):
+    """Write a KEY=VALUE file (mode 600)."""
+    with open(path, "w", encoding="utf-8") as fh:
+        for key, value in values.items():
+            fh.write("%s=%s\n" % (key, value))
+    os.chmod(path, 0o600)
+
+
+def load_webui_config():
+    """Load /etc/vpn/webui.conf. Raises RuntimeError if unusable."""
+    if not os.path.exists(WEBUI_CONF):
+        raise RuntimeError(
+            "Web UI config file is missing: %s. "
+            "Run the AutoVPN-Pro setup to create it. No default "
+            "password is used." % WEBUI_CONF)
+    cfg = read_kv_file(WEBUI_CONF)
+    if not cfg.get("WEBUI_USER") or not cfg.get("WEBUI_PASS_HASH"):
+        raise RuntimeError(
+            "Web UI config %s is incomplete: WEBUI_USER and "
+            "WEBUI_PASS_HASH are required. No default password is used."
+            % WEBUI_CONF)
+    cfg.setdefault("WEBUI_PORT", "8080")
+    cfg.setdefault("WEBUI_BIND", "127.0.0.1")
+    return cfg
+
+
+def load_secret_key():
+    """Load the Flask secret key from /etc/vpn/webui-secret (600)."""
+    if not os.path.exists(WEBUI_SECRET):
+        raise RuntimeError(
+            "Web UI secret file is missing: %s. "
+            "Run the AutoVPN-Pro setup to create it." % WEBUI_SECRET)
+    with open(WEBUI_SECRET, "r", encoding="utf-8") as fh:
+        secret = fh.read().strip()
+    if not secret:
+        raise RuntimeError(
+            "Web UI secret file %s is empty." % WEBUI_SECRET)
+    return secret
+
+
+WEBUI_CFG = load_webui_config()
+
+app = Flask(__name__)
+app.secret_key = load_secret_key()
+
+
+@app.context_processor
+def inject_globals():
+    return {"COPYRIGHT": COPYRIGHT, "PRODUCT": PRODUCT}
+
+
+# ---------------------------------------------------------------- helpers
+
+def run_cmd(args, timeout=30):
+    """Run a command, return (returncode, stdout, stderr)."""
+    try:
+        proc = subprocess.run(args, capture_output=True, text=True,
+                              timeout=timeout)
+        return proc.returncode, proc.stdout, proc.stderr
+    except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
+        return 1, "", str(exc)
+
+
+def service_status(unit):
+    rc, out, _ = run_cmd(["systemctl", "is-active", unit])
+    state = out.strip()
+    return state if state else "unknown"
+
+
+def service_enabled(unit):
+    rc, out, _ = run_cmd(["systemctl", "is-enabled", unit])
+    return out.strip() == "enabled"
+
+
+def service_action(unit, action):
+    """systemctl start/stop/restart/enable/disable. Returns (ok, message)."""
+    if unit not in SERVICES:
+        return False, "Unknown service: %s" % unit
+    if action not in ("start", "stop", "restart", "enable", "disable"):
+        return False, "Unknown action: %s" % action
+    rc, out, err = run_cmd(["systemctl", action, unit], timeout=60)
+    if rc == 0:
+        return True, "Service %s: %s succeeded." % (unit, action)
+    return False, "Service %s: %s failed: %s" % (unit, action, (err or out).strip())
+
+
+def load_xray_config():
+    with open(XRAY_CONFIG, "r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def validate_xray_config():
+    """Run xray -test on the current config. Returns (ok, message)."""
+    rc, out, err = run_cmd(
+        ["xray", "-test", "-config", XRAY_CONFIG], timeout=30)
+    if rc == 0:
+        return True, "Xray config is valid."
+    return False, "Xray config test failed: %s" % (err or out).strip()
+
+
+def save_xray_config(cfg):
+    """Validate-then-replace /etc/xray/config.json, with backup/restore."""
+    if not os.path.exists(XRAY_CONFIG):
+        return False, "Xray config not found: %s" % XRAY_CONFIG
+    shutil.copy2(XRAY_CONFIG, XRAY_CONFIG_BAK)
+    try:
+        with open(XRAY_CONFIG, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh, indent=2)
+            fh.write("\n")
+    except OSError as exc:
+        return False, "Could not write Xray config: %s" % exc
+    ok, msg = validate_xray_config()
+    if not ok:
+        try:
+            shutil.copy2(XRAY_CONFIG_BAK, XRAY_CONFIG)
+        except OSError:
+            pass
+        return False, "%s The previous config was restored." % msg
+    run_cmd(["systemctl", "restart", "xray"], timeout=60)
+    return True, "Xray config updated and xray restarted."
+
+
+def xray_clients(cfg):
+    """Return {protocol: [(username, uuid), ...]} from the Xray config."""
+    found = {proto: [] for proto in XRAY_PROTOCOLS}
+    for inbound in cfg.get("inbounds", []):
+        tag = inbound.get("tag", "")
+        for proto, tags in XRAY_PROTOCOLS.items():
+            if tag not in tags:
+                continue
+            settings = inbound.get("settings", {})
+            for client in settings.get("clients", []):
+                email = client.get("email", "")
+                ident = client.get("id") or client.get("password") or ""
+                if email and (email, ident) not in found[proto]:
+                    found[proto].append((email, ident))
+    return found
+
+
+def load_user_records():
+    """Load all /etc/vpn/users/*.json records. Returns {username: record}."""
+    records = {}
+    if not os.path.isdir(USERS_DIR):
+        return records
+    for name in sorted(os.listdir(USERS_DIR)):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(USERS_DIR, name)
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                rec = json.load(fh)
+            if isinstance(rec, dict) and rec.get("username"):
+                records[rec["username"]] = rec
+        except (OSError, ValueError):
+            continue
+    return records
+
+
+def save_user_record(rec):
+    """Write /etc/vpn/users/<username>.json."""
+    os.makedirs(USERS_DIR, exist_ok=True)
+    path = os.path.join(USERS_DIR, "%s.json" % rec["username"])
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(rec, fh, indent=2)
+        fh.write("\n")
+
+
+def delete_user_record(username):
+    path = os.path.join(USERS_DIR, "%s.json" % username)
+    if os.path.exists(path):
+        os.remove(path)
+
+
+# ------------------------------------------------------- usage accounting
+# Real measured usage only. tools/usage-collect.sh (cron, every 5 min)
+# accumulates per-user bytes into /etc/vpn/usage/<user>.json from the
+# Xray statistics API (V2Ray users) and iptables owner-match counters
+# (SSH users). Nothing here is estimated: a user with no usage file
+# yet has used 0.00 GB (collection has not run yet).
+
+def load_usage():
+    """Load {username: used_bytes} from /etc/vpn/usage/*.json."""
+    usage = {}
+    if not os.path.isdir(USAGE_DIR):
+        return usage
+    for name in sorted(os.listdir(USAGE_DIR)):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(USAGE_DIR, name)
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict) and data.get("username"):
+                usage[data["username"]] = int(data.get("used_bytes") or 0)
+        except (OSError, ValueError, TypeError):
+            continue
+    return usage
+
+
+def usage_rows():
+    """Per-client usage rows: username, protocol, GB limit, GB used,
+    GB remaining. GB = 1073741824 bytes. Limit 0 means Unlimited."""
+    usage = load_usage()
+    records = load_user_records()
+    rows = []
+    for username in sorted(records):
+        rec = records[username]
+        if rec.get("protocol") not in ("ssh", "vmess", "vless", "trojan", "ssws"):
+            continue
+        limit_gb = int(rec.get("data_limit_gb") or 0)
+        used_gb = usage.get(username, 0) / 1073741824.0
+        if limit_gb > 0:
+            remaining_gb = max(0.0, limit_gb - used_gb)
+            status = "LIMIT REACHED" if used_gb >= limit_gb else "OK"
+        else:
+            remaining_gb = None
+            status = "OK"
+        rows.append({
+            "username": username,
+            "protocol": rec.get("protocol"),
+            "limit_gb": limit_gb,
+            "used_gb": used_gb,
+            "remaining_gb": remaining_gb,
+            "status": status,
+        })
+    return rows
+
+
+def expiry_from_days(days):
+    if days <= 0:
+        return "unlimited"
+    return (date.today() + timedelta(days=days)).isoformat()
+
+
+def find_cli_tool(name):
+    """Find a shared CLI tool script under /etc/autoscriptvpn/. Returns path or None."""
+    for base in ("/etc/autoscriptvpn/ssh", "/etc/autoscriptvpn/tools",
+                 "/etc/autoscriptvpn/xray", "/etc/autoscriptvpn/wg",
+                 "/etc/autoscriptvpn/udp"):
+        path = os.path.join(base, name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def run_cli_tool(name, args, timeout=60):
+    """Run a shared CLI tool if present. Returns (found, ok, output)."""
+    path = find_cli_tool(name)
+    if not path:
+        return False, False, ""
+    rc, out, err = run_cmd(["bash", path] + [str(a) for a in args],
+                           timeout=timeout)
+    return True, rc == 0, (out + err).strip()
+
+
+def valid_username(username):
+    return bool(USERNAME_RE.match(username or ""))
+
+
+def valid_uuid(value):
+    return bool(UUID_RE.match(value or ""))
+
+
+def parse_int(value, default=None):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+# ------------------------------------------------------- online counting
+# Real counting only, per CONTRACT.md. Never invent a number.
+
+def online_ssh():
+    """Distinct usernames in `who`; per-user session counts."""
+    rc, out, _ = run_cmd(["who"])
+    users = {}
+    if rc == 0:
+        for line in out.splitlines():
+            parts = line.split()
+            if parts:
+                users[parts[0]] = users.get(parts[0], 0) + 1
+    return users
+
+
+def online_xray(minutes=15):
+    """Distinct client emails in the Xray access log, last N minutes."""
+    users = {}
+    cutoff = time.time() - minutes * 60
+    try:
+        with open(XRAY_ACCESS_LOG, "r", encoding="utf-8", errors="ignore") as fh:
+            for line in fh:
+                # 2026/11/30 07:00:00 1.2.3.4:12345 accepted ... [user@example.com >> direct]
+                match = re.match(r"^(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})", line)
+                if not match:
+                    continue
+                try:
+                    ts = datetime(*[int(g) for g in match.groups()]).timestamp()
+                except ValueError:
+                    continue
+                if ts < cutoff:
+                    continue
+                email_match = re.search(r"\[([^ ]+) >> ", line)
+                if email_match:
+                    email = email_match.group(1)
+                    users[email] = users.get(email, 0) + 1
+    except FileNotFoundError:
+        pass
+    return users
+
+
+def online_wireguard():
+    """Peers with a handshake in the last 180 seconds, mapped by # comment."""
+    key_to_user = {}
+    try:
+        with open(WG_CONF, "r", encoding="utf-8") as fh:
+            current_key = None
+            for line in fh:
+                line = line.strip()
+                if line.startswith("#"):
+                    name = line.lstrip("#").strip()
+                    if current_key and name:
+                        key_to_user[current_key] = name
+                elif line.startswith("PublicKey"):
+                    current_key = line.split("=", 1)[1].strip()
+    except FileNotFoundError:
+        pass
+    users = {}
+    rc, out, _ = run_cmd(["wg", "show", "wg0", "latest-handshakes"])
+    if rc == 0:
+        now = int(time.time())
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) != 2:
+                continue
+            key, ts = parts[0], parse_int(parts[1], 0)
+            if ts and now - ts < 180:
+                users[key_to_user.get(key, key)] = 1
+    return users
+
+
+def online_openvpn():
+    """CLIENT_LIST lines in the OpenVPN status file; username is field 2."""
+    users = {}
+    try:
+        with open(OPENVPN_STATUS, "r", encoding="utf-8", errors="ignore") as fh:
+            for line in fh:
+                if line.startswith("CLIENT_LIST"):
+                    parts = line.strip().split(",")
+                    if len(parts) >= 2 and parts[1]:
+                        users[parts[1]] = users.get(parts[1], 0) + 1
+    except FileNotFoundError:
+        pass
+    return users
+
+
+def collect_online():
+    """Return per-protocol online dicts plus a total of distinct users."""
+    data = {
+        "ssh": online_ssh(),
+        "xray": online_xray(),
+        "wireguard": online_wireguard(),
+        "openvpn": online_openvpn(),
+    }
+    total = len(set().union(*[set(v) for v in data.values()])) if data else 0
+    return data, total
+
+
+def server_info():
+    info = {"ip": "-", "domain": "-", "os": "-", "uptime": "-"}
+    try:
+        with open(IP_CACHE, "r", encoding="utf-8") as fh:
+            info["ip"] = fh.read().strip() or "-"
+    except FileNotFoundError:
+        rc, out, _ = run_cmd(["hostname", "-I"])
+        if rc == 0 and out.strip():
+            info["ip"] = out.strip().split()[0]
+    try:
+        with open(DOMAIN_FILE, "r", encoding="utf-8") as fh:
+            info["domain"] = fh.read().strip() or "-"
+    except FileNotFoundError:
+        pass
+    try:
+        with open("/etc/os-release", "r", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("PRETTY_NAME="):
+                    info["os"] = line.split("=", 1)[1].strip().strip('"')
+    except FileNotFoundError:
+        pass
+    rc, out, _ = run_cmd(["uptime", "-p"])
+    if rc == 0 and out.strip():
+        info["uptime"] = out.strip()
+    return info
+
+
+# ------------------------------------------------------------------ auth
+
+def login_required(view):
+    from functools import wraps
+
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("logged_in"):
+            flash("Please log in first.", "error")
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        if (username == WEBUI_CFG["WEBUI_USER"]
+                and check_password_hash(WEBUI_CFG["WEBUI_PASS_HASH"], password)):
+            session["logged_in"] = True
+            session["username"] = username
+            flash("Welcome, %s." % username, "success")
+            return redirect(url_for("dashboard"))
+        flash("Invalid username or password.", "error")
+    return render_template("login.html")
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    flash("Logged out.", "success")
+    return redirect(url_for("login"))
+
+
+@app.route("/")
+@login_required
+def dashboard():
+    statuses = {unit: service_status(unit) for unit in SERVICES}
+    records = load_user_records()
+    counts = {}
+    for rec in records.values():
+        proto = rec.get("protocol", "unknown")
+        counts[proto] = counts.get(proto, 0) + 1
+    try:
+        cfg = load_xray_config()
+        xray_counts = {p: len(v) for p, v in xray_clients(cfg).items()}
+    except (OSError, ValueError):
+        xray_counts = {}
+    online, total_online = collect_online()
+    return render_template(
+        "dashboard.html",
+        statuses=statuses, counts=counts, xray_counts=xray_counts,
+        online=online, total_online=total_online,
+        info=server_info())
+
+
+# ------------------------------------------------------------------ users
+
+@app.route("/users")
+@login_required
+def users_page():
+    records = load_user_records()
+    xray = {}
+    try:
+        xray = xray_clients(load_xray_config())
+    except (OSError, ValueError):
+        flash("Could not read Xray config.", "error")
+    return render_template("users.html", records=records, xray=xray,
+                           usage=usage_rows())
+
+
+@app.route("/usage")
+@login_required
+def usage_page():
+    """Dedicated Usage / Consumption Monitoring section: per client,
+    for SSH and V2Ray accounts — GB limit, GB used, GB remaining —
+    with GB-limit mode (set/edit the limit per user)."""
+    return render_template("usage.html", rows=usage_rows())
+
+
+@app.route("/usage/set-limit", methods=["POST"])
+@login_required
+def usage_set_limit():
+    """GB-limit mode: set or edit the data limit (GB) for one user.
+    0 = Unlimited. The limit is stored in the user record and
+    enforced by tools/check-limits.sh."""
+    username = request.form.get("username", "").strip()
+    limit_gb = parse_int(request.form.get("limit_gb"), None)
+    if not valid_username(username):
+        flash("Invalid username.", "error")
+    elif limit_gb is None or limit_gb < 0 or limit_gb > 100000:
+        flash("Limit must be a number from 0 (Unlimited) to 100000 GB.", "error")
+    else:
+        records = load_user_records()
+        rec = records.get(username)
+        if not rec:
+            flash("User %s not found." % username, "error")
+        else:
+            rec["data_limit_gb"] = limit_gb
+            save_user_record(rec)
+            if limit_gb == 0:
+                flash("Data limit for %s set to Unlimited." % username, "success")
+            else:
+                flash("Data limit for %s set to %d GB." % (username, limit_gb), "success")
+    return redirect(url_for("usage_page"))
+
+
+@app.route("/users/create-xray", methods=["POST"])
+@login_required
+def create_xray_user():
+    protocol = request.form.get("protocol", "").strip()
+    username = request.form.get("username", "").strip()
+    days = parse_int(request.form.get("days"), None)
+    if protocol not in XRAY_PROTOCOLS:
+        flash("Invalid protocol.", "error")
+    elif not valid_username(username):
+        flash("Invalid username. Use 3-32 letters, digits, _ or -.", "error")
+    elif days is None or days < 0 or days > 3650:
+        flash("Days must be a number from 0 (unlimited) to 3650.", "error")
+    else:
+        records = load_user_records()
+        if username in records:
+            flash("User %s already exists." % username, "error")
+            return redirect(url_for("users_page"))
+        new_uuid = str(uuid.uuid4())
+        try:
+            cfg = load_xray_config()
+        except (OSError, ValueError) as exc:
+            flash("Could not read Xray config: %s" % exc, "error")
+            return redirect(url_for("users_page"))
+        for tag in XRAY_PROTOCOLS[protocol]:
+            for inbound in cfg.get("inbounds", []):
+                if inbound.get("tag") == tag:
+                    clients = inbound.setdefault("settings", {}).setdefault("clients", [])
+                    field = "id" if protocol in ("vmess", "vless") else "password"
+                    clients.append({field: new_uuid, "email": username})
+        ok, msg = save_xray_config(cfg)
+        if ok:
+            save_user_record({
+                "username": username, "protocol": protocol,
+                "uuid": new_uuid, "expiry": expiry_from_days(days),
+                "data_limit_gb": 0, "conn_limit": 0,
+                "created": date.today().isoformat(),
+            })
+            flash("User %s created (%s). UUID: %s" % (username, protocol, new_uuid), "success")
+        else:
+            flash(msg, "error")
+    return redirect(url_for("users_page"))
+
+
+@app.route("/users/delete", methods=["POST"])
+@login_required
+def delete_user():
+    username = request.form.get("username", "").strip()
+    protocol = request.form.get("protocol", "").strip()
+    if not valid_username(username):
+        flash("Invalid username.", "error")
+        return redirect(url_for("users_page"))
+    records = load_user_records()
+    rec = records.get(username)
+    if protocol == "ssh" or (rec and rec.get("protocol") == "ssh"):
+        found, ok, out = run_cli_tool("del-ssh.sh", [username])
+        if not found:
+            run_cmd(["userdel", "-r", username])
+            delete_user_record(username)
+            flash("SSH user %s deleted." % username, "success")
+        elif ok:
+            delete_user_record(username)
+            flash("SSH user %s deleted." % username, "success")
+        else:
+            flash("Could not delete SSH user %s: %s" % (username, out), "error")
+        return redirect(url_for("users_page"))
+    # Xray user: remove the client from every inbound of its protocol.
+    try:
+        cfg = load_xray_config()
+    except (OSError, ValueError) as exc:
+        flash("Could not read Xray config: %s" % exc, "error")
+        return redirect(url_for("users_page"))
+    removed = False
+    for inbound in cfg.get("inbounds", []):
+        clients = inbound.get("settings", {}).get("clients", [])
+        kept = [c for c in clients if c.get("email") != username]
+        if len(kept) != len(clients):
+            inbound["settings"]["clients"] = kept
+            removed = True
+    if not removed:
+        flash("User %s was not found in the Xray config." % username, "error")
+        return redirect(url_for("users_page"))
+    ok, msg = save_xray_config(cfg)
+    if ok:
+        delete_user_record(username)
+        flash("User %s deleted." % username, "success")
+    else:
+        flash(msg, "error")
+    return redirect(url_for("users_page"))
+
+
+@app.route("/users/renew", methods=["POST"])
+@login_required
+def renew_user():
+    username = request.form.get("username", "").strip()
+    days = parse_int(request.form.get("days"), None)
+    if not valid_username(username):
+        flash("Invalid username.", "error")
+    elif days is None or days <= 0 or days > 3650:
+        flash("Days must be a number from 1 to 3650.", "error")
+    else:
+        records = load_user_records()
+        rec = records.get(username)
+        if not rec:
+            flash("User %s not found." % username, "error")
+        else:
+            old = rec.get("expiry", "unlimited")
+            if old == "unlimited":
+                new_expiry = expiry_from_days(days)
+            else:
+                try:
+                    base = datetime.strptime(old, "%Y-%m-%d").date()
+                except ValueError:
+                    base = date.today()
+                new_expiry = (max(base, date.today()) + timedelta(days=days)).isoformat()
+            rec["expiry"] = new_expiry
+            save_user_record(rec)
+            flash("User %s renewed: %s -> %s." % (username, old, new_expiry), "success")
+    return redirect(url_for("users_page"))
+
+
+@app.route("/users/edit-uuid", methods=["POST"])
+@login_required
+def edit_uuid():
+    username = request.form.get("username", "").strip()
+    protocol = request.form.get("protocol", "").strip()
+    new_uuid = request.form.get("new_uuid", "").strip()
+    if not valid_username(username):
+        flash("Invalid username.", "error")
+    elif protocol not in XRAY_PROTOCOLS:
+        flash("Invalid protocol.", "error")
+    elif not valid_uuid(new_uuid):
+        flash("Invalid UUID format. Expected xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.", "error")
+    else:
+        records = load_user_records()
+        rec = records.get(username)
+        old_uuid = (rec or {}).get("uuid", "")
+        try:
+            cfg = load_xray_config()
+        except (OSError, ValueError) as exc:
+            flash("Could not read Xray config: %s" % exc, "error")
+            return redirect(url_for("users_page"))
+        updated = 0
+        for inbound in cfg.get("inbounds", []):
+            if inbound.get("tag") not in XRAY_PROTOCOLS[protocol]:
+                continue
+            for client in inbound.get("settings", {}).get("clients", []):
+                if client.get("email") == username:
+                    field = "id" if protocol in ("vmess", "vless") else "password"
+                    client[field] = new_uuid
+                    updated += 1
+        if updated == 0:
+            flash("User %s was not found in any %s inbound." % (username, protocol), "error")
+            return redirect(url_for("users_page"))
+        ok, msg = save_xray_config(cfg)
+        if ok:
+            if rec:
+                rec["uuid"] = new_uuid
+                save_user_record(rec)
+            flash("UUID for %s updated in %d inbound(s). Old: %s New: %s"
+                  % (username, updated, old_uuid or "-", new_uuid), "success")
+        else:
+            flash(msg, "error")
+    return redirect(url_for("users_page"))
+
+
+@app.route("/users/create-ssh", methods=["POST"])
+@login_required
+def create_ssh_user():
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+    days = parse_int(request.form.get("days"), None)
+    data_gb = parse_int(request.form.get("data_gb"), None)
+    conn_limit = parse_int(request.form.get("conn_limit"), None)
+    if not valid_username(username):
+        flash("Invalid username. Use 3-32 letters, digits, _ or -.", "error")
+    elif not password or len(password) < 4:
+        flash("Password must be at least 4 characters.", "error")
+    elif days is None or days < 0 or days > 3650:
+        flash("Days must be a number from 0 (unlimited) to 3650.", "error")
+    elif data_gb is None or data_gb < 0:
+        flash("Data limit must be a number of GB, or 0 for Unlimited.", "error")
+    elif conn_limit is None or conn_limit < 0:
+        flash("Max connections must be a number, or 0 for Unlimited.", "error")
+    else:
+        found, ok, out = run_cli_tool("add-ssh.sh",
+                                      [username, password, days, data_gb, conn_limit])
+        if found and ok:
+            save_user_record({
+                "username": username, "protocol": "ssh", "uuid": "",
+                "expiry": expiry_from_days(days),
+                "data_limit_gb": data_gb, "conn_limit": conn_limit,
+                "created": date.today().isoformat(),
+            })
+            flash("SSH user %s created." % username, "success")
+        elif found:
+            flash("Could not create SSH user %s: %s" % (username, out), "error")
+        else:
+            # No CLI tool present: create the system account directly.
+            rc, _, err = run_cmd(["useradd", "-m", "-s", "/bin/false", username])
+            if rc != 0:
+                flash("Could not create SSH user %s: %s" % (username, err.strip()), "error")
+            else:
+                proc = subprocess.run(["chpasswd"], input="%s:%s" % (username, password),
+                                      capture_output=True, text=True)
+                if proc.returncode != 0:
+                    flash("User created but the password could not be set.", "error")
+                else:
+                    save_user_record({
+                        "username": username, "protocol": "ssh", "uuid": "",
+                        "expiry": expiry_from_days(days),
+                        "data_limit_gb": data_gb, "conn_limit": conn_limit,
+                        "created": date.today().isoformat(),
+                    })
+                    flash("SSH user %s created." % username, "success")
+    return redirect(url_for("users_page"))
+
+
+# --------------------------------------------------------------- services
+
+@app.route("/services")
+@login_required
+def services_page():
+    statuses = {unit: service_status(unit) for unit in SERVICES}
+    enabled = {unit: service_enabled(unit) for unit in SERVICES}
+    return render_template("services.html", statuses=statuses, enabled=enabled)
+
+
+@app.route("/services/action", methods=["POST"])
+@login_required
+def service_action_route():
+    unit = request.form.get("service", "").strip()
+    action = request.form.get("action", "").strip()
+    ok, msg = service_action(unit, action)
+    flash(msg, "success" if ok else "error")
+    return redirect(url_for("services_page"))
+
+
+# ----------------------------------------------------------------- online
+
+@app.route("/online")
+@login_required
+def online_page():
+    online, total = collect_online()
+    return render_template("online.html", online=online, total_online=total)
+
+
+# ------------------------------------------------------------------ tools
+
+@app.route("/tools")
+@login_required
+def tools_page():
+    ports = read_kv_file(PORTS_CONF)
+    banner = ""
+    try:
+        with open(BANNER_FILE, "r", encoding="utf-8") as fh:
+            banner = fh.read()
+    except FileNotFoundError:
+        pass
+    domain = ""
+    try:
+        with open(DOMAIN_FILE, "r", encoding="utf-8") as fh:
+            domain = fh.read().strip()
+    except FileNotFoundError:
+        pass
+    telegram = read_kv_file(TELEGRAM_CONF)
+    speedtest_available = shutil.which("speedtest") is not None
+    return render_template(
+        "tools.html", ports=ports, banner=banner, domain=domain,
+        telegram_configured=bool(telegram.get("BOT_TOKEN")),
+        speedtest_available=speedtest_available)
+
+
+@app.route("/tools/ports", methods=["POST"])
+@login_required
+def edit_ports():
+    ports = read_kv_file(PORTS_CONF)
+    changed = []
+    for key in list(ports.keys()) + list(PORT_SERVICE_MAP.keys()):
+        value = request.form.get("port_" + key)
+        if value is None:
+            continue
+        port = parse_int(value, None)
+        if port is None or port < 1 or port > 65535:
+            flash("Invalid port for %s: %s" % (key, value), "error")
+            return redirect(url_for("tools_page"))
+        if str(ports.get(key)) != str(port):
+            ports[key] = str(port)
+            changed.append(key)
+    write_kv_file(PORTS_CONF, ports)
+    restarted = set()
+    for key in changed:
+        for unit in PORT_SERVICE_MAP.get(key, []):
+            if unit not in restarted:
+                service_action(unit, "restart")
+                restarted.add(unit)
+    if changed:
+        flash("Ports updated: %s. Affected services restarted." % ", ".join(changed), "success")
+    else:
+        flash("No port changes.", "success")
+    return redirect(url_for("tools_page"))
+
+
+@app.route("/tools/cert", methods=["POST"])
+@login_required
+def renew_cert():
+    domain = ""
+    try:
+        with open(DOMAIN_FILE, "r", encoding="utf-8") as fh:
+            domain = fh.read().strip()
+    except FileNotFoundError:
+        pass
+    if not domain:
+        flash("No domain is configured. Set a domain first.", "error")
+        return redirect(url_for("tools_page"))
+    found, ok, out = run_cli_tool("cert-renew.sh", [domain])
+    if not found:
+        acme = os.path.expanduser("~/.acme.sh/acme.sh")
+        if os.path.isfile(acme):
+            rc, out2, err = run_cmd([acme, "--renew", "-d", domain], timeout=300)
+            ok = rc == 0
+            out = (out2 + err).strip()
+        else:
+            flash("acme.sh was not found. Certificate renewal is unavailable.", "error")
+            return redirect(url_for("tools_page"))
+    if ok:
+        flash("Certificate renewed for %s. Output: %s" % (domain, out[:2000]), "success")
+    else:
+        flash("Certificate renewal failed for %s. Output: %s" % (domain, out[:2000]), "error")
+    return redirect(url_for("tools_page"))
+
+
+@app.route("/tools/speedtest", methods=["POST"])
+@login_required
+def speedtest():
+    if shutil.which("speedtest") is None:
+        flash("speedtest is not installed. Install it with: "
+              "apt install speedtest-cli (or download the official "
+              "Speedtest CLI) and try again.", "error")
+        return redirect(url_for("tools_page"))
+    rc, out, err = run_cmd(["speedtest", "--simple"], timeout=180)
+    if rc == 0:
+        flash("Speed test result: %s" % out.strip().replace("\n", " | "), "success")
+    else:
+        flash("Speed test failed: %s" % (err or out).strip(), "error")
+    return redirect(url_for("tools_page"))
+
+
+@app.route("/tools/banner", methods=["POST"])
+@login_required
+def edit_banner():
+    banner = request.form.get("banner", "")
+    try:
+        with open(BANNER_FILE, "w", encoding="utf-8") as fh:
+            fh.write(banner)
+        flash("SSH banner updated.", "success")
+    except OSError as exc:
+        flash("Could not write the SSH banner: %s" % exc, "error")
+    return redirect(url_for("tools_page"))
+
+
+@app.route("/tools/telegram", methods=["POST"])
+@login_required
+def edit_telegram():
+    token = request.form.get("bot_token", "").strip()
+    chat_id = request.form.get("chat_id", "").strip()
+    if token and not re.match(r"^\d+:[A-Za-z0-9_-]{20,}$", token):
+        flash("The bot token format looks invalid.", "error")
+        return redirect(url_for("tools_page"))
+    if chat_id and not re.match(r"^-?\d+$", chat_id):
+        flash("Chat ID must be a number.", "error")
+        return redirect(url_for("tools_page"))
+    cfg = read_kv_file(TELEGRAM_CONF)
+    if token:
+        cfg["BOT_TOKEN"] = token
+    if chat_id:
+        cfg["CHAT_ID"] = chat_id
+    write_kv_file(TELEGRAM_CONF, cfg)
+    service_action("autovpn-telegram", "restart")
+    flash("Telegram settings saved and the bot service restarted.", "success")
+    return redirect(url_for("tools_page"))
+
+
+@app.route("/tools/domain", methods=["POST"])
+@login_required
+def edit_domain():
+    domain = request.form.get("domain", "").strip().lower()
+    if not re.match(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", domain):
+        flash("Invalid domain name.", "error")
+        return redirect(url_for("tools_page"))
+    try:
+        with open(DOMAIN_FILE, "w", encoding="utf-8") as fh:
+            fh.write(domain + "\n")
+    except OSError as exc:
+        flash("Could not write the domain file: %s" % exc, "error")
+        return redirect(url_for("tools_page"))
+    service_action("xray", "restart")
+    service_action("nginx", "restart")
+    flash("Domain changed to %s. Xray and Nginx restarted." % domain, "success")
+    return redirect(url_for("tools_page"))
+
+
+@app.route("/tools/backup", methods=["POST"])
+@login_required
+def backup():
+    for target in ("/etc/xray", "/etc/vpn", "/etc/wireguard"):
+        if not os.path.exists(target):
+            flash("Backup failed: %s does not exist." % target, "error")
+            return redirect(url_for("tools_page"))
+    try:
+        if os.path.exists(BACKUP_ZIP):
+            os.remove(BACKUP_ZIP)
+        import zipfile
+        with zipfile.ZipFile(BACKUP_ZIP, "w", zipfile.ZIP_DEFLATED) as zf:
+            for target in ("/etc/xray", "/etc/vpn", "/etc/wireguard"):
+                for root, _dirs, files in os.walk(target):
+                    for fname in files:
+                        fpath = os.path.join(root, fname)
+                        zf.write(fpath, os.path.relpath(fpath, "/"))
+    except Exception as exc:  # noqa: BLE001 - report any archive failure
+        flash("Backup failed: %s" % exc, "error")
+        return redirect(url_for("tools_page"))
+    flash("Backup created: %s" % BACKUP_ZIP, "success")
+    return redirect(url_for("tools_page"))
+
+
+@app.route("/tools/restore", methods=["POST"])
+@login_required
+def restore():
+    uploaded = request.files.get("backup_file")
+    if not uploaded or not uploaded.filename:
+        flash("Please choose a backup zip file to upload.", "error")
+        return redirect(url_for("tools_page"))
+    if not uploaded.filename.lower().endswith(".zip"):
+        flash("Only .zip backup files are accepted.", "error")
+        return redirect(url_for("tools_page"))
+    tmp_path = "/tmp/autovpn-restore.zip"
+    try:
+        uploaded.save(tmp_path)
+        shutil.unpack_archive(tmp_path, "/")
+    except Exception as exc:  # noqa: BLE001 - report any restore failure
+        flash("Restore failed: %s" % exc, "error")
+        return redirect(url_for("tools_page"))
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+    service_action("xray", "restart")
+    flash("Backup restored and Xray restarted.", "success")
+    return redirect(url_for("tools_page"))
+
+
+@app.route("/tools/service-toggle", methods=["POST"])
+@login_required
+def service_toggle():
+    unit = request.form.get("service", "").strip()
+    action = request.form.get("action", "").strip()
+    ok, msg = service_action(unit, action)
+    flash(msg, "success" if ok else "error")
+    return redirect(url_for("tools_page"))
+
+
+# -------------------------------------------------------------------- main
+
+if __name__ == "__main__":
+    try:
+        port = int(WEBUI_CFG.get("WEBUI_PORT", "8080"))
+    except ValueError:
+        port = 8080
+    bind = WEBUI_CFG.get("WEBUI_BIND", "127.0.0.1")
+    app.run(host=bind, port=port)

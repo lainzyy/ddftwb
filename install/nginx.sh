@@ -1,0 +1,37 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - install/nginx.sh
+#  Installs Nginx as the reverse proxy (same method as the
+#  AutoscriptXRAY base). Installs the main config and leaves
+#  the Xray site to install/xray.sh.
+# ==========================================================
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install/common.sh"
+
+BASE_DIR="$REPO_DIR"
+[[ -d "$BASE_DIR" ]] || BASE_DIR="$SCRIPT_DIR"
+
+step "Installing Nginx Reverse Proxy..."
+apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
+apt install -y nginx curl wget >/dev/null 2>&1 || warn "Nginx install reported an error."
+
+rm -f /etc/nginx/sites-enabled/default /etc/nginx/sites-available/default
+mkdir -p /etc/nginx/conf.d
+
+if [[ ! -f "$BASE_DIR/config/nginx.conf" ]]; then
+    err "nginx.conf not found in $BASE_DIR/config."
+    exit 1
+fi
+cp "$BASE_DIR/config/nginx.conf" /etc/nginx/nginx.conf
+chmod 644 /etc/nginx/nginx.conf
+verify_copyright /etc/nginx/nginx.conf
+
+if ! nginx -t >/dev/null 2>&1; then
+    err "Nginx config test failed."
+    nginx -t || true
+    exit 1
+fi
+enable_service nginx
+ok "Nginx installed. Main config: /etc/nginx/nginx.conf"

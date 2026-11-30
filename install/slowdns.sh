@@ -1,0 +1,102 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - install/slowdns.sh
+#  Installs SlowDNS (DNSTT): DNS tunnelling on UDP 53.
+#
+#  ORIGINAL module for AutoVPN-Pro — the AutoscriptXRAY base
+#  has no SlowDNS/DNSTT at all, so this was written for this
+#  project. DNSTT is built from the Bam Software git source
+#  ONLY (https://www.bamsoftware.com/git/dnstt.git): the
+#  dnsgt/dnstt GitHub repository has NO releases, so any
+#  GitHub-release download of DNSTT always fails with 404.
+#
+#  The installer asks for the NS domain (e.g.
+#  dns.example.com) whose NS record points at this VPS.
+#  DNSTT listens on UDP 5300; iptables redirects UDP 53 to it.
+# ==========================================================
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install/common.sh"
+
+step "Installing SlowDNS (DNSTT)..."
+apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
+apt install -y golang-go git iptables >/dev/null 2>&1 \
+    || warn "Some SlowDNS dependencies failed to install."
+
+mkdir -p /etc/vpn /etc/slowdns
+
+# ---------- NS domain ----------
+NS_DOMAIN=""
+if [[ -s /etc/vpn/slowdns.conf ]]; then
+    NS_DOMAIN=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
+fi
+if [[ -z "$NS_DOMAIN" ]]; then
+    domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
+    read -rp "SlowDNS NS domain (e.g. dns.$domain) [dns.$domain]: " _ns || true
+    NS_DOMAIN="${_ns:-dns.$domain}"
+    printf 'NS_DOMAIN="%s"\n' "$NS_DOMAIN" > /etc/vpn/slowdns.conf
+    chmod 600 /etc/vpn/slowdns.conf
+fi
+step "SlowDNS NS domain: $NS_DOMAIN"
+
+# ---------- build DNSTT from Bam Software git source ONLY ----------
+if ! command -v dnstt-server >/dev/null 2>&1 && [[ ! -x /usr/local/bin/dnstt-server ]]; then
+    step "Building DNSTT from Bam Software git source..."
+    rm -rf /tmp/dnstt
+    if git clone https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt >/dev/null 2>&1; then
+        cd /tmp/dnstt || exit 1
+        go build -o /usr/local/bin/dnstt-server ./dnstt-server 2>/dev/null \
+            || go build -o /usr/local/bin/dnstt-server ./cmd/dnstt-server 2>/dev/null \
+            || warn "DNSTT build failed — SlowDNS will not start."
+        chmod +x /usr/local/bin/dnstt-server 2>/dev/null || true
+        rm -rf /tmp/dnstt
+    else
+        warn "Could not clone the DNSTT git source — SlowDNS will not start."
+    fi
+fi
+
+# ---------- keypair ----------
+if [[ ! -f /etc/vpn/dnstt.key ]]; then
+    if [[ -x /usr/local/bin/dnstt-server ]]; then
+        /usr/local/bin/dnstt-server -gen-key -privkey-file /etc/vpn/dnstt.key \
+            -pubkey-file /etc/vpn/dnstt.pub >/dev/null 2>&1 \
+            || warn "DNSTT key generation failed."
+        chmod 600 /etc/vpn/dnstt.key 2>/dev/null || true
+        chmod 644 /etc/vpn/dnstt.pub 2>/dev/null || true
+    fi
+fi
+if [[ -f /etc/vpn/dnstt.pub ]]; then
+    step "DNSTT public key (give this to clients): $(cat /etc/vpn/dnstt.pub)"
+fi
+
+# ---------- service ----------
+cat > /etc/systemd/system/slowdns.service <<EOF
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+[Unit]
+Description=SlowDNS (DNSTT) Server
+After=network.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/dnstt-server -udp 127.0.0.1:5300 -privkey-file /etc/vpn/dnstt.key $NS_DOMAIN 127.0.0.1:22
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 644 /etc/systemd/system/slowdns.service
+
+# ---------- iptables: redirect UDP 53 to DNSTT on 5300 ----------
+iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || \
+iptables -t nat -A PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
+netfilter-persistent save >/dev/null 2>&1 || true
+
+if [[ -x /usr/local/bin/dnstt-server ]]; then
+    enable_service slowdns
+else
+    warn "dnstt-server binary is missing — SlowDNS was not started."
+fi
+ok "SlowDNS installed. NS domain: $NS_DOMAIN | UDP 53 -> 5300 | Public key: /etc/vpn/dnstt.pub"

@@ -1,0 +1,3 @@
+# AutoVPN-Pro - Web UI dependencies
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+Flask>=3.0
