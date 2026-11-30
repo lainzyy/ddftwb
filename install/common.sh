@@ -90,7 +90,9 @@ FAILED_MODULES=()
 run_module() {
     local name="$1" script="$2"
     step "Installing $name..."
-    if [[ -x "$script" ]]; then
+    # Modules are always run via bash, so -f (not -x) is the right check:
+    # a repo checkout may lose the exec bit and -x would skip every module.
+    if [[ -f "$script" ]]; then
         if bash "$script"; then
             ok "$name installed."
         else

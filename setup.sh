@@ -88,6 +88,10 @@ read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || t
 [[ "${_ans,,}" == "n" ]] && INSTALL_TELEGRAM="n"
 
 # ---------- run installer modules ----------
+# Repo checkouts lose the exec bit: make every module executable first,
+# otherwise run_module() would skip them all as "not found" (this left a
+# real install with a menu but zero services installed).
+chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
 run_module "Xray Core + SSL"     "$SCRIPT_DIR/install/xray.sh"
 run_module "SSH + WebSocket"     "$SCRIPT_DIR/install/ssh.sh"

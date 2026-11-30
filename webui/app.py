@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 
 from flask import (Flask, flash, redirect, render_template, request,
                    session, url_for)
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 COPYRIGHT = "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
 PRODUCT = "AutoVPN-Pro"
@@ -972,6 +972,37 @@ def edit_telegram():
     write_kv_file(TELEGRAM_CONF, cfg)
     service_action("autovpn-telegram", "restart")
     flash("Telegram settings saved and the bot service restarted.", "success")
+    return redirect(url_for("tools_page"))
+
+
+@app.route("/tools/change-password", methods=["POST"])
+@login_required
+def change_webui_password():
+    """Change the Web UI admin password from Tools, as the installer
+    promises ("Tools > Change Web UI password"). The new hash is
+    written to /etc/vpn/webui.conf (mode 600) and applied in memory
+    at once, so no panel restart is needed and the session stays
+    logged in."""
+    current = request.form.get("current_password", "")
+    new = request.form.get("new_password", "")
+    confirm = request.form.get("confirm_password", "")
+    if not check_password_hash(WEBUI_CFG["WEBUI_PASS_HASH"], current):
+        flash("Current password is incorrect.", "error")
+    elif len(new) < 8:
+        flash("New password must be at least 8 characters.", "error")
+    elif new != confirm:
+        flash("New password and confirmation do not match.", "error")
+    else:
+        cfg = read_kv_file(WEBUI_CONF)
+        cfg["WEBUI_PASS_HASH"] = generate_password_hash(new)
+        try:
+            write_kv_file(WEBUI_CONF, cfg)
+        except OSError as exc:
+            flash("Could not save the new password: %s" % exc, "error")
+            return redirect(url_for("tools_page"))
+        WEBUI_CFG["WEBUI_PASS_HASH"] = cfg["WEBUI_PASS_HASH"]
+        flash("Web UI password changed. It takes effect immediately.",
+              "success")
     return redirect(url_for("tools_page"))
 
 

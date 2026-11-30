@@ -98,16 +98,14 @@ The Web UI is installed at `https://<your-domain>/panel/`
    password — if you skipped the Web UI at install time, run
    `bash install/webui.sh` from the repo folder.
 2. Open `https://<your-domain>/panel/` in a browser and log in.
-3. **Change the password right after the first login.** There is no
-   "change password" button yet — change it from the server:
-   ```bash
-   python3 -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('NEW-PASSWORD'))"
-   ```
-   Then put the printed hash into `/etc/vpn/webui.conf` as
-   `WEBUI_PASS_HASH=<hash>` and restart the panel:
-   ```bash
-   systemctl restart autovpn-webui
-   ```
+3. **Change the password right after the first login.** In the panel,
+   go to Tools > Change Web UI Password, enter the current password
+   and a new one (at least 8 characters) twice. It takes effect
+   immediately — no restart needed, and you stay logged in. (If the
+   panel is unreachable, the manual fallback is: generate a hash with
+   `python3 -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('NEW-PASSWORD'))"`,
+   put it in `/etc/vpn/webui.conf` as `WEBUI_PASS_HASH=<hash>`, then
+   `systemctl restart autovpn-webui`.)
 4. The panel controls everything the menu does: users (create / delete /
    renew / edit UUID), SSH limits, services (start / stop / restart /
    enable / disable), online users, usage monitoring (GB limit / used /
