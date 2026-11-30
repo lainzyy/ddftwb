@@ -39,7 +39,12 @@ ListenPort = 51820
 PrivateKey = $privkey
 PostUp = iptables -A FORWARD -i wg0 -j ACCEPT; iptables -A FORWARD -o wg0 -j ACCEPT; iptables -t nat -A POSTROUTING -o $interface -j MASQUERADE
 PostDown = iptables -D FORWARD -i wg0 -j ACCEPT; iptables -D FORWARD -o wg0 -j ACCEPT; iptables -t nat -D POSTROUTING -o $interface -j MASQUERADE
-SaveConfig = true
+# NOTE: no SaveConfig here on purpose. With SaveConfig = true,
+# `wg-quick down` writes the RUNNING config back over wg0.conf,
+# so a peer added to the file (wg-add.sh) is wiped by the very
+# restart meant to load it, and a peer removed from the file
+# (wg-del.sh) is resurrected by the restart. The config file is
+# the source of truth; the scripts manage it, not wg-quick.
 EOF
 chmod 600 wg0.conf
 

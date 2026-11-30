@@ -57,6 +57,11 @@ wg-quick strip wg0 >/dev/null 2>&1 || { echo "Invalid WireGuard configuration!";
 systemctl restart wg-quick@wg0
 sleep 2
 systemctl is-active --quiet wg-quick@wg0 || { echo "WireGuard failed to restart!"; exit 1; }
+# Verify the peer actually loaded into the running interface.
+# (With SaveConfig = true in wg0.conf, the restart used to wipe
+# peers added to the file — the script printed "success" while
+# the peer was gone. This check catches that immediately.)
+wg show wg0 2>/dev/null | grep -q "$pub_key" || { echo "WireGuard peer did not load — check /etc/wireguard/wg0.conf."; exit 1; }
 
 user_record "$user" "wireguard" "" "unlimited" "0" "0"
 
