@@ -58,10 +58,14 @@ read -rp "Max connections (0 = Unlimited): " conn
 
 if [[ "$days" == "0" ]]; then
     EXP="unlimited"
-    useradd -m -s /bin/false "$user" 2>/dev/null || { theme_err "Failed to create user."; exit 1; }
+    # /bin/bash, like the old repo. /bin/false breaks Dropbear: it
+    # refuses logins whose shell is not in /etc/shells, so a /bin/false
+    # account can never authenticate over SSH WS/WSS — and the login
+    # guard in /etc/profile.d/vpn-limit.sh never runs either.
+    useradd -m -s /bin/bash "$user" 2>/dev/null || { theme_err "Failed to create user."; exit 1; }
 else
     EXP=$(date -d "$days days" +%Y-%m-%d)
-    useradd -e "$EXP" -m -s /bin/false "$user" 2>/dev/null || { theme_err "Failed to create user."; exit 1; }
+    useradd -e "$EXP" -m -s /bin/bash "$user" 2>/dev/null || { theme_err "Failed to create user."; exit 1; }
 fi
 
 echo "$user:$pass" | chpasswd || { theme_err "Failed to set password."; exit 1; }

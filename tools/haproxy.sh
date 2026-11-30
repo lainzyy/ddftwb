@@ -106,6 +106,22 @@ enable() {
     fi
     nginx -t >/dev/null 2>&1 || { echo "Nginx config test failed — HAProxy was NOT enabled."; exit 1; }
     systemctl restart nginx 2>/dev/null || true
+    # Wait for nginx to release the public ports and bind the loopback
+    # ones. Starting HAProxy while nginx still holds :80 fails with
+    # "cannot bind socket (Address already in use)" and leaves the
+    # front door down — that is exactly what happened on 2026-11-30.
+    for _i in $(seq 1 30); do
+        if ! ss -tln 2>/dev/null | grep -qE ':80 |:443 ' \
+            && ss -tln 2>/dev/null | grep -q '127.0.0.1:10080' \
+            && ss -tln 2>/dev/null | grep -q '127.0.0.1:10443'; then
+            break
+        fi
+        sleep 1
+    done
+    if ss -tln 2>/dev/null | grep -qE ':80 |:443 '; then
+        echo "Public ports 80/443 are still in use after 30s — HAProxy was NOT enabled."
+        exit 1
+    fi
     systemctl enable haproxy >/dev/null 2>&1 || true
     systemctl restart haproxy 2>/dev/null || { echo "HAProxy failed to start."; exit 1; }
     echo "HAProxy front door ENABLED (Nginx now on 127.0.0.1:10080/10443)."
