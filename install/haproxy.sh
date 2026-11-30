@@ -14,11 +14,14 @@
 #  127.0.0.1:10443 (TLS). This lets several services share
 #  ports 80/443 without conflicts.
 #
-#  IMPORTANT: this module only INSTALLS HAProxy and writes its
-#  config. The front door is DISABLED by default — Nginx keeps
-#  ports 80/443 until the admin enables HAProxy from the Tools
-#  menu (tools/haproxy.sh enable) or the web UI. The config
-#  generator in tools/haproxy.sh must always write
+#  IMPORTANT: the front door is ENABLED by default. HAProxy takes
+#  public 80/443 and nginx moves to 127.0.0.1:10080/10443, so a
+#  fresh install leaves every service reachable (tunnel apps,
+#  panel, V2Ray) instead of showing HAProxy OFFLINE. The enable
+#  step is safe: it tests the nginx config and waits for the
+#  ports to free first, and if it fails it leaves nginx on the
+#  public ports and HAProxy off, with a clear warning.
+#  The config generator in tools/haproxy.sh must always write
 #  "mode http" on backends used by the HTTP frontend, or
 #  `haproxy -c` rejects the config ("incompatible tcp backend").
 # ==========================================================
@@ -35,7 +38,7 @@ domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
 [[ -n "$domain" ]] || domain="localhost"
 
 # The route table is owned by tools/haproxy.sh; generate the default
-# config now (front door still disabled — see tools/haproxy.sh enable).
+# config now (the front door is enabled right below).
 # NOTE: -f, not -x — a repo checkout loses the exec bit and -x would
 # silently skip config generation.
 if [[ -f "$SCRIPT_DIR/tools/haproxy.sh" ]]; then
@@ -44,8 +47,19 @@ else
     warn "tools/haproxy.sh not found — HAProxy config was not generated."
 fi
 
-# HAProxy must not take over ports until the admin enables it.
-systemctl disable haproxy >/dev/null 2>&1 || true
-systemctl stop haproxy >/dev/null 2>&1 || true
-
-ok "HAProxy installed (front door disabled by default). Enable it from Tools > HAProxy."
+# Enable the front door by default: HAProxy takes public 80/443 and
+# nginx moves to 127.0.0.1:10080/10443. A fresh install must not leave
+# HAProxy OFFLINE — the tunnel apps, the panel and V2Ray all go
+# through it, and an OFFLINE front door looks like a broken install.
+# The enable step is safe (it tests nginx and waits for the ports
+# first); if it fails, nginx stays on the public ports and HAProxy
+# stays off, with a clear warning instead of a half-moved nginx.
+if [[ -f "$SCRIPT_DIR/tools/haproxy.sh" ]]; then
+    if bash "$SCRIPT_DIR/tools/haproxy.sh" enable; then
+        ok "HAProxy front door ENABLED (Nginx now on 127.0.0.1:10080/10443)."
+    else
+        warn "HAProxy could not be enabled automatically — nginx still serves 80/443. Enable it later from Tools > HAProxy."
+    fi
+else
+    warn "tools/haproxy.sh not found — HAProxy was installed but not enabled."
+fi
