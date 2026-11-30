@@ -136,10 +136,17 @@ if [[ -d "$SCRIPT_DIR/webui" ]]; then
 fi
 
 # Repo checkouts lose the exec bit — make sure every installed tool is
-# executable, otherwise the menu reports "not found" for it.
+# executable, otherwise the menu reports "not found" for it. This must
+# cover the extensionless submenu scripts (m-ssh, m-zivpn, ...) too, not
+# just *.sh: a copy that only took *.sh left every submenu missing and
+# option 7 closed the whole SSH session (menu.sh runs `exec menu`).
 chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
           /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
+          /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
+          /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
+          /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
+          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/tools/tools-menu \
           2>/dev/null || true
 chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 

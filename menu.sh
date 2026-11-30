@@ -188,17 +188,32 @@ theme_end
 
 theme_footer
 
+# run_submenu CMD — run a submenu. If the command is missing (incomplete
+# install), warn and show this menu again instead of exiting: the login
+# shell runs `exec menu`, so an exit here closes the whole SSH session.
+# A submenu normally `exec`s back to the menu itself; the trailing
+# `exec "$0"` only runs if it returns without doing so.
+run_submenu() {
+    if command -v "$1" >/dev/null 2>&1; then
+        "$1"
+    else
+        echo -e "${RED}Submenu '$1' is not installed. Re-run the installer to restore the menu.${NC}"
+        sleep 2
+    fi
+    exec "$0"
+}
+
 read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" menu
 
 case $menu in
-1) m-ssh ;;
-2) m-vmess ;;
-3) m-vless ;;
-4) m-trojan ;;
-5) m-ssws ;;
-6) m-wg ;;
-7) m-zivpn ;;
-8) tools-menu ;;
+1) run_submenu m-ssh ;;
+2) run_submenu m-vmess ;;
+3) run_submenu m-vless ;;
+4) run_submenu m-trojan ;;
+5) run_submenu m-ssws ;;
+6) run_submenu m-wg ;;
+7) run_submenu m-zivpn ;;
+8) run_submenu tools-menu ;;
 9) bash /etc/autoscriptvpn/tools/running.sh ;;
 10) sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null; echo "RAM cache cleared."; sleep 1; exec "$0" ;;
 11) reboot ;;
