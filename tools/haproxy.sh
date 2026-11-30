@@ -104,6 +104,10 @@ enable() {
         sed -i 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl;/listen 127.0.0.1:10443 ssl;/; s/listen \[::\]:443 ssl;/listen [::1]:10443 ssl;/' \
             /etc/nginx/conf.d/xray.conf
     fi
+    # The stock default.conf also binds :80 (default_server) and would
+    # keep HAProxy from ever binding the public port — move it aside.
+    # (Found live 2026-11-30: the first enable failed exactly on this.)
+    [ -f /etc/nginx/conf.d/default.conf ] && mv /etc/nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf.disabled
     nginx -t >/dev/null 2>&1 || { echo "Nginx config test failed — HAProxy was NOT enabled."; exit 1; }
     systemctl restart nginx 2>/dev/null || true
     # Wait for nginx to release the public ports and bind the loopback
@@ -130,6 +134,8 @@ enable() {
 disable() {
     systemctl stop haproxy 2>/dev/null || true
     systemctl disable haproxy >/dev/null 2>&1 || true
+    # Restore the stock default.conf if enable() moved it aside.
+    [ -f /etc/nginx/conf.d/default.conf.disabled ] && mv /etc/nginx/conf.d/default.conf.disabled /etc/nginx/conf.d/default.conf
     if [[ -f /etc/nginx/conf.d/xray.conf ]]; then
         sed -i 's/listen 127.0.0.1:10080;/listen 80;/; s/listen \[::1\]:10080;/listen [::]:80;/; s/listen 127.0.0.1:10443 ssl;/listen 443 ssl;/; s/listen \[::1\]:10443 ssl;/listen [::]:443 ssl;/' \
             /etc/nginx/conf.d/xray.conf
