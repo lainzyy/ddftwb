@@ -68,7 +68,7 @@ step "Installing base dependencies..."
 apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
 apt install -y curl wget git screen unzip bzip2 gzip coreutils python3 \
     python3-pip iptables iptables-persistent netfilter-persistent vnstat \
-    openssl ufw jq socat cron lsof gnupg ca-certificates qrencode \
+    openssl jq socat cron lsof gnupg ca-certificates qrencode \
     resolvconf >/dev/null 2>&1 || warn "Some base packages failed to install."
 
 # ---------- domain ----------

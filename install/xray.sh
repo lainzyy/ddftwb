@@ -80,6 +80,11 @@ if [[ -f ~/.acme.sh/${domain}_ecc/fullchain.cer ]]; then
         --fullchain-file /etc/xray/cert.crt \
         --reloadcmd "systemctl reload nginx" >/dev/null 2>&1 \
         || warn "Certificate install failed."
+    # Mirror to the standard paths other modules expect (cert_paths()
+    # checks /etc/ssl/certs/vpn.crt first).
+    mkdir -p /etc/ssl/private
+    cp -f /etc/xray/cert.crt /etc/ssl/certs/vpn.crt 2>/dev/null || true
+    cp -f /etc/xray/private.key /etc/ssl/private/vpn.key 2>/dev/null || true
 fi
 chmod 600 /etc/xray/private.key 2>/dev/null || true
 chmod 644 /etc/xray/cert.crt 2>/dev/null || true
@@ -88,6 +93,9 @@ chmod 644 /etc/xray/cert.crt 2>/dev/null || true
 sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.json" > /etc/xray/config.json
 sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" > /etc/nginx/conf.d/xray.conf
 chmod 644 /etc/xray/config.json /etc/nginx/conf.d/xray.conf
+# Regenerating xray.conf from the template wipes the /panel/ location
+# the Web UI installer added — put it back when the Web UI exists.
+ensure_panel_location
 
 # ---------- Xray service ----------
 cat > /etc/systemd/system/xray.service <<'EOF'

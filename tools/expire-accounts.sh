@@ -48,7 +48,7 @@ for rec in "$USERS_DIR"/*.json; do
             ;;
         vmess|vless|trojan|ssws)
             xray_backup
-            tmp=$(mktemp)
+            tmp=$(mktemp --suffix=.json)
             if jq --arg u "$user" \
                 --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
                 (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) |=

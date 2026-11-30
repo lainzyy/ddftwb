@@ -31,7 +31,10 @@ if [[ ! -f /etc/openvpn/server/ca.crt ]]; then
     cp -r /usr/share/easy-rsa/* /etc/openvpn/easy-rsa/ 2>/dev/null || true
     cd /etc/openvpn/easy-rsa || exit 1
     [[ -f vars ]] || cp vars.example vars 2>/dev/null || true
-    export EASYRSA_BATCH=1 EASYRSA_REQ_CN="AutoVPN-Pro-CA"
+    # NOTE: do NOT export EASYRSA_BATCH or EASYRSA_REQ_CN — easy-rsa
+    # 3.1.7 treats an option set both via environment and --batch as
+    # an "Option conflict" and every build-* command fails. --batch
+    # alone is enough.
     ./easyrsa init-pki >/dev/null 2>&1 || true
     ./easyrsa --batch build-ca nopass >/dev/null 2>&1 \
         || { err "Failed to build the OpenVPN CA."; exit 1; }

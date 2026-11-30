@@ -36,7 +36,9 @@ domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
 
 # The route table is owned by tools/haproxy.sh; generate the default
 # config now (front door still disabled — see tools/haproxy.sh enable).
-if [[ -x "$SCRIPT_DIR/tools/haproxy.sh" ]]; then
+# NOTE: -f, not -x — a repo checkout loses the exec bit and -x would
+# silently skip config generation.
+if [[ -f "$SCRIPT_DIR/tools/haproxy.sh" ]]; then
     bash "$SCRIPT_DIR/tools/haproxy.sh" regen || warn "HAProxy config generation failed."
 else
     warn "tools/haproxy.sh not found — HAProxy config was not generated."

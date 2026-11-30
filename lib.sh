@@ -106,10 +106,22 @@ list_users() {
 # xray_backup — copy config to .bak (called before every edit)
 xray_backup() { cp -f "$XRAY_CONFIG" "$XRAY_CONFIG.bak" 2>/dev/null || true; }
 
-# xray_validate FILE -> 0 when the JSON is valid and xray accepts it
+# xray_validate FILE -> 0 when the JSON is valid and xray accepts it.
+# NOTE: `xray -test` decides the config format from the file EXTENSION,
+# so a temp file without .json always fails ("Failed to get format") —
+# that silently broke every user add/remove/UUID change. Copy to a
+# .json name first when the file has no .json suffix.
 xray_validate() {
     jq empty "$1" >/dev/null 2>&1 || return 1
-    xray -test -config "$1" >/dev/null 2>&1 || return 1
+    if [[ "$1" == *.json ]]; then
+        xray -test -config "$1" >/dev/null 2>&1 || return 1
+    else
+        local tmpjson
+        tmpjson=$(mktemp --suffix=.json)
+        cp -f "$1" "$tmpjson"
+        xray -test -config "$tmpjson" >/dev/null 2>&1 || { rm -f "$tmpjson"; return 1; }
+        rm -f "$tmpjson"
+    fi
     return 0
 }
 

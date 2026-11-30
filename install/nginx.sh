@@ -28,6 +28,30 @@ cp "$BASE_DIR/config/nginx.conf" /etc/nginx/nginx.conf
 chmod 644 /etc/nginx/nginx.conf
 verify_copyright /etc/nginx/nginx.conf
 
+# Minimal port-80 site serving ONLY the ACME HTTP-01 challenge.
+# The main config has no server block at all, and the Xray site
+# (written later, by install/xray.sh) cannot exist before the
+# certificate — so without this site nothing listens on port 80
+# and Let's Encrypt issuance times out, failing the whole Xray
+# module. This file stays: the challenge location is harmless.
+cat > /etc/nginx/conf.d/default.conf <<'EOF'
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro minimal port-80 site: serves only the ACME HTTP-01 challenge.
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/html;
+        default_type text/plain;
+    }
+    location / {
+        return 404;
+    }
+}
+EOF
+chmod 644 /etc/nginx/conf.d/default.conf
+
 if ! nginx -t >/dev/null 2>&1; then
     err "Nginx config test failed."
     nginx -t || true

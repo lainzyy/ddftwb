@@ -62,36 +62,7 @@ cp "$SCRIPT_DIR/webui/autovpn-webui.service" /etc/systemd/system/autovpn-webui.s
 chmod 644 /etc/systemd/system/autovpn-webui.service
 
 # ---------- Nginx /panel/ location (added to both server blocks) ----------
-if [[ -f /etc/nginx/conf.d/xray.conf ]]; then
-    if ! grep -q "location /panel/" /etc/nginx/conf.d/xray.conf; then
-        python3 - "$SCRIPT_DIR" <<'PYEOF'
-import sys, re
-path = "/etc/nginx/conf.d/xray.conf"
-snippet = """    # AutoVPN-Pro Web UI
-    location /panel/ {
-        proxy_pass http://127.0.0.1:18080/;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-"""
-with open(path) as f:
-    text = f.read()
-# insert before the closing brace of each server block
-parts = text.split("server {")
-out = [parts[0]]
-for block in parts[1:]:
-    idx = block.rfind("}")
-    out.append("server {" + block[:idx] + snippet + block[idx:])
-with open(path, "w") as f:
-    f.write("".join(out))
-print("Web UI location added to the Nginx site.")
-PYEOF
-        nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null \
-            || warn "Nginx reload failed after adding /panel/."
-    fi
-fi
+ensure_panel_location
 
 enable_service autovpn-webui
 domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"

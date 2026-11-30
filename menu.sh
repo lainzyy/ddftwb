@@ -90,7 +90,7 @@ VMESS=$(jq '[.inbounds[] | select(.tag=="vmess-ws-tls").settings.clients[]?] | l
 VLESS=$(jq '[.inbounds[] | select(.tag=="vless-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
 TROJAN=$(jq '[.inbounds[] | select(.tag=="trojan-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
 SSWS=$(jq '[.inbounds[] | select(.tag=="ssws-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
-ZIVPN_USER=$(grep -vc '^$' /etc/zivpn/users.db 2>/dev/null || echo 0)
+ZIVPN_USER=$(grep -c . /etc/zivpn/users.db 2>/dev/null); ZIVPN_USER=${ZIVPN_USER:-0}
 SSH_USER=$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd 2>/dev/null | wc -l)
 TOTAL=$(( VMESS + VLESS + TROJAN + SSWS + ZIVPN_USER + SSH_USER ))
 

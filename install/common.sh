@@ -112,6 +112,42 @@ download() {
     curl -fsSL --retry 2 --max-time 60 -o "$dest" "$url" 2>/dev/null
 }
 
+# ---------- Web UI /panel/ location ----------
+# ensure_panel_location — insert the /panel/ proxy location into every
+# server block of /etc/nginx/conf.d/xray.conf (idempotent). The location
+# lives in the Xray site file, NOT in its own server block: two servers
+# with the same server_name on 443 make nginx ignore one of them.
+# Called by install/webui.sh and by install/xray.sh (which regenerates
+# xray.conf from the template and would otherwise wipe the location).
+ensure_panel_location() {
+    [[ -f /etc/nginx/conf.d/xray.conf ]] || return 0
+    grep -q "location /panel/" /etc/nginx/conf.d/xray.conf && return 0
+    python3 - <<'PYEOF'
+path = "/etc/nginx/conf.d/xray.conf"
+snippet = """    # AutoVPN-Pro Web UI
+    location /panel/ {
+        proxy_pass http://127.0.0.1:18080/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+"""
+with open(path) as f:
+    text = f.read()
+parts = text.split("server {")
+out = [parts[0]]
+for block in parts[1:]:
+    idx = block.rfind("}")
+    out.append("server {" + block[:idx] + snippet + block[idx:])
+with open(path, "w") as f:
+    f.write("".join(out))
+print("Web UI location added to the Nginx site.")
+PYEOF
+    nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null \
+        || warn "Nginx reload failed after adding /panel/."
+}
+
 # ---------- service helper ----------
 enable_service() {  # enable_service NAME
     systemctl daemon-reload 2>/dev/null || true

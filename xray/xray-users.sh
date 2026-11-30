@@ -22,7 +22,7 @@ xray_domain() { cat /etc/xray/domain 2>/dev/null | tr -d '[:space:]'; }
 # _jq_add PROTO UUID USER — inject the client into every inbound of PROTO
 _jq_add() {
     local proto="$1" uuid="$2" user="$3" field="$4" tmp
-    tmp=$(mktemp)
+    tmp=$(mktemp --suffix=.json)
     if ! jq --arg uuid "$uuid" --arg user "$user" --arg field "$field" \
         --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
         (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) +=
@@ -37,7 +37,7 @@ _jq_add() {
 # _jq_remove PROTO USER — remove the client from every inbound of PROTO
 _jq_remove() {
     local proto="$1" user="$2" tmp
-    tmp=$(mktemp)
+    tmp=$(mktemp --suffix=.json)
     if ! jq --arg user "$user" \
         --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
         (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) |=
@@ -51,7 +51,7 @@ _jq_remove() {
 # _jq_set_uuid PROTO USER NEW_UUID — replace the client id/password everywhere
 _jq_set_uuid() {
     local proto="$1" user="$2" uuid="$3" field="$4" tmp
-    tmp=$(mktemp)
+    tmp=$(mktemp --suffix=.json)
     if ! jq --arg user "$user" --arg uuid "$uuid" --arg field "$field" \
         --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
         (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) |=
