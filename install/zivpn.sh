@@ -86,8 +86,13 @@ EOF
 chmod 644 /etc/systemd/system/zivpn.service
 
 # Redirect the UDP game/VPN port range to ZiVPN (as the old script does).
+# Insert at the TOP of PREROUTING (-I 1), never append: udp-custom
+# installs a catch-all DNAT (all UDP -> 36712) and iptables uses the
+# first match, so an appended rule would never fire — ZiVPN traffic
+# would be swallowed by udp-custom instead.
+iptables -t nat -D PREROUTING -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || true
 iptables -t nat -C PREROUTING -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || \
-iptables -t nat -A PREROUTING -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || true
+iptables -t nat -I PREROUTING 1 -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 enable_service zivpn

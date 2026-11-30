@@ -91,7 +91,7 @@ After=network.target
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/local/bin/dnstt-server -udp 127.0.0.1:5300 -privkey-file /etc/vpn/dnstt.key $NS_DOMAIN 127.0.0.1:22
+ExecStart=/usr/local/bin/dnstt-server -udp :5300 -privkey-file /etc/vpn/dnstt.key $NS_DOMAIN 127.0.0.1:22
 Restart=always
 RestartSec=3
 
@@ -101,8 +101,17 @@ EOF
 chmod 644 /etc/systemd/system/slowdns.service
 
 # ---------- iptables: redirect UDP 53 to DNSTT on 5300 ----------
+# Insert at the TOP of PREROUTING (-I 1), never append: udp-custom
+# installs a catch-all DNAT (all UDP -> 36712) and iptables uses the
+# first match, so an appended rule for port 53 would never fire and
+# no query would ever reach DNSTT (verified live: resolvers got
+# SERVFAIL while tcpdump showed the queries arriving). DNSTT listens
+# on all interfaces (:5300) because REDIRECT delivers to the
+# interface IP, not to 127.0.0.1, so a loopback-only socket would
+# never receive the packets either.
+iptables -t nat -D PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
 iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || \
-iptables -t nat -A PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
+iptables -t nat -I PREROUTING 1 -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 if [[ -x /usr/local/bin/dnstt-server ]]; then
