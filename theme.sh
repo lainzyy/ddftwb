@@ -68,11 +68,12 @@ theme_banner() {
     grad_line "╚" "═" "╝"
 }
 
-# theme_banner_main -> product name + developer + edition (main menu)
+# theme_banner_main -> product name + developer + Telegram + edition (main menu)
 theme_banner_main() {
     grad_line "╔" "═" "╗"
     center_row "✦  ${THEME_NAME}  ✦" "$GOLD"
     center_row "Developer: ${THEME_OWNER}" "$AQUA"
+    center_row "Telegram: @PacketBreaker" "$AQUA"
     center_row "Edition ${THEME_EDITION}" "$PINK"
     grad_line "╚" "═" "╝"
 }
@@ -127,6 +128,7 @@ theme_kv() {
 theme_footer() {
     grad_line "┗" "━" "┛"
     printf '%b%*s%s%b\n' "$GREY" 4 "" "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved." "$NC"
+    printf '%b%*s%s%b\n' "$GREY" 4 "" "Telegram: @PacketBreaker" "$NC"
 }
 
 # status helpers

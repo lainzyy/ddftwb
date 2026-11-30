@@ -7,117 +7,172 @@
 <title>{{ PRODUCT }} - {% block title %}Dashboard{% endblock %}</title>
 <style>
   :root {
-    --violet: #7b2ff7;
-    --magenta: #ff2fb3;
-    --gold: #f5c542;
-    --bg: #0f0a1e;
-    --card: #1a1233;
-    --card-border: #3b2a6b;
-    --text: #f2eefc;
-    --muted: #b9a8e0;
-    --green: #2fd47a;
-    --red: #ff4d6d;
+    --accent: #6d28d9;
+    --accent-dark: #5b21b6;
+    --sidebar-bg: #0f172a;
+    --sidebar-text: #94a3b8;
+    --sidebar-active-bg: #1e293b;
+    --page-bg: #f1f5f9;
+    --card-bg: #ffffff;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-soft: #334155;
+    --muted: #64748b;
+    --green-bg: #dcfce7;
+    --green-text: #166534;
+    --green-border: #86efac;
+    --red-bg: #fee2e2;
+    --red-text: #991b1b;
+    --red-border: #fca5a5;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    font-family: "Segoe UI", Arial, sans-serif;
-    background: linear-gradient(135deg, #0f0a1e 0%, #241040 55%, #3d0f4a 100%);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--page-bg);
     color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
     min-height: 100vh;
   }
-  header {
-    background: linear-gradient(90deg, var(--violet), var(--magenta));
-    padding: 16px 24px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
+  .shell { display: flex; min-height: 100vh; }
+  aside.sidebar {
+    width: 232px; flex: 0 0 232px;
+    background: var(--sidebar-bg);
+    color: var(--sidebar-text);
+    display: flex; flex-direction: column;
+    position: sticky; top: 0; height: 100vh;
   }
-  header h1 { margin: 0; font-size: 1.5rem; letter-spacing: 1px; }
-  header h1 span { color: var(--gold); }
+  .brand { padding: 20px 20px 16px; border-bottom: 1px solid #1e293b; }
+  .brand .name { color: #f8fafc; font-size: 16px; font-weight: 700; letter-spacing: .2px; }
+  .brand .sub { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #64748b; margin-top: 2px; }
+  nav { padding: 12px; flex: 1; }
+  nav .nav-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.2px; color: #475569; padding: 10px 10px 6px; }
   nav a {
-    color: #fff; text-decoration: none; margin: 0 8px;
-    font-weight: 600; padding: 6px 10px; border-radius: 6px;
+    display: block; color: var(--sidebar-text); text-decoration: none;
+    padding: 8px 10px; border-radius: 6px; font-weight: 500;
+    margin-bottom: 2px; border-left: 3px solid transparent;
   }
-  nav a:hover { background: rgba(255,255,255,0.2); }
-  nav a.active { background: rgba(0,0,0,0.25); }
-  main { max-width: 1100px; margin: 24px auto; padding: 0 16px 40px; }
+  nav a:hover { background: #1e293b; color: #f1f5f9; }
+  nav a.active { background: var(--sidebar-active-bg); color: #fff; border-left-color: var(--accent); }
+  .side-foot { padding: 14px 20px; border-top: 1px solid #1e293b; font-size: 12px; }
+  .side-foot a { color: var(--sidebar-text); text-decoration: none; }
+  .side-foot a:hover { color: #fff; }
+  main { flex: 1; min-width: 0; padding-bottom: 32px; }
+  .topbar {
+    background: var(--card-bg); border-bottom: 1px solid var(--border);
+    padding: 14px 28px; display: flex; justify-content: space-between;
+    align-items: center; gap: 12px; position: sticky; top: 0; z-index: 5;
+  }
+  .topbar h1 { margin: 0; font-size: 16px; font-weight: 650; }
+  .topbar .user { font-size: 12.5px; color: var(--muted); }
+  .content { max-width: 1080px; margin: 0 auto; padding: 24px 28px 0; }
   .card {
-    background: var(--card);
-    border: 1px solid var(--card-border);
-    border-radius: 12px;
-    padding: 20px;
-    margin-bottom: 20px;
-    box-shadow: 0 4px 18px rgba(0,0,0,0.35);
+    background: var(--card-bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 20px; margin-bottom: 18px;
+    box-shadow: 0 1px 2px rgba(15,23,42,.04);
   }
-  .card h2 { margin-top: 0; color: var(--gold); font-size: 1.2rem; }
+  .card h2 { margin: 0 0 14px; font-size: 14px; font-weight: 650; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--card-border); }
-  th { color: var(--gold); }
-  .badge {
-    display: inline-block; padding: 2px 10px; border-radius: 20px;
-    font-size: 0.85rem; font-weight: 700;
-  }
-  .badge.active { background: var(--green); color: #062b16; }
-  .badge.inactive { background: var(--red); color: #fff; }
-  .badge.unknown { background: #888; color: #fff; }
-  .flash { padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-weight: 600; }
-  .flash.success { background: #123d26; border: 1px solid var(--green); }
-  .flash.error { background: #45101c; border: 1px solid var(--red); }
-  label { display: block; margin: 10px 0 4px; color: var(--muted); font-weight: 600; }
+  th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: none; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge.active { background: var(--green-bg); color: var(--green-text); }
+  .badge.inactive { background: var(--red-bg); color: var(--red-text); }
+  .badge.unknown { background: #f1f5f9; color: #475569; }
+  .flash { padding: 11px 14px; border-radius: 8px; margin-bottom: 16px; font-weight: 550; font-size: 13.5px; border: 1px solid transparent; }
+  .flash.success { background: var(--green-bg); border-color: var(--green-border); color: var(--green-text); }
+  .flash.error { background: var(--red-bg); border-color: var(--red-border); color: var(--red-text); }
+  label { display: block; margin: 12px 0 5px; color: var(--text-soft); font-weight: 600; font-size: 13px; }
   input[type=text], input[type=password], input[type=number], select, textarea {
-    width: 100%; padding: 9px 10px; border-radius: 8px;
-    border: 1px solid var(--card-border);
-    background: #241a45; color: var(--text); font-size: 1rem;
+    width: 100%; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: #fff; color: var(--text); font-size: 14px;
   }
-  textarea { min-height: 120px; font-family: monospace; }
+  input:focus, select:focus, textarea:focus {
+    outline: none; border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(109,40,217,.12);
+  }
+  textarea { min-height: 120px; font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; }
   button, .btn {
-    background: linear-gradient(90deg, var(--violet), var(--magenta));
-    color: #fff; border: none; padding: 9px 18px; border-radius: 8px;
-    font-weight: 700; cursor: pointer; font-size: 0.95rem;
-    text-decoration: none; display: inline-block;
+    background: var(--accent); color: #fff; border: none;
+    padding: 8px 16px; border-radius: 8px; font-weight: 600;
+    cursor: pointer; font-size: 13.5px; text-decoration: none; display: inline-block;
   }
-  button:hover, .btn:hover { opacity: 0.85; }
-  button.danger { background: var(--red); }
-  button.ghost { background: #2c2150; border: 1px solid var(--card-border); }
+  button:hover, .btn:hover { background: var(--accent-dark); }
+  button.danger { background: #dc2626; }
+  button.danger:hover { background: #b91c1c; }
+  button.ghost { background: #fff; border: 1px solid var(--border-strong); color: var(--text); }
+  button.ghost:hover { background: #f8fafc; }
   form.inline { display: inline; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-  .stat { text-align: center; }
-  .stat .num { font-size: 2rem; font-weight: 800; color: var(--gold); }
-  .stat .label { color: var(--muted); }
-  .note { color: var(--muted); font-size: 0.9rem; }
-  footer {
-    text-align: center; padding: 20px; color: var(--muted);
-    border-top: 1px solid var(--card-border); font-size: 0.9rem;
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .grid .card { margin-bottom: 0; }
+  .stat { text-align: left; }
+  .stat .num { font-size: 26px; font-weight: 700; color: var(--text); line-height: 1.2; }
+  .stat .label { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .note { color: var(--muted); font-size: 12.5px; }
+  footer { text-align: center; padding: 20px; color: #94a3b8; font-size: 12px; border-top: 1px solid var(--border); margin-top: 8px; }
+  footer .tg { color: var(--muted); }
+  .mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; word-break: break-all; }
+  @media (max-width: 860px) {
+    .shell { display: block; }
+    aside.sidebar { width: auto; height: auto; position: static; }
+    nav { display: flex; overflow-x: auto; padding: 8px; gap: 2px; }
+    nav .nav-label { display: none; }
+    nav a { white-space: nowrap; border-left: none; border-bottom: 2px solid transparent; }
+    nav a.active { border-bottom-color: var(--accent); }
+    .side-foot { display: none; }
+    .content { padding: 18px 16px 0; }
+    .topbar { padding: 12px 16px; }
   }
-  .mono { font-family: monospace; word-break: break-all; }
+  body.logged-out .sidebar { display: none; }
+  body.logged-out main { max-width: 460px; margin: 0 auto; }
+  body.logged-out .topbar { display: none; }
 </style>
 </head>
-<body>
-<header>
-  <h1>{{ PRODUCT }} <span>// VPN Panel</span></h1>
+<body class="{% if not session.get('logged_in') %}logged-out{% endif %}">
+<div class="shell">
   {% if session.get('logged_in') %}
-  <nav>
-    <a href="{{ url_for('dashboard') }}">Dashboard</a>
-    <a href="{{ url_for('users_page') }}">Users</a>
-    <a href="{{ url_for('usage_page') }}">Usage</a>
-    <a href="{{ url_for('services_page') }}">Services</a>
-    <a href="{{ url_for('online_page') }}">Online</a>
-    <a href="{{ url_for('tools_page') }}">Tools</a>
-    <a href="{{ url_for('logout') }}">Logout ({{ session.get('username') }})</a>
-  </nav>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="name">{{ PRODUCT }}</div>
+      <div class="sub">VPN Panel</div>
+    </div>
+    <nav>
+      <div class="nav-label">Manage</div>
+      <a href="{{ url_for('dashboard') }}" class="{% if request.endpoint == 'dashboard' %}active{% endif %}">Dashboard</a>
+      <a href="{{ url_for('users_page') }}" class="{% if request.endpoint == 'users_page' %}active{% endif %}">Users</a>
+      <a href="{{ url_for('usage_page') }}" class="{% if request.endpoint == 'usage_page' %}active{% endif %}">Usage</a>
+      <a href="{{ url_for('services_page') }}" class="{% if request.endpoint == 'services_page' %}active{% endif %}">Services</a>
+      <a href="{{ url_for('online_page') }}" class="{% if request.endpoint == 'online_page' %}active{% endif %}">Online</a>
+      <a href="{{ url_for('tools_page') }}" class="{% if request.endpoint == 'tools_page' %}active{% endif %}">Tools</a>
+    </nav>
+    <div class="side-foot">
+      <div>{{ session.get('username') }}</div>
+      <a href="{{ url_for('logout') }}">Logout</a>
+    </div>
+  </aside>
   {% endif %}
-</header>
-<main>
-  {% with messages = get_flashed_messages(with_categories=true) %}
-    {% for category, message in messages %}
-      <div class="flash {{ category }}">{{ message }}</div>
-    {% endfor %}
-  {% endwith %}
-  {% block content %}{% endblock %}
-</main>
-<footer>{{ COPYRIGHT }}</footer>
+  <main>
+    {% if session.get('logged_in') %}
+    <div class="topbar">
+      <h1>{{ self.title() }}</h1>
+      <span class="user">{{ session.get('username') }}</span>
+    </div>
+    {% endif %}
+    <div class="content">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+          <div class="flash {{ category }}">{{ message }}</div>
+        {% endfor %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </div>
+    <footer>{{ COPYRIGHT }}<br><span class="tg">Telegram: @PacketBreaker</span></footer>
+  </main>
+</div>
 </body>
 </html>

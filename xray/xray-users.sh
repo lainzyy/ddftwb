@@ -228,39 +228,126 @@ xray_check_user() {
 }
 
 # ---------- links ----------
+# Account display, same layout as the old AutoscriptXRAY scripts:
+# a 35-wide colour-135 rule, a highlighted title bar, the account
+# fields (label padded to 15), then each link on its own line after
+# its label, separated by rules, Expired On, and the record path.
+# (The link values themselves are this project's own working links.)
 xray_show_links() {
     local proto="$1" user="$2" uuid="$3" domain="$4" exp="$5"
+    local line title
+    line='\033[1;38;5;135m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m'
+    case "$proto" in
+        vmess)  title='        XRAY VMESS ACCOUNT       ' ;;
+        vless)  title='        XRAY VLESS ACCOUNT       ' ;;
+        trojan) title='       XRAY Trojan ACCOUNT       ' ;;
+        ssws)   title='      Shadowsocks ACCOUNT        ' ;;
+    esac
     clear
-    theme_banner "$(echo "$proto" | tr '[:lower:]' '[:upper:]') ACCOUNT"
-    echo "Username       : $user"
-    echo "Domain         : $domain"
-    echo "UUID           : $uuid"
-    echo "Expired On     : $exp"
-    theme_rule
+    echo -e "$line"
+    echo -e "\E[48;5;54;1;38;5;231m${title}\E[0m"
+    echo -e "$line"
     case "$proto" in
         vmess)
             local j1 j2 j3
             j1=$(printf '{"v":"2","ps":"%s","add":"%s","port":"443","id":"%s","aid":"0","net":"ws","type":"none","host":"%s","path":"/vmess","tls":"tls","sni":"%s"}' "$user" "$domain" "$uuid" "$domain" "$domain")
             j2=$(printf '{"v":"2","ps":"%s","add":"%s","port":"80","id":"%s","aid":"0","net":"ws","type":"none","host":"%s","path":"/vmess","tls":"none"}' "$user" "$domain" "$uuid" "$domain")
             j3=$(printf '{"v":"2","ps":"%s","add":"%s","port":"443","id":"%s","aid":"0","net":"grpc","type":"gun","host":"%s","path":"vmess-grpc","tls":"tls","sni":"%s"}' "$user" "$domain" "$uuid" "$domain" "$domain")
-            echo "Link TLS      : vmess://$(printf '%s' "$j1" | base64 -w 0)"
-            echo "Link None TLS : vmess://$(printf '%s' "$j2" | base64 -w 0)"
-            echo "Link gRPC     : vmess://$(printf '%s' "$j3" | base64 -w 0)"
+            echo -e "Remarks        : $user"
+            echo -e "Domain         : $domain"
+            echo -e "Wildcard       : (bug.com).$domain"
+            echo -e "Port TLS       : 443"
+            echo -e "Port none TLS  : 80"
+            echo -e "Port gRPC      : 443"
+            echo -e "UUID           : $uuid"
+            echo -e "Alter ID       : 0"
+            echo -e "Encryption     : auto"
+            echo -e "Network        : ws / grpc"
+            echo -e "Path           : /vmess"
+            echo -e "ServiceName    : vmess-grpc"
+            echo -e "$line"
+            echo -e "Link TLS       :"
+            echo -e "vmess://$(printf '%s' "$j1" | base64 -w 0)"
+            echo -e "$line"
+            echo -e "Link none TLS  :"
+            echo -e "vmess://$(printf '%s' "$j2" | base64 -w 0)"
+            echo -e "$line"
+            echo -e "Link gRPC      :"
+            echo -e "vmess://$(printf '%s' "$j3" | base64 -w 0)"
+            echo -e "$line"
+            echo -e "Expired On     : $exp"
+            echo -e "$line"
             ;;
         vless)
-            echo "Link TLS      : vless://$uuid@$domain:443?encryption=none&security=tls&sni=$domain&type=ws&path=%2Fvless#$user"
-            echo "Link None TLS : vless://$uuid@$domain:80?encryption=none&security=none&type=ws&path=%2Fvless#$user"
-            echo "Link gRPC     : vless://$uuid@$domain:443?encryption=none&security=tls&sni=$domain&type=grpc&serviceName=vless-grpc#$user"
+            echo -e "Remarks        : $user"
+            echo -e "Domain         : $domain"
+            echo -e "Wildcard       : (bug.com).$domain"
+            echo -e "Port TLS       : 443"
+            echo -e "Port none TLS  : 80"
+            echo -e "Port gRPC      : 443"
+            echo -e "UUID           : $uuid"
+            echo -e "Encryption     : none"
+            echo -e "Network        : ws / grpc"
+            echo -e "Path           : /vless"
+            echo -e "ServiceName    : vless-grpc"
+            echo -e "$line"
+            echo -e "Link TLS       :"
+            echo -e "vless://$uuid@$domain:443?encryption=none&security=tls&sni=$domain&type=ws&path=%2Fvless#$user"
+            echo -e "$line"
+            echo -e "Link none TLS  :"
+            echo -e "vless://$uuid@$domain:80?encryption=none&security=none&type=ws&path=%2Fvless#$user"
+            echo -e "$line"
+            echo -e "Link gRPC      :"
+            echo -e "vless://$uuid@$domain:443?encryption=none&security=tls&sni=$domain&type=grpc&serviceName=vless-grpc#$user"
+            echo -e "$line"
+            echo -e "Expired On     : $exp"
+            echo -e "$line"
             ;;
         trojan)
-            echo "Link TLS      : trojan://$uuid@$domain:443?security=tls&sni=$domain&type=ws&path=%2Ftrojan-ws#$user"
-            echo "Link gRPC     : trojan://$uuid@$domain:443?security=tls&sni=$domain&type=grpc&serviceName=trojan-grpc#$user"
+            echo -e "Remarks        : $user"
+            echo -e "Domain         : $domain"
+            echo -e "Wildcard       : (bug.com).$domain"
+            echo -e "Port TLS       : 443"
+            echo -e "Port gRPC      : 443"
+            echo -e "Password       : $uuid"
+            echo -e "Network        : ws / grpc"
+            echo -e "Path           : /trojan-ws"
+            echo -e "ServiceName    : trojan-grpc"
+            echo -e "$line"
+            echo -e "Link TLS       :"
+            echo -e "trojan://$uuid@$domain:443?security=tls&sni=$domain&type=ws&path=%2Ftrojan-ws#$user"
+            echo -e "$line"
+            echo -e "Link gRPC      :"
+            echo -e "trojan://$uuid@$domain:443?security=tls&sni=$domain&type=grpc&serviceName=trojan-grpc#$user"
+            echo -e "$line"
+            echo -e "Expired On     : $exp"
+            echo -e "$line"
             ;;
         ssws)
-            echo "Link TLS      : ss://$(printf 'aes-128-gcm:%s@%s:443' "$uuid" "$domain" | base64 -w 0)#$user (path /ss-ws)"
-            echo "Link None TLS : ss://$(printf 'aes-128-gcm:%s@%s:80' "$uuid" "$domain" | base64 -w 0)#$user (path /ss-ws)"
+            echo -e "Remarks        : $user"
+            echo -e "Domain         : $domain"
+            echo -e "Port TLS       : 443"
+            echo -e "Port No TLS    : 80"
+            echo -e "Port gRPC      : 443"
+            echo -e "Password       : $uuid"
+            echo -e "Cipher         : aes-128-gcm"
+            echo -e "Network        : ws / grpc"
+            echo -e "Path           : /ss-ws"
+            echo -e "ServiceName    : ss-grpc"
+            echo -e "Expired On     : $exp"
+            echo -e "$line"
+            echo -e "Link TLS       :"
+            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:443' "$uuid" "$domain" | base64 -w 0)#$user (path /ss-ws)"
+            echo -e "$line"
+            echo -e "Link None TLS  :"
+            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:80' "$uuid" "$domain" | base64 -w 0)#$user (path /ss-ws)"
+            echo -e "$line"
+            echo -e "Link gRPC      :"
+            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:443' "$uuid" "$domain" | base64 -w 0)#$user (path /ss-ws, gRPC ss-grpc)"
+            echo -e "$line"
             ;;
     esac
-    theme_rule
+    echo ""
+    echo "Database User  : /etc/vpn/users/$user.json"
     echo ""
 }

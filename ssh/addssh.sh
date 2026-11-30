@@ -24,7 +24,9 @@ DOMAIN=$(cat /etc/xray/domain 2>/dev/null || true)
 IP=$(get_public_ip)
 [[ -z "$DOMAIN" ]] && DOMAIN="$IP"
 
-theme_banner "CREATE SSH ACCOUNT"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "      CREATE SSH ACCOUNT"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 
 read -rp "Username      : " user
@@ -81,51 +83,113 @@ fi
 mkdir -p /root/accounts
 ACCOUNT_FILE="/root/accounts/${user}.txt"
 cat > "$ACCOUNT_FILE" <<EOF
-----------------------------------------
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 SSH ACCOUNT
-----------------------------------------
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
 Username : $user
+
 Password : $pass
+
 Expired  : $EXP
+
 Data limit (GB) : ${gb:-0} (0 = Unlimited)
+
 Max connections : ${conn:-0} (0 = Unlimited)
-----------------------------------------
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
 Domain   : $DOMAIN
+
 IP VPS   : $IP
+
+
 OpenSSH  : 22
+
 Dropbear : 109,143
+
 SSH WS   : 2082
+
 SSH WSS  : 2096
-UDP Custom : 1-65535
+
+UdpSSH   : 1-65535
+
 BadVPN   : 7300
-----------------------------------------
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
 SSH UDP CUSTOM
+
 $DOMAIN:1-65535@$user:$pass
-----------------------------------------
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
 SSH WS
+
 $DOMAIN:2082@$user:$pass
-----------------------------------------
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
 SSH WSS
+
 $DOMAIN:2096@$user:$pass
-----------------------------------------
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
 Payload WS
+
 GET / HTTP/1.1[crlf]
 Host: $DOMAIN[crlf]
 Upgrade: websocket[crlf]
 Connection: Upgrade[crlf]
 [crlf]
-----------------------------------------
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+Payload Enhanced
+
+GET / HTTP/1.1[crlf]
+Host: [host][crlf]
+[crlf]
+PATCH / HTTP/1.1[crlf]
+Host: $DOMAIN[crlf]
+Upgrade: websocket[crlf]
+Connection: Upgrade[crlf]
+[crlf][split]
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 EOF
 chmod 600 "$ACCOUNT_FILE"
 
 clear
-theme_banner "SSH ACCOUNT"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "       SSH ACCOUNT"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 echo "Username       : $user"
 echo "Password       : $pass"
 echo "Expired        : $EXP"
 echo "Data limit     : $gb GB (0 = Unlimited)"
 echo "Max connections: $conn (0 = Unlimited)"
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 echo "Domain         : $DOMAIN"
 echo "IP VPS         : $IP"
@@ -134,10 +198,24 @@ echo "OpenSSH        : 22"
 echo "Dropbear       : 109,143"
 echo "SSH WS         : 2082"
 echo "SSH WSS        : 2096"
-echo "UDP Custom     : 1-65535"
+echo "UdpSSH         : 1-65535"
 echo "BadVPN UDPGW   : 7300"
 echo ""
-echo "Saved to: $ACCOUNT_FILE"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+echo "SSH UDP CUSTOM"
+echo "$DOMAIN:1-65535@$user:$pass"
+echo ""
+echo "SSH WS"
+echo "$DOMAIN:2082@$user:$pass"
+echo ""
+echo "SSH WSS"
+echo "$DOMAIN:2096@$user:$pass"
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "Saved To:"
+echo "$ACCOUNT_FILE"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 pause
 exec menu

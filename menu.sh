@@ -66,11 +66,14 @@ TOTAL_BW=$(vnstat --oneline 2>/dev/null | cut -d\; -f15)
 [[ -z "$MONTH" ]] && MONTH="0 B"
 
 # ---------- service status ----------
+# Plain ONLINE/OFFLINE words (no colour codes) so callers can pad and
+# colour them safely. Colouring a pre-coloured string breaks printf
+# field widths and makes the SERVICE columns drift.
 svc_status() {
     if systemctl is-active --quiet "$1" 2>/dev/null; then
-        printf '%bONLINE%b' "$GREEN" "$NC"
+        printf 'ONLINE'
     else
-        printf '%bOFFLINE%b' "$RED" "$NC"
+        printf 'OFFLINE'
     fi
 }
 XRAY=$(svc_status xray)
@@ -142,17 +145,32 @@ theme_end
 theme_section "USER STATS"
 echo -e " ${AQUA}VMESS${NC} : $VMESS     ${AQUA}VLESS${NC} : $VLESS     ${AQUA}TROJAN${NC} : $TROJAN"
 echo -e " ${AQUA}SSWS${NC}  : $SSWS     ${AQUA}SSH${NC}   : $SSH_USER     ${AQUA}ZIVPN${NC} : $ZIVPN_USER"
-echo -e " ${AQUA}TOTAL${NC} : $TOTAL    ${AQUA}ONLINE${NC} : $ONLINE  (SSH $ONLINE_SSH | Xray $ONLINE_XRAY | WG $ONLINE_WG | OpenVPN $ONLINE_OVPN)"
+echo -e " ${AQUA}TOTAL${NC} : $TOTAL    ${AQUA}ONLINE${NC} : $ONLINE"
 theme_end
 
 # ---------- service ----------
 theme_section "SERVICE"
-echo -e " ${AQUA}XRAY${NC}      : $XRAY  ${AQUA}NGINX${NC}     : $NGINX     "
-echo -e " ${AQUA}DROPBEAR${NC}  : $DROPBEAR  ${AQUA}WIREGUARD${NC} : $WG        "
-echo -e " ${AQUA}UDP CUSTOM${NC}: $UDPCUSTOM  ${AQUA}UDP ZIVPN${NC} : $ZIVPN     "
-echo -e " ${AQUA}SSH WS${NC}    : $DROPBEARWS ${AQUA}WSS${NC}       : $STUNNELWS "
-echo -e " ${AQUA}OPENVPN${NC}   : $OPENVPN  ${AQUA}SLOWDNS${NC}   : $SLOWDNS   "
-echo -e " ${AQUA}HAPROXY${NC}   : $HAPROXY"
+# One row of two "NAME : STATUS" pairs. Names are padded to 10 and
+# statuses to 7 with printf, so every colon lines up whether a
+# service is ONLINE (6) or OFFLINE (7). (Hand-counted spaces drifted:
+# the WSS row had one space too few before the second name.)
+svc_line() {
+    local n1="$1" s1="$2" n2="$3" s2="$4" c1 c2
+    [[ "$s1" == "ONLINE" ]] && c1="$GREEN" || c1="$RED"
+    if [[ -n "$n2" ]]; then
+        [[ "$s2" == "ONLINE" ]] && c2="$GREEN" || c2="$RED"
+        printf " %b%-10s%b: %b%-7s%b  %b%-10s%b: %b%s%b\n" \
+            "$AQUA" "$n1" "$NC" "$c1" "$s1" "$NC" "$AQUA" "$n2" "$NC" "$c2" "$s2" "$NC"
+    else
+        printf " %b%-10s%b: %b%s%b\n" "$AQUA" "$n1" "$NC" "$c1" "$s1" "$NC"
+    fi
+}
+svc_line "XRAY" "$XRAY" "NGINX" "$NGINX"
+svc_line "DROPBEAR" "$DROPBEAR" "WIREGUARD" "$WG"
+svc_line "UDP CUSTOM" "$UDPCUSTOM" "UDP ZIVPN" "$ZIVPN"
+svc_line "SSH WS" "$DROPBEARWS" "WSS" "$STUNNELWS"
+svc_line "OPENVPN" "$OPENVPN" "SLOWDNS" "$SLOWDNS"
+svc_line "HAPROXY" "$HAPROXY" "" ""
 theme_end
 
 # ---------- menu ----------

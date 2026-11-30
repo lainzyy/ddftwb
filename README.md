@@ -300,6 +300,8 @@ follows. Requires a 256-colour terminal.
 
 ## Credits
 
+Developed by Eng. Abdelrahman Rabie — Telegram: @PacketBreaker
+
 This project stands on the shoulders of:
 
 * XTLS / Xray-core
@@ -312,6 +314,8 @@ This project stands on the shoulders of:
 ## Support
 
 [abdelrahmanrabie.24@gmail.com](mailto:abdelrahmanrabie.24@gmail.com)
+
+Telegram: @PacketBreaker
 
 ## License
 
