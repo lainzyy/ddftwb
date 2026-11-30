@@ -87,16 +87,17 @@ frontend http-in
     # Sec-WebSocket-Version. HAProxy only treats a request as a
     # WebSocket upgrade when the handshake is complete, and it
     # rejects an incomplete one (400) or the backend's 101 (502).
-    # Inject the missing headers here (only when the client did
-    # not send them) so the minimal handshake upgrades cleanly.
-    # The injected key is the RFC 6455 example key; the client
+    # Complete the handshake here so the minimal payload upgrades
+    # cleanly. The headers are set unconditionally: a tunnel app
     # never validates the Sec-WebSocket-Accept, it only needs
-    # the 101 and the SSH banner that follows. nginx and the Go
-    # service already tolerate the minimal form, which is why
-    # the same payload worked before HAProxy.
+    # the 101 and the SSH banner that follows, and no browser
+    # WebSocket client ever connects to this SSH path. The key
+    # is the RFC 6455 example key. nginx and the Go service
+    # already tolerate the minimal form, which is why the same
+    # payload worked before HAProxy.
     http-request set-header Connection upgrade if { path / }
-    http-request set-header Sec-WebSocket-Key dGhlIHNhbXBsZSBub25jZQ== if { path / } !{ hdr(Sec-WebSocket-Key) -m found }
-    http-request set-header Sec-WebSocket-Version 13 if { path / } !{ hdr(Sec-WebSocket-Version) -m found }
+    http-request set-header Sec-WebSocket-Key dGhlIHNhbXBsZSBub25jZQ== if { path / }
+    http-request set-header Sec-WebSocket-Version 13 if { path / }
     use_backend nginx-http if { path_beg /vmess /vless /trojan-ws /ss-ws }
     use_backend ssh-ws if { path / }
     default_backend nginx-http
