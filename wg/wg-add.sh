@@ -1,6 +1,9 @@
 #!/bin/bash
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 # AutoVPN-Pro - wg/wg-add.sh — add a WireGuard account.
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done

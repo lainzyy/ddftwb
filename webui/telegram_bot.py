@@ -773,9 +773,18 @@ def finish_create(chat_id, message_id):
     for tag in XRAY_PROTOCOLS[protocol]:
         for inbound in cfg.get("inbounds", []):
             if inbound.get("tag") == tag:
-                clients = inbound.setdefault("settings", {}).setdefault("clients", [])
+                settings = inbound.setdefault("settings", {})
+                clients = settings.setdefault("clients", [])
                 field = "id" if protocol in ("vmess", "vless") else "password"
-                clients.append({field: new_uuid, "email": username})
+                # Shadowsocks clients must carry their own "method":
+                # Xray does not inherit the inbound-level method for
+                # clients in the array, so a client without one makes
+                # `xray -test` fail with "unsupported cipher method: ".
+                if protocol == "ssws":
+                    clients.append({"password": new_uuid, "email": username,
+                                    "method": settings.get("method", "aes-128-gcm")})
+                else:
+                    clients.append({field: new_uuid, "email": username})
     ok, msg = save_xray_config(cfg)
     if not ok:
         show_error(chat_id, message_id, msg, "menu:v2ray")

@@ -13,6 +13,9 @@
 #  (vmess-ws-tls, vmess-ws-nontls, vmess-grpc, ...).
 # ==========================================================
 
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done
@@ -20,14 +23,27 @@ done
 xray_domain() { cat /etc/xray/domain 2>/dev/null | tr -d '[:space:]'; }
 
 # _jq_add PROTO UUID USER — inject the client into every inbound of PROTO
+# Shadowsocks clients MUST carry their own "method": Xray does not
+# inherit the inbound-level method for clients in the array, so a
+# client without one makes `xray -test` fail with "unsupported cipher
+# method: " (empty) and the whole add is rejected. The method is read
+# from each inbound's own .settings.method (they are all aes-128-gcm),
+# with that value as a fallback. VMess/VLESS use "id", Trojan and
+# Shadowsocks use "password"; only Shadowsocks needs the method.
 _jq_add() {
     local proto="$1" uuid="$2" user="$3" field="$4" tmp
     tmp=$(mktemp --suffix=.json)
-    if ! jq --arg uuid "$uuid" --arg user "$user" --arg field "$field" \
+    if ! jq --arg uuid "$uuid" --arg user "$user" --arg field "$field" --arg proto "$proto" \
         --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
-        (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) +=
-        [ if $field == "id" then {"id": $uuid, "email": $user}
-          else {"password": $uuid, "email": $user} end ]
+        .inbounds |= map(
+            if (.tag as $t | $tags | index($t)) then
+                .settings.clients += [
+                    if $field == "id" then {"id": $uuid, "email": $user}
+                    elif $proto == "ssws" then {"password": $uuid, "email": $user, "method": (.settings.method // "aes-128-gcm")}
+                    else {"password": $uuid, "email": $user} end
+                ]
+            else . end
+        )
     ' "$XRAY_CONFIG" > "$tmp"; then
         rm -f "$tmp"; return 1
     fi
