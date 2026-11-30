@@ -9,14 +9,16 @@
 #    haproxy.sh enable          (move Nginx to 10080/10443, start HAProxy)
 #    haproxy.sh disable         (give ports 80/443 back to Nginx)
 #
-#  The generated config MUST use "mode http" on every backend
-#  used by the HTTP frontend. The default mode is TCP, and a
-#  TCP backend behind an HTTP frontend makes `haproxy -c`
-#  reject the whole config ("incompatible tcp backend") — that
-#  bug took public ports 80/443 down in a real install.
-#  The stunnel-raw backend IS mode tcp, but it is only used by
-#  the TCP (SNI) frontend on 443, never by the HTTP frontend,
-#  so the config stays valid.
+#  Both frontends are mode tcp. Port 443 routes by SNI; port 80
+#  is a plain TCP passthrough to nginx (see the http-in comment:
+#  HAProxy's HTTP mode rejects the tunnel apps' minimal WebSocket
+#  handshake, so nginx does the HTTP routing). A TCP frontend
+#  must only use TCP backends — an HTTP backend behind a TCP
+#  frontend makes `haproxy -c` reject the whole config
+#  ("incompatible http backend"), the mirror of the v2.8 bug
+#  where a TCP backend behind an HTTP frontend took ports
+#  80/443 down. The webui backend stays mode http because it
+#  is only referenced by documentation, never by a frontend.
 # ==========================================================
 set -u
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
@@ -77,43 +79,34 @@ frontend https-in
     use_backend nginx-tls if { req_ssl_sni -i $DOMAIN }
 $front_rules    default_backend nginx-tls
 
-# ---- public HTTP (80): route by path ----
+# ---- public HTTP (80): TCP passthrough to nginx ----
+# HAProxy's HTTP mode cannot handle the tunnel apps' minimal
+# WebSocket handshake (GET / + Host + Upgrade, no Connection,
+# no Sec-WebSocket-Key/Version): it rejects an incomplete
+# handshake (400) or the backend's 101 (502). Completing the
+# handshake with http-request set-header does NOT help — the
+# upgrade check reads the ORIGINAL request headers, not the
+# modified ones (proven live: unconditional injection of all
+# three headers still 502s, while the identical full handshake
+# from the client gets 101). So port 80 is a plain TCP
+# passthrough to nginx, which is lenient and upgrades the
+# minimal handshake itself. nginx already routes every path
+# (/vmess, /vless, /ss-ws, /panel/ and / -> dropbear-ws on
+# 2082), so no path routing is lost. HAProxy still owns the
+# public port 80.
 frontend http-in
     bind *:80
-    mode http
-    # Tunnel apps (DarkTunnel, HTTP Injector) send a minimal
-    # WebSocket handshake: GET / + Host + Upgrade, with no
-    # "Connection: upgrade", no Sec-WebSocket-Key and no
-    # Sec-WebSocket-Version. HAProxy only treats a request as a
-    # WebSocket upgrade when the handshake is complete, and it
-    # rejects an incomplete one (400) or the backend's 101 (502).
-    # Complete the handshake here so the minimal payload upgrades
-    # cleanly. The headers are set unconditionally: a tunnel app
-    # never validates the Sec-WebSocket-Accept, it only needs
-    # the 101 and the SSH banner that follows, and no browser
-    # WebSocket client ever connects to this SSH path. The key
-    # is the RFC 6455 example key. nginx and the Go service
-    # already tolerate the minimal form, which is why the same
-    # payload worked before HAProxy.
-    http-request set-header Connection upgrade if { path / }
-    http-request set-header Sec-WebSocket-Key dGhlIHNhbXBsZSBub25jZQ== if { path / }
-    http-request set-header Sec-WebSocket-Version 13 if { path / }
-    use_backend nginx-http if { path_beg /vmess /vless /trojan-ws /ss-ws }
-    use_backend ssh-ws if { path / }
-    default_backend nginx-http
+    mode tcp
+    default_backend nginx-plain
 
 # ---- backends ----
 backend nginx-tls
     mode tcp
     server nginx-tls 127.0.0.1:10443 check
 
-backend nginx-http
-    mode http
-    server nginx-http 127.0.0.1:10080 check
-
-backend ssh-ws
-    mode http
-    server ssh-ws 127.0.0.1:2082 check
+backend nginx-plain
+    mode tcp
+    server nginx-plain 127.0.0.1:10080 check
 
 backend stunnel-raw
     mode tcp
@@ -138,8 +131,8 @@ routes() {
     echo "HAProxy routes (domain: $DOMAIN):"
     echo "  443  SNI $DOMAIN (or any other SNI) -> Nginx TLS  127.0.0.1:10443"
     echo "  443  SNI in /etc/vpn/front-domains.conf -> stunnel (raw SSH) 127.0.0.1:10444 -> Dropbear 109"
-    echo "  80   path /vmess /vless /trojan-ws /ss-ws -> Nginx HTTP 127.0.0.1:10080"
-    echo "  80   path /                    -> SSH WS     127.0.0.1:2082"
+    echo "  80   all traffic (TCP passthrough) -> Nginx HTTP 127.0.0.1:10080"
+    echo "       (nginx routes /vmess /vless /ss-ws /panel/ and / -> SSH WS 127.0.0.1:2082)"
     echo "  (Web UI backend 127.0.0.1:18080 is defined for /panel/ use.)"
     echo ""
     echo "Front domains (raw SSH over TLS): $(tr '\n' ' ' < /etc/vpn/front-domains.conf 2>/dev/null || echo none)"
