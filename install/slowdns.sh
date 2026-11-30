@@ -27,26 +27,15 @@ apt install -y golang-go git iptables >/dev/null 2>&1 \
 mkdir -p /etc/vpn /etc/slowdns
 
 # ---------- NS domain ----------
+# Asked up front by setup.sh (setup_slowdns_domain) so the installer
+# prompts for it like the main domain. This module only asks when it
+# is run standalone and no saved domain exists.
 NS_DOMAIN=""
 if [[ -s /etc/vpn/slowdns.conf ]]; then
     NS_DOMAIN=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
 fi
 if [[ -z "$NS_DOMAIN" ]]; then
-    domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
-    # The main domain may itself be a subdomain (e.g.
-    # cf.example.com). The NS domain belongs on the base domain, so
-    # strip the first label when there are more than two:
-    # cf.example.com -> example.com -> dns.example.com. Using
-    # dns.cf.example.com would create a name with no DNS records,
-    # and no client could ever reach the tunnel.
-    base_domain="$domain"
-    if [[ "$domain" == *.*.* ]]; then
-        base_domain="${domain#*.}"
-    fi
-    read -rp "SlowDNS NS domain (e.g. dns.$base_domain) [dns.$base_domain]: " _ns || true
-    NS_DOMAIN="${_ns:-dns.$base_domain}"
-    printf 'NS_DOMAIN="%s"\n' "$NS_DOMAIN" > /etc/vpn/slowdns.conf
-    chmod 600 /etc/vpn/slowdns.conf
+    NS_DOMAIN="$(setup_slowdns_domain)"
 fi
 step "SlowDNS NS domain: $NS_DOMAIN"
 warn "SlowDNS needs an NS record at your DNS provider: $NS_DOMAIN NS -> $(cat /root/domain 2>/dev/null | tr -d '[:space:]') — without it, no client can reach the tunnel."

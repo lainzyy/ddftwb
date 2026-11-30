@@ -24,6 +24,14 @@ DOMAIN=$(cat /etc/xray/domain 2>/dev/null || true)
 IP=$(get_public_ip)
 [[ -z "$DOMAIN" ]] && DOMAIN="$IP"
 
+# SlowDNS (DNSTT) details, shown with every SSH account so the user
+# can copy them into the app. The app must use SSH port 22 for the
+# SlowDNS profile, not port 53.
+NS_DOMAIN=""
+[[ -s /etc/vpn/slowdns.conf ]] && NS_DOMAIN=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
+DNSTT_PUBKEY=""
+[[ -s /etc/vpn/dnstt.pub ]] && DNSTT_PUBKEY=$(tr -d '[:space:]' < /etc/vpn/dnstt.pub)
+
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "      CREATE SSH ACCOUNT"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -153,6 +161,18 @@ $DOMAIN:2096@$user:$pass
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
+SlowDNS (DNSTT)
+
+Nameserver : ${NS_DOMAIN:-not configured}
+
+Public key : ${DNSTT_PUBKEY:-not generated}
+
+SSH port   : 22 (use port 22 in the app, not 53)
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
 Payload WS
 
 GET / HTTP/1.1[crlf]
@@ -215,6 +235,13 @@ echo "$DOMAIN:2082@$user:$pass"
 echo ""
 echo "SSH WSS"
 echo "$DOMAIN:2096@$user:$pass"
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+echo "SlowDNS (DNSTT)"
+echo "Nameserver : ${NS_DOMAIN:-not configured}"
+echo "Public key : ${DNSTT_PUBKEY:-not generated}"
+echo "SSH port   : 22 (use port 22 in the app, not 53)"
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "Saved To:"

@@ -68,6 +68,41 @@ setup_domain() {
     printf '%s\n' "$domain"
 }
 
+# ---------- SlowDNS domain ----------
+# setup_slowdns_domain -> prints ONLY the NS domain on stdout; all
+# logs to stderr (same rule as setup_domain: stdout is captured).
+# Asks the user for the SlowDNS (DNSTT) NS domain, like setup_domain
+# asks for the main domain. Default is dns.<base-domain>, where the
+# base domain is the main domain with its first label stripped when
+# it has more than two labels (cf.example.com -> dns.example.com,
+# never dns.cf.example.com — that name has no DNS records).
+# Reads /etc/vpn/slowdns.conf if it already exists, so a re-run or
+# a standalone slowdns.sh never asks twice.
+setup_slowdns_domain() {
+    local ns="" domain="" base_domain=""
+    if [[ -s /etc/vpn/slowdns.conf ]]; then
+        ns=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
+        if [[ -n "$ns" ]]; then
+            step "Using saved SlowDNS NS domain: $ns"
+            printf '%s\n' "$ns"
+            return 0
+        fi
+    fi
+    domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
+    base_domain="$domain"
+    if [[ "$domain" == *.*.* ]]; then
+        base_domain="${domain#*.}"
+    fi
+    local def="dns.$base_domain"
+    read -rp "SlowDNS NS domain (e.g. $def) [$def]: " _ns >&2 || true
+    ns="${_ns:-$def}"
+    ns=$(printf '%s' "$ns" | tr -d '[:space:]')
+    mkdir -p /etc/vpn
+    printf 'NS_DOMAIN="%s"\n' "$ns" > /etc/vpn/slowdns.conf
+    chmod 600 /etc/vpn/slowdns.conf
+    printf '%s\n' "$ns"
+}
+
 # ---------- certificate paths ----------
 # cert_paths -> prints three lines: CERT_FILE, KEY_FILE, KIND
 # KIND is "letsencrypt" when /etc/ssl/certs/vpn.crt exists, else "xray".
@@ -86,15 +121,31 @@ cert_paths() {
 # run_module NAME SCRIPT — runs an installer module, records failures,
 # never aborts the whole install. setup.sh always installs the menu
 # afterwards, even when modules failed.
+# Progress: setup.sh sets MODULE_TOTAL before the modules run; each
+# call prints a numbered, coloured section header so the install
+# reads as clear numbered steps, not a wall of log lines.
 FAILED_MODULES=()
+MODULE_DONE=0
+MODULE_TOTAL=0
 run_module() {
     local name="$1" script="$2"
-    step "Installing $name..."
+    MODULE_DONE=$(( MODULE_DONE + 1 ))
+    local total="${MODULE_TOTAL:-0}"
+    local head
+    if (( total > 0 )); then
+        head="[$MODULE_DONE/$total]"
+    else
+        head="[$MODULE_DONE]"
+    fi
+    # Section header: a violet rule, the numbered title, then the work.
+    printf '\n\033[1;38;5;99m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m\n' >&2
+    printf '\033[1;38;5;220m%s %s\033[0m\n' "$head" "$name" >&2
+    printf '\033[1;38;5;99m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m\n' >&2
     # Modules are always run via bash, so -f (not -x) is the right check:
     # a repo checkout may lose the exec bit and -x would skip every module.
     if [[ -f "$script" ]]; then
         if bash "$script"; then
-            ok "$name installed."
+            printf '\033[1;38;5;48m✔ %s installed.\033[0m\n' "$name" >&2
         else
             warn "$name failed; continuing with the rest of the install."
             FAILED_MODULES+=("$name")

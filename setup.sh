@@ -77,6 +77,10 @@ theme_banner "DOMAIN SETUP"
 echo ""
 domain="$(setup_domain)"
 step "Domain set: $domain"
+echo ""
+ns_domain="$(setup_slowdns_domain)"
+step "SlowDNS NS domain set: $ns_domain"
+step "Remember: add an NS record at your DNS provider: $ns_domain NS -> $domain"
 sleep 1
 
 # ---------- ask about Web UI and Telegram ----------
@@ -92,9 +96,15 @@ read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || t
 # otherwise run_module() would skip them all as "not found" (this left a
 # real install with a menu but zero services installed).
 chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
+# Total module count for the numbered progress headers. Web UI and
+# Telegram are optional, so count only the ones actually enabled.
+MODULE_TOTAL=10
+[[ "$INSTALL_WEBUI" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
+[[ "$INSTALL_TELEGRAM" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
 run_module "Xray Core + SSL"     "$SCRIPT_DIR/install/xray.sh"
 run_module "SSH + WebSocket"     "$SCRIPT_DIR/install/ssh.sh"
+run_module "stunnel (raw SSH over TLS)" "$SCRIPT_DIR/install/stunnel.sh"
 run_module "WireGuard"           "$SCRIPT_DIR/install/wg.sh"
 run_module "UDP ZiVPN"           "$SCRIPT_DIR/install/zivpn.sh"
 run_module "OpenVPN"             "$SCRIPT_DIR/install/openvpn.sh"
@@ -133,9 +143,14 @@ chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           2>/dev/null || true
 chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 
-# Menu entry points
-install -m 755 "$SCRIPT_DIR/menu.sh" /usr/bin/menu
-install -m 755 "$SCRIPT_DIR/menu.sh" /usr/local/bin/vpn
+# Menu entry points. These are SYMLINKS to /etc/autoscriptvpn/menu.sh,
+# not copies: a copy goes stale the moment the installed menu is
+# updated (that left /usr/bin/menu on the old layout while the
+# installed menu was already fixed — a real bug found 2026-11-30).
+# A symlink always runs the current installed menu.
+ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
+ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
+chmod 755 /etc/autoscriptvpn/menu.sh 2>/dev/null || true
 for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn tools-menu; do
     src=""
     for d in ssh xray wg udp tools; do

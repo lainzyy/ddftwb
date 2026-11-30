@@ -124,11 +124,30 @@ theme_kv() {
     printf ' %b%-12s%b: %b%s%b\n' "$AQUA" "$1" "$NC" "$SNOW" "$2" "$NC"
 }
 
-# theme_footer -> credit line
+# _center_on WIDTH TEXT COLOUR -> TEXT centered in WIDTH columns.
+_center_on() {
+    local w="$1" text="$2" color="${3:-$SNOW}"
+    local len; len=$(_ulen "$text")
+    local pad=$(( w - len ))
+    (( pad < 0 )) && pad=0
+    local l=$(( pad / 2 ))
+    printf '%b%*s%s%b\n' "$color" "$l" "" "$text" "$NC"
+}
+
+# theme_footer -> credit lines, centered on the terminal.
+# The copyright line is 57 chars, wider than the 48-wide menu
+# box, so centering it on the box would overflow it on one side
+# (that is how the old footer looked broken). Centering on the
+# terminal keeps both lines exactly as written and properly
+# aligned under the menu. No border here: the menu already
+# prints its bottom border (theme_end) just above.
 theme_footer() {
-    grad_line "┗" "━" "┛"
-    printf '%b%*s%s%b\n' "$GREY" 4 "" "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved." "$NC"
-    printf '%b%*s%s%b\n' "$GREY" 4 "" "Telegram: @PacketBreaker" "$NC"
+    local w
+    w=$(tput cols 2>/dev/null || echo 80)
+    [[ "$w" =~ ^[0-9]+$ ]] || w=80
+    (( w < 60 )) && w=60
+    _center_on "$w" "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved." "$GREY"
+    _center_on "$w" "Telegram: @PacketBreaker" "$GREY"
 }
 
 # status helpers
