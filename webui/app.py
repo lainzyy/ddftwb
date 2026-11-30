@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 
 from flask import (Flask, flash, redirect, render_template, request,
                    session, url_for)
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 COPYRIGHT = "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
@@ -37,6 +38,8 @@ WG_CONF = "/etc/wireguard/wg0.conf"
 OPENVPN_STATUS = "/etc/openvpn/server/openvpn-status.log"
 BACKUP_ZIP = "/root/backup-autovpn-pro.zip"
 IP_CACHE = "/etc/autoscriptvpn/cache/ip"
+SLOWDNS_CONF = "/etc/vpn/slowdns.conf"
+DNSTT_PUBKEY = "/etc/vpn/dnstt.pub"
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
 UUID_RE = re.compile(
@@ -133,6 +136,14 @@ WEBUI_CFG = load_webui_config()
 app = Flask(__name__)
 app.secret_key = load_secret_key()
 
+# The panel is served behind nginx under /panel/ (the proxy strips the
+# prefix before the request reaches Flask). ProxyFix reads the
+# X-Forwarded-Prefix header nginx sends, so url_for() generates
+# /panel/... links and redirects. Without it every redirect points at
+# /login, /dashboard, ... which nginx routes to the WebSocket proxy and
+# answers with 404 — the panel login page never loads.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_prefix=1)
+
 
 @app.context_processor
 def inject_globals():
@@ -155,6 +166,24 @@ def service_status(unit):
     rc, out, _ = run_cmd(["systemctl", "is-active", unit])
     state = out.strip()
     return state if state else "unknown"
+
+
+def slowdns_info():
+    """NS domain + public key a SlowDNS client needs, for the
+    dashboard card. The menu and the dashboard never showed these,
+    so users had no way to connect a client from the panel."""
+    cfg = read_kv_file(SLOWDNS_CONF)
+    pubkey = ""
+    try:
+        with open(DNSTT_PUBKEY, "r", encoding="utf-8") as fh:
+            pubkey = fh.read().strip()
+    except OSError:
+        pubkey = ""
+    return {
+        "ns_domain": cfg.get("NS_DOMAIN", ""),
+        "pubkey": pubkey,
+        "status": service_status("slowdns"),
+    }
 
 
 def service_enabled(unit):
@@ -539,7 +568,7 @@ def dashboard():
         "dashboard.html",
         statuses=statuses, counts=counts, xray_counts=xray_counts,
         online=online, total_online=total_online,
-        info=server_info())
+        info=server_info(), slowdns=slowdns_info())
 
 
 # ------------------------------------------------------------------ users

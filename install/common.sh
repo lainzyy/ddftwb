@@ -121,7 +121,8 @@ download() {
 # xray.conf from the template and would otherwise wipe the location).
 ensure_panel_location() {
     [[ -f /etc/nginx/conf.d/xray.conf ]] || return 0
-    grep -q "location /panel/" /etc/nginx/conf.d/xray.conf && return 0
+    # Already correct: every /panel/ location sends the prefix header.
+    grep -q "X-Forwarded-Prefix /panel" /etc/nginx/conf.d/xray.conf && return 0
     python3 - <<'PYEOF'
 path = "/etc/nginx/conf.d/xray.conf"
 snippet = """    # AutoVPN-Pro Web UI
@@ -131,18 +132,39 @@ snippet = """    # AutoVPN-Pro Web UI
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # Flask needs this so url_for() generates /panel/... links and
+        # redirects. Without it every redirect points at /login and
+        # nginx answers 404 (the WebSocket proxy has no such path).
+        proxy_set_header X-Forwarded-Prefix /panel;
     }
 """
 with open(path) as f:
     text = f.read()
-parts = text.split("server {")
-out = [parts[0]]
-for block in parts[1:]:
-    idx = block.rfind("}")
-    out.append("server {" + block[:idx] + snippet + block[idx:])
+if "location /panel/" not in text:
+    parts = text.split("server {")
+    out = [parts[0]]
+    for block in parts[1:]:
+        idx = block.rfind("}")
+        out.append("server {" + block[:idx] + snippet + block[idx:])
+    text = "".join(out)
+    print("Web UI location added to the Nginx site.")
+else:
+    # Locations exist from an older install: add the missing header to
+    # each /panel/ block, right after its X-Forwarded-Proto line.
+    lines = text.splitlines(keepends=True)
+    out = []
+    in_panel = False
+    for line in lines:
+        out.append(line)
+        if "location /panel/" in line:
+            in_panel = True
+        elif in_panel and "proxy_set_header X-Forwarded-Proto" in line:
+            out.append("        proxy_set_header X-Forwarded-Prefix /panel;\n")
+            in_panel = False
+    text = "".join(out)
+    print("Web UI location updated with the /panel prefix header.")
 with open(path, "w") as f:
-    f.write("".join(out))
-print("Web UI location added to the Nginx site.")
+    f.write(text)
 PYEOF
     nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null \
         || warn "Nginx reload failed after adding /panel/."

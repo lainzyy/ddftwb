@@ -59,6 +59,17 @@
 </div>
 
 <div class="card">
+  <h2>SlowDNS (DNSTT)</h2>
+  <table>
+    <tr><th>Service</th><td>{{ slowdns.status }}</td></tr>
+    <tr><th>NS Domain</th><td>{{ slowdns.ns_domain or 'not configured' }}</td></tr>
+    <tr><th>Public Key</th><td class="mono" style="word-break: break-all;">{{ slowdns.pubkey or 'not generated' }}</td></tr>
+    <tr><th>UDP Port</th><td>53 (redirected to 5300)</td></tr>
+  </table>
+  <p class="note">A client needs the NS domain and the public key above. Your DNS provider must also have an NS record pointing the NS domain at this server, otherwise no client can reach the tunnel even while the service is up.</p>
+</div>
+
+<div class="card">
   <h2>Service Status</h2>
   <table>
     <tr><th>Service</th><th>Status</th></tr>
