@@ -47,13 +47,13 @@ cat > /etc/stunnel/stunnel.conf <<EOF
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 # AutoVPN-Pro stunnel: raw SSH over TLS (Direct SNI / SSL+SSH apps).
 # Listens on loopback only; HAProxy owns the public port 443.
+# sslVersion = TLSv1.2 enforces TLS 1.2+ on its own; do NOT add
+# "options = NO_TLSv1.1" — stunnel 5.72 / OpenSSL 3 rejects that
+# name as an illegal TLS option and refuses to start (found live).
 cert = /etc/xray/cert.crt
 key = /etc/xray/private.key
 sslVersion = TLSv1.2
-options = NO_SSLv2
-options = NO_SSLv3
-options = NO_TLSv1
-options = NO_TLSv1.1
+pid = /run/stunnel4/stunnel.pid
 socket = l:TCP_NODELAY=1
 socket = r:TCP_NODELAY=1
 [ssh-raw]
@@ -61,6 +61,7 @@ accept = 127.0.0.1:10444
 connect = 127.0.0.1:109
 EOF
 chmod 644 /etc/stunnel/stunnel.conf
+mkdir -p /run/stunnel4
 
 # stunnel4 on Ubuntu is disabled by default; enable it.
 if [[ -f /etc/default/stunnel4 ]]; then

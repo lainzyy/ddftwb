@@ -83,14 +83,20 @@ frontend http-in
     mode http
     # Tunnel apps (DarkTunnel, HTTP Injector) send a minimal
     # WebSocket handshake: GET / + Host + Upgrade, with no
-    # "Connection: upgrade" and no Sec-WebSocket-Key. HAProxy
-    # only treats a request as an upgrade when the Connection
-    # header says so, so without it the backend's 101 is
-    # rejected as an invalid response (502). Inject the header
-    # here so the minimal handshake upgrades cleanly. nginx and
-    # the Go service already tolerate the minimal form, which
-    # is why the same payload worked before HAProxy.
+    # "Connection: upgrade", no Sec-WebSocket-Key and no
+    # Sec-WebSocket-Version. HAProxy only treats a request as a
+    # WebSocket upgrade when the handshake is complete, and it
+    # rejects an incomplete one (400) or the backend's 101 (502).
+    # Inject the missing headers here (only when the client did
+    # not send them) so the minimal handshake upgrades cleanly.
+    # The injected key is the RFC 6455 example key; the client
+    # never validates the Sec-WebSocket-Accept, it only needs
+    # the 101 and the SSH banner that follows. nginx and the Go
+    # service already tolerate the minimal form, which is why
+    # the same payload worked before HAProxy.
     http-request set-header Connection upgrade if { path / }
+    http-request set-header Sec-WebSocket-Key dGhlIHNhbXBsZSBub25jZQ== if { path / } !{ hdr(Sec-WebSocket-Key) -m found }
+    http-request set-header Sec-WebSocket-Version 13 if { path / } !{ hdr(Sec-WebSocket-Version) -m found }
     use_backend nginx-http if { path_beg /vmess /vless /trojan-ws /ss-ws }
     use_backend ssh-ws if { path / }
     default_backend nginx-http
