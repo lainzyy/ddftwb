@@ -14,9 +14,8 @@ source "$SCRIPT_DIR/install/common.sh"
 [[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
 
 step "Installing UDP ZiVPN..."
-apt-get update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt-get install -y wget curl openssl net-tools ufw iptables-persistent \
-    >/dev/null 2>&1 || warn "Some ZiVPN dependencies failed to install."
+run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
+run_with_progress "Installing ZiVPN dependencies" apt-get install -y wget curl openssl net-tools ufw iptables-persistent || warn "Some ZiVPN dependencies failed to install."
 
 systemctl stop zivpn >/dev/null 2>&1 || true
 

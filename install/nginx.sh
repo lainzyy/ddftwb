@@ -14,8 +14,8 @@ BASE_DIR="$REPO_DIR"
 [[ -d "$BASE_DIR" ]] || BASE_DIR="$SCRIPT_DIR"
 
 step "Installing Nginx Reverse Proxy..."
-apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt install -y nginx curl wget >/dev/null 2>&1 || warn "Nginx install reported an error."
+run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
+run_with_progress "Installing nginx" apt install -y nginx curl wget || warn "Nginx install reported an error."
 
 rm -f /etc/nginx/sites-enabled/default /etc/nginx/sites-available/default
 mkdir -p /etc/nginx/conf.d

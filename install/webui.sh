@@ -13,8 +13,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing the Web UI..."
-apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt install -y python3-pip python3-flask >/dev/null 2>&1 || warn "Flask package install reported an error."
+run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
+run_with_progress "Installing Web UI dependencies" apt install -y python3-pip python3-flask || warn "Flask package install reported an error."
 python3 -m pip install --break-system-packages "Flask>=3.0" >/dev/null 2>&1 \
     || python3 -c "import flask" 2>/dev/null \
     || warn "Flask is not available — the Web UI cannot start without it."

@@ -24,8 +24,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing stunnel (raw SSH over TLS)..."
-apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt install -y stunnel4 >/dev/null 2>&1 || { warn "stunnel4 install failed."; exit 1; }
+run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
+run_with_progress "Installing stunnel4" apt install -y stunnel4 || { warn "stunnel4 install failed."; exit 1; }
 
 # ---------- front domains ----------
 # SNI values that mean "raw SSH", not Xray. One per line. The user

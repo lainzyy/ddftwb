@@ -29,9 +29,9 @@ command -v nginx >/dev/null 2>&1 || { err "Nginx is not installed. Run install/n
 [[ -f "$BASE_DIR/config/xray.json" ]] || { err "xray.json not found in $BASE_DIR/config."; exit 1; }
 [[ -f "$BASE_DIR/config/xray.conf" ]] || { err "xray.conf not found in $BASE_DIR/config."; exit 1; }
 
-apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt install -y curl wget socat cron jq unzip gnupg coreutils lsof qrencode \
-    ca-certificates >/dev/null 2>&1 || warn "Some Xray dependencies failed to install."
+run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
+run_with_progress "Installing Xray dependencies" apt install -y curl wget socat cron jq unzip gnupg coreutils lsof qrencode \
+    ca-certificates || warn "Some Xray dependencies failed to install."
 
 mkdir -p /etc/xray /var/log/xray /usr/local/bin
 
@@ -57,7 +57,8 @@ systemctl restart cron >/dev/null 2>&1 || true
 
 if [[ ! -f ~/.acme.sh/acme.sh ]]; then
     step "Installing acme.sh..."
-    curl -s https://get.acme.sh | sh -s email="admin@$domain" >/dev/null 2>&1 \
+    # No output redirect here: the install is visible, not a silent wait.
+    curl -s https://get.acme.sh | sh -s email="admin@$domain" \
         || warn "acme.sh install reported an error."
 fi
 chmod +x ~/.acme.sh/acme.sh 2>/dev/null || true

@@ -20,8 +20,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing SlowDNS (DNSTT)..."
-apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt install -y golang-go git iptables >/dev/null 2>&1 \
+run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
+run_with_progress "Installing SlowDNS dependencies" apt install -y golang-go git iptables \
     || warn "Some SlowDNS dependencies failed to install."
 
 mkdir -p /etc/vpn /etc/slowdns
@@ -44,10 +44,9 @@ warn "SlowDNS needs an NS record at your DNS provider: $NS_DOMAIN NS -> $(cat /r
 if ! command -v dnstt-server >/dev/null 2>&1 && [[ ! -x /usr/local/bin/dnstt-server ]]; then
     step "Building DNSTT from Bam Software git source..."
     rm -rf /tmp/dnstt
-    if git clone https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt >/dev/null 2>&1; then
+    if run_with_progress "Cloning DNSTT" git clone https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt; then
         cd /tmp/dnstt || exit 1
-        go build -o /usr/local/bin/dnstt-server ./dnstt-server 2>/dev/null \
-            || go build -o /usr/local/bin/dnstt-server ./cmd/dnstt-server 2>/dev/null \
+        run_with_progress "Building DNSTT" bash -c 'go build -o /usr/local/bin/dnstt-server ./dnstt-server 2>/dev/null || go build -o /usr/local/bin/dnstt-server ./cmd/dnstt-server 2>/dev/null' \
             || warn "DNSTT build failed — SlowDNS will not start."
         chmod +x /usr/local/bin/dnstt-server 2>/dev/null || true
         rm -rf /tmp/dnstt

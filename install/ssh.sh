@@ -27,9 +27,9 @@ RELEASE_URL="https://github.com/PacketBreaker/AutoscriptXRAY/releases/download/$
 
 [[ -f "$BASE_DIR/config/issue.net" ]] || { err "issue.net not found in $BASE_DIR/config."; exit 1; }
 
-apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt install -y openssh-server curl wget python3 screen git golang-go \
-    libtomcrypt1 libtommath1 >/dev/null 2>&1 || warn "Some SSH dependencies failed to install."
+run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
+run_with_progress "Installing SSH dependencies" apt install -y openssh-server curl wget python3 screen git golang-go \
+    libtomcrypt1 libtommath1 || warn "Some SSH dependencies failed to install."
 mkdir -p /usr/local/bin
 
 # ---------- Dropbear (old repo's exact release files) ----------
@@ -79,7 +79,7 @@ EOF
 
 # ---------- Go WebSocket services (built from internal/go, as before) ----------
 step "Building Go WebSocket services..."
-command -v go >/dev/null 2>&1 || apt install -y golang-go >/dev/null 2>&1 || true
+command -v go >/dev/null 2>&1 || run_with_progress "Installing Go" apt install -y golang-go || true
 cd "$BASE_DIR/internal/go" || { err "internal/go not found."; exit 1; }
 go build -ldflags="-s -w" -o /usr/local/bin/dropbearws ./dropbear-ws \
     || { err "Failed to build dropbearws."; exit 1; }

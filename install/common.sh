@@ -21,6 +21,55 @@ ok()   { printf '\033[1;38;5;48m[ OK ]\033[0m %s\n' "$*" >&2; }
 warn() { printf '\033[1;38;5;220m[WARN]\033[0m %s\n' "$*" >&2; }
 err()  { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 
+# ---------- live progress UI ----------
+# run_with_progress LABEL CMD... — runs a long command (apt, git clone,
+# a build) and shows a LIVE one-line status instead of a frozen
+# "[STEP] ..." line: a spinner, the label, and the command's last
+# output line (e.g. "Setting up curl ..."), so the user always sees
+# what is happening instead of a screen that looks stuck for minutes.
+# The command's full output is saved to $INSTALL_LOG (default
+# /root/log-install.txt). On a non-tty (piped / nohup run) it prints
+# plain start/finish lines instead of a spinner. Prints ✔ LABEL (Ns)
+# on success and ✗ LABEL on failure, and returns the command's exit
+# code — so callers can still use `|| warn ...` after it.
+INSTALL_LOG="${INSTALL_LOG:-/root/log-install.txt}"
+run_with_progress() {
+    local label="$1"; shift
+    local tmp start rc last
+    tmp="$(mktemp)"
+    start=$(date +%s)
+    if [[ -t 2 ]]; then
+        # Interactive: run in background, spinner reads the temp log.
+        "$@" >"$tmp" 2>&1 &
+        local pid=$!
+        local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+        local i=0
+        while kill -0 "$pid" 2>/dev/null; do
+            last=$(tail -n 1 "$tmp" 2>/dev/null | tr -d '\r' | sed 's/[[:space:]]*$//')
+            last="${last:0:72}"
+            printf '\r\033[K%s %s' "${frames:$(( i % 10 )):1}" "$label" >&2
+            [[ -n "$last" ]] && printf ' — %s' "$last" >&2
+            i=$(( i + 1 ))
+            sleep 0.2
+        done
+        wait "$pid"; rc=$?
+        printf '\r\033[K' >&2
+    else
+        step "$label..."
+        "$@" >"$tmp" 2>&1
+        rc=$?
+    fi
+    local elapsed=$(( $(date +%s) - start ))
+    if (( rc == 0 )); then
+        printf '\033[1;38;5;48m✔ %s (%ss)\033[0m\n' "$label" "$elapsed" >&2
+    else
+        printf '\033[1;38;5;203m✗ %s failed (see %s)\033[0m\n' "$label" "$INSTALL_LOG" >&2
+    fi
+    { printf '\n===== %s =====\n' "$label"; cat "$tmp"; } >> "$INSTALL_LOG" 2>/dev/null || true
+    rm -f "$tmp"
+    return "$rc"
+}
+
 # ---------- copyright protection ----------
 # verify_copyright FILE — if the copyright line is missing or altered,
 # restore it (prepend it) and warn. Called by setup.sh for every
@@ -158,9 +207,16 @@ run_module() {
 
 # ---------- safe download ----------
 # download URL DEST — curl with retries; returns 1 on failure, never exits.
+# On an interactive terminal the curl progress bar is shown, so a big
+# binary download is visible instead of a silent wait; in a piped run
+# it stays quiet (output goes to the install log via the caller).
 download() {
     local url="$1" dest="$2"
-    curl -fsSL --retry 2 --max-time 60 -o "$dest" "$url" 2>/dev/null
+    if [[ -t 2 ]]; then
+        curl -fSL --retry 2 --max-time 60 --progress-bar -o "$dest" "$url"
+    else
+        curl -fsSL --retry 2 --max-time 60 -o "$dest" "$url" 2>/dev/null
+    fi
 }
 
 # ---------- Web UI /panel/ location ----------

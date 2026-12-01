@@ -30,8 +30,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing HAProxy..."
-apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt install -y haproxy >/dev/null 2>&1 || warn "HAProxy install reported an error."
+run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
+run_with_progress "Installing HAProxy" apt install -y haproxy || warn "HAProxy install reported an error."
 
 mkdir -p /etc/haproxy /etc/vpn
 domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"

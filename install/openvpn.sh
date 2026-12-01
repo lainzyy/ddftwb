@@ -17,8 +17,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing OpenVPN..."
-apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt install -y openvpn easy-rsa iptables >/dev/null 2>&1 \
+run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
+run_with_progress "Installing OpenVPN" apt install -y openvpn easy-rsa iptables \
     || warn "Some OpenVPN packages failed to install."
 
 mkdir -p /etc/openvpn/server /etc/openvpn/easy-rsa

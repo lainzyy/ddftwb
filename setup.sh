@@ -64,12 +64,17 @@ touch /var/lib/ipvps.conf
 ln -fs /usr/share/zoneinfo/UTC /etc/localtime 2>/dev/null || true
 
 # ---------- base dependencies ----------
-step "Installing base dependencies..."
-apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt install -y curl wget git screen unzip bzip2 gzip coreutils python3 \
+# This used to run with all output to /dev/null, so the screen sat on
+# a frozen "Installing base dependencies..." line for 2-5 minutes and
+# looked stuck (it fooled a real install). Now run_with_progress shows
+# a live spinner with the last apt line, so the user always sees what
+# is being installed; the full apt output is kept in /root/log-install.txt.
+run_with_progress "Updating package lists" apt update -y \
+    || warn "apt update failed; continuing."
+run_with_progress "Base packages" apt install -y curl wget git screen unzip bzip2 gzip coreutils python3 \
     python3-pip iptables iptables-persistent netfilter-persistent vnstat \
     openssl jq socat cron lsof gnupg ca-certificates qrencode \
-    resolvconf >/dev/null 2>&1 || warn "Some base packages failed to install."
+    resolvconf || warn "Some base packages failed to install."
 
 # ---------- domain ----------
 clear
@@ -205,7 +210,7 @@ echo -e " WireGuard           : INSTALLED"
 echo -e " UDP ZiVPN           : INSTALLED"
 echo -e " OpenVPN             : INSTALLED"
 echo -e " SlowDNS (DNSTT)     : INSTALLED"
-echo -e " HAProxy             : INSTALLED (front door disabled by default)"
+echo -e " HAProxy             : INSTALLED (front door enabled by default)"
 echo -e " Web UI              : ${INSTALL_WEBUI}"
 echo -e " Telegram Bot        : ${INSTALL_TELEGRAM}"
 echo ""

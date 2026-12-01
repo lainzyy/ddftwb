@@ -11,9 +11,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing WireGuard..."
-apt update -y >/dev/null 2>&1 || warn "apt update failed; continuing."
-apt install -y wireguard wireguard-tools qrencode resolvconf \
-    >/dev/null 2>&1 || warn "Some WireGuard packages failed to install."
+run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
+run_with_progress "Installing WireGuard" apt install -y wireguard wireguard-tools qrencode resolvconf || warn "Some WireGuard packages failed to install."
 
 mkdir -p /etc/wireguard
 cd /etc/wireguard || exit 1
