@@ -21,10 +21,21 @@ touch "$DB"
     echo "auth:"
     echo "  type: userpass"
     echo "  userpass:"
+    # Hysteria2 refuses to start with an empty userpass map
+    # ("invalid config: auth.userpass: empty auth userpass"), so
+    # when no real user exists yet, write a placeholder with a
+    # random password nobody knows. It disappears the moment the
+    # first real user is added (the config is rebuilt from
+    # users.db, which has no placeholder in it).
+    nusers=0
     while read -r u p _exp; do
         [[ -z "$u" ]] && continue
         echo "    $u: $p"
+        nusers=$((nusers + 1))
     done < "$DB"
+    if [[ "$nusers" -eq 0 ]]; then
+        echo "    placeholder: $(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)"
+    fi
     echo "masquerade:"
     echo "  type: proxy"
     echo "  proxy:"

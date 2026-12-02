@@ -79,6 +79,7 @@ fi
 # A fresh install has zero users, which is valid — the service runs
 # and users are added later (each add regenerates the config).
 if [[ ! -f /etc/hysteria/config.yaml ]]; then
+    _ph=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
     {
         echo "# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
         echo "# AutoVPN-Pro - Hysteria2 server config (generated — do not edit by hand)."
@@ -88,7 +89,8 @@ if [[ ! -f /etc/hysteria/config.yaml ]]; then
         echo "  key: /etc/xray/private.key"
         echo "auth:"
         echo "  type: userpass"
-        echo "  userpass: {}"
+        echo "  userpass:"
+        echo "    placeholder: $_ph"
         echo "masquerade:"
         echo "  type: proxy"
         echo "  proxy:"
