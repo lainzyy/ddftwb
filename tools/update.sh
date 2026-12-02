@@ -109,6 +109,28 @@ fi
 
 rm -rf "$TMP"
 
+# Install any services that exist in the new version but not on this
+# server yet. A fresh install gets them all; an update only replaces
+# scripts, so a server updated from an older version would otherwise
+# miss them entirely. Each installer is idempotent (it stops the
+# service, reinstalls it, and restarts it).
+if [[ ! -x /usr/local/bin/hysteria ]]; then
+    echo ""
+    echo "Hysteria2 is not installed yet — installing it..."
+    bash /etc/autoscriptvpn/install/hysteria.sh 2>/dev/null || theme_warn "Hysteria2 install failed."
+fi
+if [[ ! -x /usr/local/bin/sing-box ]]; then
+    echo ""
+    echo "AnyTLS is not installed yet — installing it..."
+    echo "(It will ask for the AnyTLS domain; press Enter for the default.)"
+    bash /etc/autoscriptvpn/install/anytls.sh 2>/dev/null || theme_warn "AnyTLS install failed."
+fi
+if [[ ! -f /etc/cron.d/autovpn-notify ]]; then
+    echo ""
+    echo "Notification cron is missing — installing it..."
+    bash /etc/autoscriptvpn/install/limits.sh 2>/dev/null || theme_warn "Limits install failed."
+fi
+
 # Restart the services so the new scripts take effect.
 echo ""
 echo "Restarting services ..."

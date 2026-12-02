@@ -160,7 +160,20 @@ scripts in `/etc/autoscriptvpn`, and restarts the services. **Users,
 configs, certificates and accounts are never touched** — they live
 outside `/etc/autoscriptvpn`. If an update ever breaks something,
 restore the backup with `cp -a /root/autovpn-backup-<date>/*
-/etc/autoscriptvpn/` and restart the services.
+/etc/autoscriptvpn/` and restart the services. The update also
+installs any service that exists in the new version but not on the
+server yet (Hysteria2, AnyTLS, the notification cron), so an old
+server is brought fully up to date without a reinstall.
+
+If the server is on an older version that does not have the Update
+command yet, bootstrap it with one command (no reinstall needed):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/PacketBreaker/AutoVPN-Pro/main/tools/update.sh -o /etc/autoscriptvpn/tools/update.sh && chmod +x /etc/autoscriptvpn/tools/update.sh && bash /etc/autoscriptvpn/tools/update.sh
+```
+
+This downloads the latest updater and runs it; after that, the
+Update command is in the menu (Tools → 10) for every future update.
 
 ### Telegram notifications (usage limits and expiry)
 
