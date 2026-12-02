@@ -24,14 +24,25 @@ err()  { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 # ---------- live progress UI ----------
 # run_with_progress LABEL CMD... — runs a long command (apt, git clone,
 # a build) and shows a LIVE one-line status instead of a frozen
-# "[STEP] ..." line: a spinner, the label, and the command's last
-# output line (e.g. "Setting up curl ..."), so the user always sees
-# what is happening instead of a screen that looks stuck for minutes.
+# "[STEP] ..." line: the label, a spinner frame right next to it, and
+# the command's last output line (e.g. "Unpacking liblsan0:arm64 ..."),
+# so the user always sees what is happening instead of a screen that
+# looks stuck for minutes.
 # The command's full output is saved to $INSTALL_LOG (default
 # /root/log-install.txt). On a non-tty (piped / nohup run) it prints
 # plain start/finish lines instead of a spinner. Prints ✔ LABEL (Ns)
 # on success and ✗ LABEL on failure, and returns the command's exit
 # code — so callers can still use `|| warn ...` after it.
+# Display: ONE clean line per real step — spinner right next to the
+# label, then the live output detail. v2.22 rewrote the same line
+# with \r on every tick, but the phone terminal does not overwrite
+# on \r: it stacked a new identical "Base packages —" line each
+# time and flooded the screen. So this prints only when the
+# command's output actually changes (one line per real apt step),
+# which stays clean on any terminal. Frames are an array (not
+# ${frames:pos:1} byte-slicing) so multibyte braille stays whole
+# under any locale, and the detail is stripped of ANSI escapes and
+# truncated to the terminal width so it never wraps.
 INSTALL_LOG="${INSTALL_LOG:-/root/log-install.txt}"
 run_with_progress() {
     local label="$1"; shift
@@ -43,25 +54,26 @@ run_with_progress() {
         # Interactive: run in background, spinner reads the temp log.
         "$@" >"$tmp" 2>&1 &
         local pid=$!
-        local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
-        local i=0
+        local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+        local i=0 cols
+        cols=$(tput cols 2>/dev/null || echo 80)
+        (( cols < 40 )) && cols=40
         while kill -0 "$pid" 2>/dev/null; do
             # Last NON-EMPTY line: apt often leaves the last line
             # blank (download progress uses \r), which used to print
             # "Base packages —" with nothing after it.
-            last=$(grep -v '^[[:space:]]*$' "$tmp" 2>/dev/null | tail -n 1 | tr -d '\r' | sed 's/[[:space:]]*$//')
-            last="${last:0:72}"
-            # Only print when the command's output actually changed.
-            # The old code rewrote the same line with \r on every
-            # tick, but many terminals (phone SSH apps) do not
-            # overwrite on \r — they stack a new identical line each
-            # time, flooding the screen with "Base packages —".
-            # Printing only on change keeps one clean line per real
-            # step (spinner frame + label + last output line).
+            last=$(grep -v '^[[:space:]]*$' "$tmp" 2>/dev/null | tail -n 1 | tr -d '\r' | sed -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' -e 's/[[:space:]]*$//')
             if [[ "$last" != "$prev_last" ]]; then
-                printf '%s %s' "${frames:$(( i % 10 )):1}" "$label" >&2
-                [[ -n "$last" ]] && printf ' — %s' "$last" >&2
-                printf '\n' >&2
+                local line="${frames[$(( i % 10 ))]} ${label}"
+                if [[ -n "$last" ]]; then
+                    local max_detail=$(( cols - ${#line} - 4 ))
+                    (( max_detail < 10 )) && max_detail=10
+                    if (( ${#last} > max_detail )); then
+                        last="${last:0:$(( max_detail - 1 ))}…"
+                    fi
+                    line="${line} — ${last}"
+                fi
+                printf '%s\n' "$line" >&2
                 prev_last="$last"
             fi
             i=$(( i + 1 ))
