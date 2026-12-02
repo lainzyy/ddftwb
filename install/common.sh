@@ -35,9 +35,10 @@ err()  { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 INSTALL_LOG="${INSTALL_LOG:-/root/log-install.txt}"
 run_with_progress() {
     local label="$1"; shift
-    local tmp start rc last
+    local tmp start rc last prev_last
     tmp="$(mktemp)"
     start=$(date +%s)
+    prev_last=""
     if [[ -t 2 ]]; then
         # Interactive: run in background, spinner reads the temp log.
         "$@" >"$tmp" 2>&1 &
@@ -45,15 +46,28 @@ run_with_progress() {
         local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
         local i=0
         while kill -0 "$pid" 2>/dev/null; do
-            last=$(tail -n 1 "$tmp" 2>/dev/null | tr -d '\r' | sed 's/[[:space:]]*$//')
+            # Last NON-EMPTY line: apt often leaves the last line
+            # blank (download progress uses \r), which used to print
+            # "Base packages —" with nothing after it.
+            last=$(grep -v '^[[:space:]]*$' "$tmp" 2>/dev/null | tail -n 1 | tr -d '\r' | sed 's/[[:space:]]*$//')
             last="${last:0:72}"
-            printf '\r\033[K%s %s' "${frames:$(( i % 10 )):1}" "$label" >&2
-            [[ -n "$last" ]] && printf ' — %s' "$last" >&2
+            # Only print when the command's output actually changed.
+            # The old code rewrote the same line with \r on every
+            # tick, but many terminals (phone SSH apps) do not
+            # overwrite on \r — they stack a new identical line each
+            # time, flooding the screen with "Base packages —".
+            # Printing only on change keeps one clean line per real
+            # step (spinner frame + label + last output line).
+            if [[ "$last" != "$prev_last" ]]; then
+                printf '%s %s' "${frames:$(( i % 10 )):1}" "$label" >&2
+                [[ -n "$last" ]] && printf ' — %s' "$last" >&2
+                printf '\n' >&2
+                prev_last="$last"
+            fi
             i=$(( i + 1 ))
             sleep 0.2
         done
         wait "$pid"; rc=$?
-        printf '\r\033[K' >&2
     else
         step "$label..."
         "$@" >"$tmp" 2>&1
