@@ -198,17 +198,17 @@ frontend is missing `mode http` — regenerate it:
 `bash /etc/autoscriptvpn/tools/haproxy.sh regen`.
 To give ports 80/443 back to Nginx: `bash /etc/autoscriptvpn/tools/haproxy.sh disable`.
 
-### V2Ray / Trojan WS TLS connects but there is no internet
+### V2Ray / Trojan WS TLS with a front-domain SNI (e.g. facebook.com)
 
-The client connects (TCP + TLS succeed) but no traffic flows. This
-happens when the client uses a **front domain** (facebook.com,
-www.facebook.com, www.etisalat.eg) as the SNI of a V2Ray/Trojan WS
-TLS profile. HAProxy routes those SNIs to stunnel/Dropbear (raw SSH
-only), so the WebSocket handshake never reaches Xray.
+A front-domain SNI (facebook.com, www.facebook.com, www.etisalat.eg)
+is how a Facebook-only data bundle is used: the traffic must look
+like Facebook. HAProxy routes a front-domain SNI by ALPN: when the
+ClientHello carries ALPN http/1.1 or h2 (a V2Ray/Trojan WS TLS
+client) it goes to nginx/Xray; with no ALPN (a raw SSH client) it
+goes to stunnel/Dropbear. So the same SNI works for both.
 
-Fix: set the SNI in the client to your real domain (the one in
-`/root/domain`). Front domains are for SSH "Direct with SNI" profiles
-only — never use one as the SNI of a V2Ray/Trojan WS TLS profile.
+If a front-domain SNI still fails to connect (the app sends no
+ALPN), set the SNI to your real domain (the one in `/root/domain`).
 The links printed by this script already use the real domain as SNI.
 
 ### Usage shows 0.00 GB for everyone
