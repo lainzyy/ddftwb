@@ -6,6 +6,9 @@
 #
 #  Download: exactly the old AutoscriptXRAY method —
 #  https://github.com/PacketBreaker/AutoscriptXRAY/releases/download/deps-v2/udp-zivpn-linux-amd64
+#  (amd64). On ARM the old repo has no build, so the same upstream
+#  project (zahidbd2/udp-zivpn) is used: udp-zivpn-linux-arm64
+#  (arm64) or udp-zivpn-linux-arm (armv7).
 # ==========================================================
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,7 +23,19 @@ run_with_progress "Installing ZiVPN dependencies" apt-get install -y wget curl o
 systemctl stop zivpn >/dev/null 2>&1 || true
 
 step "Downloading ZiVPN binary..."
-download "https://github.com/PacketBreaker/AutoscriptXRAY/releases/download/deps-v2/udp-zivpn-linux-amd64" /usr/local/bin/zivpn \
+# amd64 keeps the old repo's exact release file. The old repo has no
+# arm64 build, so on ARM the same upstream project is used instead:
+# zahidbd2/udp-zivpn publishes an official udp-zivpn-linux-arm64
+# release (the old repo's amd64 binary comes from that project too).
+ARCH="$(detect_arch)"
+if [[ "$ARCH" == "amd64" ]]; then
+    ZIVPN_URL="https://github.com/PacketBreaker/AutoscriptXRAY/releases/download/deps-v2/udp-zivpn-linux-amd64"
+elif [[ "$ARCH" == "arm64" ]]; then
+    ZIVPN_URL="https://github.com/zahidbd2/udp-zivpn/releases/latest/download/udp-zivpn-linux-arm64"
+else
+    ZIVPN_URL="https://github.com/zahidbd2/udp-zivpn/releases/latest/download/udp-zivpn-linux-arm"
+fi
+download "$ZIVPN_URL" /usr/local/bin/zivpn \
     || { err "Failed to download the ZiVPN binary."; exit 1; }
 chmod +x /usr/local/bin/zivpn
 [[ -f /usr/local/bin/zivpn ]] || { err "ZiVPN binary missing after download."; exit 1; }
@@ -92,6 +107,14 @@ chmod 644 /etc/systemd/system/zivpn.service
 iptables -t nat -D PREROUTING -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || true
 iptables -t nat -C PREROUTING -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || \
 iptables -t nat -I PREROUTING 1 -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || true
+# Protect ZiVPN's own port from the udp-custom catch-all DNAT: port
+# 5667 falls inside the DNAT range (1:7299), so without this ACCEPT
+# a direct ZiVPN connection on 5667 would be DNATed to udp-custom
+# (36712) and never reach zivpn. ACCEPT stops PREROUTING here, so
+# the packet goes to zivpn untouched. (v2.21, found live on Oracle.)
+iptables -t nat -D PREROUTING -p udp --dport 5667 -j ACCEPT 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 5667 -j ACCEPT 2>/dev/null || \
+iptables -t nat -I PREROUTING 1 -p udp --dport 5667 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 enable_service zivpn

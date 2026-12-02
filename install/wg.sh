@@ -54,6 +54,16 @@ sysctl --system >/dev/null 2>&1 || true
 
 wg-quick strip wg0 >/dev/null 2>&1 || { err "Invalid WireGuard configuration."; exit 1; }
 
+# Protect WireGuard's UDP port from the udp-custom catch-all DNAT:
+# port 51820 falls inside the DNAT range (7301:65535), so without
+# this ACCEPT a WireGuard connection would be DNATed to udp-custom
+# (36712) and never reach wg0. ACCEPT stops PREROUTING here.
+# (v2.21, same bug as ZiVPN 5667, found live on Oracle.)
+iptables -t nat -D PREROUTING -p udp --dport 51820 -j ACCEPT 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 51820 -j ACCEPT 2>/dev/null || \
+iptables -t nat -I PREROUTING 1 -p udp --dport 51820 -j ACCEPT 2>/dev/null || true
+netfilter-persistent save >/dev/null 2>&1 || true
+
 enable_service wg-quick@wg0
 
 touch /root/log-install.txt

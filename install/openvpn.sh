@@ -92,6 +92,16 @@ if [[ -n "$interface" ]]; then
     netfilter-persistent save >/dev/null 2>&1 || true
 fi
 
+# Protect OpenVPN's UDP port from the udp-custom catch-all DNAT:
+# port 1194 falls inside the DNAT range (1:7299), so without this
+# ACCEPT an OpenVPN connection would be DNATed to udp-custom (36712)
+# and never reach openvpn. ACCEPT stops PREROUTING here.
+# (v2.21, same bug as ZiVPN 5667, found live on Oracle.)
+iptables -t nat -D PREROUTING -p udp --dport 1194 -j ACCEPT 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 1194 -j ACCEPT 2>/dev/null || \
+iptables -t nat -I PREROUTING 1 -p udp --dport 1194 -j ACCEPT 2>/dev/null || true
+netfilter-persistent save >/dev/null 2>&1 || true
+
 # ---------- client template ----------
 mkdir -p /etc/openvpn/client-template
 cat > /etc/openvpn/client-template/client.ovpn <<EOF

@@ -33,18 +33,32 @@ run_with_progress "Installing SSH dependencies" apt install -y openssh-server cu
 mkdir -p /usr/local/bin
 
 # ---------- Dropbear (old repo's exact release files) ----------
+# amd64 keeps the old repo's pinned 2019.78 .deb files exactly.
+# ARM has no amd64 .deb in the old repo, and dpkg -i of an amd64
+# package on ARM fails and leaves apt broken (unmet dependencies),
+# which then breaks every later apt install in the whole setup.
+# So on ARM, Dropbear comes from the distro (apt) instead — 2022.83
+# on Ubuntu 24.04 arm64 — and the version check below accepts it.
 step "Installing Dropbear..."
 systemctl stop dropbear 2>/dev/null || true
 apt purge -y dropbear dropbear-bin >/dev/null 2>&1 || true
 rm -f /usr/sbin/dropbear /usr/bin/dbclient /usr/bin/dropbearkey
-cd /tmp || exit 1
-download "${RELEASE_URL}/dropbear-bin_2019.78-2build1_amd64.deb" dropbear-bin.deb \
-    || { err "Failed to download dropbear-bin."; exit 1; }
-download "${RELEASE_URL}/dropbear_2019.78-2build1_all.deb" dropbear.deb \
-    || { err "Failed to download dropbear."; exit 1; }
-dpkg -i dropbear-bin.deb dropbear.deb >/dev/null 2>&1 || warn "dpkg reported an error for Dropbear."
-DROPBEAR_VER=$(dropbear -V 2>&1 || true)
-echo "$DROPBEAR_VER" | grep -q "2019.78" || warn "Unexpected Dropbear version: $DROPBEAR_VER"
+ARCH="$(detect_arch)"
+if [[ "$ARCH" == "amd64" ]]; then
+    cd /tmp || exit 1
+    download "${RELEASE_URL}/dropbear-bin_2019.78-2build1_amd64.deb" dropbear-bin.deb \
+        || { err "Failed to download dropbear-bin."; exit 1; }
+    download "${RELEASE_URL}/dropbear_2019.78-2build1_all.deb" dropbear.deb \
+        || { err "Failed to download dropbear."; exit 1; }
+    dpkg -i dropbear-bin.deb dropbear.deb >/dev/null 2>&1 || warn "dpkg reported an error for Dropbear."
+    DROPBEAR_VER=$(dropbear -V 2>&1 || true)
+    echo "$DROPBEAR_VER" | grep -q "2019.78" || warn "Unexpected Dropbear version: $DROPBEAR_VER"
+else
+    run_with_progress "Installing Dropbear ($ARCH, distro package)" apt install -y dropbear \
+        || { err "Failed to install Dropbear."; exit 1; }
+    DROPBEAR_VER=$(dropbear -V 2>&1 || true)
+    echo "$DROPBEAR_VER" | grep -qi "dropbear" || warn "Unexpected Dropbear version: $DROPBEAR_VER"
+fi
 
 mkdir -p /etc/dropbear
 [[ -f /etc/dropbear/dropbear_rsa_host_key ]] || \
@@ -100,27 +114,68 @@ cp "$BASE_DIR/sshws/ws-dropbear.service" /etc/systemd/system/ws-dropbear.service
 cp "$BASE_DIR/sshws/ws-stunnel.service" /etc/systemd/system/ws-stunnel.service
 
 # ---------- BadVPN UDPGW (old repo's exact release file) ----------
+# amd64: the old repo ships an x86-64 binary and there is no apt
+# package for it. ARM: no official arm64 build exists, so the gateway
+# is built from the open-source BadVPN C code (ambrop72/badvpn) —
+# verified working on Oracle Ampere ARM64 (v2.21).
 step "Installing BadVPN UDPGW..."
-download "${RELEASE_URL}/badvpn-udpgw" /usr/local/bin/badvpn-udpgw \
-    || { err "Failed to download BadVPN UDPGW."; exit 1; }
-chmod +x /usr/local/bin/badvpn-udpgw
-cp "$BASE_DIR/sshws/udpgw.service" /etc/systemd/system/udpgw.service
+if [[ "$ARCH" == "amd64" ]]; then
+    download "${RELEASE_URL}/badvpn-udpgw" /usr/local/bin/badvpn-udpgw \
+        || { err "Failed to download BadVPN UDPGW."; exit 1; }
+    chmod +x /usr/local/bin/badvpn-udpgw
+    cp "$BASE_DIR/sshws/udpgw.service" /etc/systemd/system/udpgw.service
+else
+    warn "BadVPN UDPGW has no official $ARCH build — building from source (ambrop72/badvpn)..."
+    run_with_progress "Installing BadVPN build tools" apt-get install -y cmake build-essential git \
+        || { err "Failed to install BadVPN build tools."; exit 1; }
+    rm -rf /tmp/badvpn
+    git clone --depth 1 https://github.com/ambrop72/badvpn.git /tmp/badvpn \
+        || { err "Failed to clone BadVPN source."; exit 1; }
+    ( cd /tmp/badvpn && mkdir -p build && cd build && \
+      cmake -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 .. >/dev/null 2>&1 && \
+      make -j"$(nproc)" >/dev/null 2>&1 ) \
+        || { err "Failed to build BadVPN UDPGW."; rm -rf /tmp/badvpn; exit 1; }
+    install -m 755 /tmp/badvpn/build/udpgw/badvpn-udpgw /usr/local/bin/badvpn-udpgw \
+        || { err "Failed to install BadVPN UDPGW."; rm -rf /tmp/badvpn; exit 1; }
+    rm -rf /tmp/badvpn
+    cp "$BASE_DIR/sshws/udpgw.service" /etc/systemd/system/udpgw.service
+fi
 
 # ---------- UDP Custom (old repo's exact release file) ----------
+# amd64: the old repo ships an x86-64 binary. Upstream
+# (http-custom/udp-custom) is closed-source and publishes amd64 only.
+# ARM: there is no official arm64 build. The only arm64 build is an
+# unverified third-party one (powermx/udp-custom-arm64) — used here
+# because there is no official alternative. It was verified working
+# on Oracle Ampere ARM64 (v2.21). Use at your own risk.
 step "Installing UDP Custom..."
-download "${RELEASE_URL}/udp-custom-linux-amd64" /usr/local/bin/udp-custom \
-    || { err "Failed to download UDP Custom."; exit 1; }
-chmod +x /usr/local/bin/udp-custom
-mkdir -p /etc/udp-custom
-cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json
-chmod 644 /etc/udp-custom/config.json
-cp "$BASE_DIR/sshws/udp-custom.service" /etc/systemd/system/udp-custom.service
+if [[ "$ARCH" == "amd64" ]]; then
+    download "${RELEASE_URL}/udp-custom-linux-amd64" /usr/local/bin/udp-custom \
+        || { err "Failed to download UDP Custom."; exit 1; }
+    chmod +x /usr/local/bin/udp-custom
+    mkdir -p /etc/udp-custom
+    cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json
+    chmod 644 /etc/udp-custom/config.json
+    cp "$BASE_DIR/sshws/udp-custom.service" /etc/systemd/system/udp-custom.service
+else
+    warn "UDP Custom has no official $ARCH build — using third-party arm64 build (powermx/udp-custom-arm64, unverified)..."
+    download "https://raw.githubusercontent.com/powermx/udp-custom-arm64/main/udp-custom-linux-arm64" /usr/local/bin/udp-custom \
+        || { err "Failed to download UDP Custom (arm64)."; exit 1; }
+    chmod +x /usr/local/bin/udp-custom
+    mkdir -p /etc/udp-custom
+    cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json
+    chmod 644 /etc/udp-custom/config.json
+    cp "$BASE_DIR/sshws/udp-custom.service" /etc/systemd/system/udp-custom.service
+fi
 
 # ---------- permissions (644: services must be able to read them) ----------
+# udpgw / udp-custom service files are installed on every arch now
+# (amd64 from the old repo, ARM from source / third-party build).
 chmod 644 /etc/systemd/system/dropbear.service /etc/systemd/system/dropbear-ws.service \
           /etc/systemd/system/stunnel-ws.service /etc/systemd/system/ws-dropbear.service \
-          /etc/systemd/system/ws-stunnel.service /etc/systemd/system/udpgw.service \
-          /etc/systemd/system/udp-custom.service
+          /etc/systemd/system/ws-stunnel.service
+[[ -f /etc/systemd/system/udpgw.service ]] && chmod 644 /etc/systemd/system/udpgw.service
+[[ -f /etc/systemd/system/udp-custom.service ]] && chmod 644 /etc/systemd/system/udp-custom.service
 
 # ---------- SSH login guard (limits hook — see tools/check-limits.sh) ----------
 # Non-root interactive logins run /etc/profile.d/vpn-limit.sh, which
@@ -148,13 +203,17 @@ EOF
 chmod +x /etc/profile.d/vpn-limit.sh
 
 # ---------- start services ----------
+# udpgw / udp-custom are installed on every arch now.
+SSH_SERVICES=(ssh dropbear dropbear-ws stunnel-ws)
+[[ -f /etc/systemd/system/udpgw.service ]] && SSH_SERVICES+=(udpgw)
+[[ -f /etc/systemd/system/udp-custom.service ]] && SSH_SERVICES+=(udp-custom)
 systemctl daemon-reload
-for svc in ssh dropbear dropbear-ws stunnel-ws udpgw udp-custom; do
+for svc in "${SSH_SERVICES[@]}"; do
     systemctl enable "$svc" >/dev/null 2>&1 || warn "Could not enable $svc."
     systemctl restart "$svc" >/dev/null 2>&1 || warn "Could not start $svc."
 done
 sleep 2
-for svc in ssh dropbear dropbear-ws stunnel-ws udpgw udp-custom; do
+for svc in "${SSH_SERVICES[@]}"; do
     systemctl is-active --quiet "$svc" || warn "Service $svc is not active."
 done
 

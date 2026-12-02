@@ -7,13 +7,13 @@ Complete installation guide for a fresh VPS. Read it once before you start.
 
 | Requirement | Details |
 | ----------- | ------- |
-| OS | Ubuntu 22.04 / 24.04 or Debian 11 / 12 (64-bit). Fresh install, nothing else on it. |
+| OS | Ubuntu 22.04 / 24.04 or Debian 11 / 12 (64-bit). Fresh install, nothing else on it. Both x86_64 (amd64) and ARM64 (aarch64, e.g. Oracle Ampere) are supported (v2.21). |
 | RAM | Minimum 1 GB (2 GB recommended if you enable the Web UI). |
 | CPU | 1 vCPU is enough for a small server. |
 | Disk | Minimum 10 GB free. |
 | Access | Root SSH access (log in as `root`, or as a sudo user and switch with `sudo -i`). |
 | Virtualization | KVM or VMware. OpenVZ is **not** supported. |
-| Network | A public IPv4 address. Ports 22, 53, 80, 443, 1194, 51820 and 5667 must be reachable (check your provider's firewall / security group). |
+| Network | A public IPv4 address. Ports 22, 53, 80, 443, 1194, 51820, 5667 and 36712 must be reachable (check your provider's firewall / security group). On Oracle Cloud the security list must allow **all UDP** (1-65535) — the script routes UDP ports itself with iptables, so a restricted list blocks UDP Custom / ZiVPN (see Troubleshooting). |
 
 ## 2. One-command install
 
@@ -210,6 +210,38 @@ goes to stunnel/Dropbear. So the same SNI works for both.
 If a front-domain SNI still fails to connect (the app sends no
 ALPN), set the SNI to your real domain (the one in `/root/domain`).
 The links printed by this script already use the real domain as SNI.
+
+### UDP Custom / ZiVPN do not connect (Oracle Cloud / ARM)
+
+Two separate causes were found on Oracle Ampere ARM64 (v2.21):
+
+1. **Cloud firewall too narrow.** The script routes UDP itself
+   with iptables (a catch-all DNAT to udp-custom plus REDIRECTs
+   for SlowDNS and ZiVPN), so the cloud security list must let
+   **all UDP (1-65535)** reach the VM. On Oracle Cloud, add one
+   ingress rule: UDP, destination 1-65535, source 0.0.0.0/0,
+   stateful. (Hostinger allows all UDP by default, which is why
+   the same setup works there without this rule.) If UDP traffic
+   never reaches the server at all, check this first — run
+   `tcpdump -i any -n "udp port 36712 or udp port 5667"` on the
+   server while connecting; zero packets means the cloud firewall
+   is blocking it, not the script.
+2. **Service ports swallowed by the udp-custom DNAT.** The
+   catch-all DNAT covers UDP 1:7299 and 7301:65535, which includes
+   ZiVPN 5667, WireGuard 51820 and OpenVPN 1194. The installer now
+   adds an ACCEPT rule for each of those ports before the DNAT, so
+   they reach their own service. If you upgraded from an older
+   version, run these once (then `netfilter-persistent save`):
+   `iptables -t nat -I PREROUTING 1 -p udp --dport 5667 -j ACCEPT`,
+   `iptables -t nat -I PREROUTING 1 -p udp --dport 51820 -j ACCEPT`,
+   `iptables -t nat -I PREROUTING 1 -p udp --dport 1194 -j ACCEPT`.
+
+Note on ARM: UDP Custom has no official arm64 build (upstream is
+amd64-only, closed source), so the installer uses the only arm64
+build available (powermx/udp-custom-arm64, unverified third-party).
+BadVPN UDPGW has no arm64 binary either, so it is built from the
+open-source BadVPN code on ARM. Both were verified working on
+Oracle Ampere ARM64.
 
 ### Usage shows 0.00 GB for everyone
 Usage is collected every 5 minutes by cron

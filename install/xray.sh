@@ -6,6 +6,9 @@
 #
 #  Download: exactly the old AutoscriptXRAY method —
 #  https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
+#  (amd64). On ARM the same XTLS source is used with the matching
+#  release: Xray-linux-arm64-v8a.zip (arm64) or
+#  Xray-linux-arm32-v7a.zip (armv7) — the amd64 zip cannot run on ARM.
 #
 #  Fixes vs the old script (learned from a real install):
 #   - acme.sh default CA is set to Let's Encrypt (ZeroSSL asks for
@@ -36,9 +39,19 @@ run_with_progress "Installing Xray dependencies" apt install -y curl wget socat 
 mkdir -p /etc/xray /var/log/xray /usr/local/bin
 
 # ---------- download Xray (old repo's exact URL) ----------
+# The binary is architecture-specific: the old script hard-coded the
+# amd64 zip, which cannot run on ARM (Exec format error). detect_arch
+# picks the matching official XTLS release for this CPU — amd64 keeps
+# the exact old URL; arm64/armv7 use the same XTLS source.
 step "Downloading Xray Core..."
+ARCH="$(detect_arch)"
+case "$ARCH" in
+    arm64) XRAY_ZIP="Xray-linux-arm64-v8a.zip" ;;
+    armv7) XRAY_ZIP="Xray-linux-arm32-v7a.zip" ;;
+    *)     XRAY_ZIP="Xray-linux-64.zip" ;;
+esac
 mkdir -p /tmp/xray
-if ! download "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip" /tmp/xray.zip; then
+if ! download "https://github.com/XTLS/Xray-core/releases/latest/download/${XRAY_ZIP}" /tmp/xray.zip; then
     err "Failed to download Xray Core."
     exit 1
 fi
