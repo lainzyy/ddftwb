@@ -91,8 +91,35 @@ printf 'ANYTLS_DOMAIN=%s\n' "$ANYTLS_DOMAIN" > /etc/vpn/anytls.conf
 chmod 600 /etc/vpn/anytls.conf
 
 # Write the sing-box config (users filled in by rebuild-config.sh).
-bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null \
-    || warn "rebuild-config.sh not found — config will be written on first user add."
+if [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+    bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null \
+        || warn "rebuild-config.sh failed — writing a minimal config."
+fi
+# Fallback: if the config is still missing (rebuild script absent or
+# failed), write a minimal one directly so the service can start.
+# A fresh install has zero users, which is valid — the service runs
+# and users are added later (each add regenerates the config).
+if [[ ! -f /etc/sing-box/config.json ]]; then
+    cat > /etc/sing-box/config.json <<'EOF'
+{
+  "inbounds": [
+    {
+      "type": "anytls",
+      "tag": "anytls-in",
+      "listen": "127.0.0.1",
+      "listen_port": 14443,
+      "users": [],
+      "tls": {
+        "enabled": true,
+        "certificate_path": "/etc/xray/cert.crt",
+        "key_path": "/etc/xray/private.key"
+      }
+    }
+  ]
+}
+EOF
+    chmod 600 /etc/sing-box/config.json
+fi
 
 cat > /etc/systemd/system/sing-box.service <<'EOF'
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.

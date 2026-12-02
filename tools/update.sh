@@ -56,6 +56,16 @@ cp -a /etc/autoscriptvpn "$BACKUP" 2>/dev/null \
 
 # Replace the installed scripts (same set setup.sh installs).
 # User data is NOT in /etc/autoscriptvpn, so it is untouched.
+# NOTE: cp -rf SRC/* DEST/ fails silently when DEST does not exist
+# yet (multiple sources cannot be copied into a missing directory),
+# so create every target directory first — a server updated from
+# an older version has no hysteria/ or anytls/ directory at all,
+# and without this the new scripts (incl. rebuild-config.sh) never
+# arrive, leaving Hysteria2/AnyTLS with no config and OFFLINE.
+mkdir -p /etc/autoscriptvpn/ssh /etc/autoscriptvpn/xray \
+         /etc/autoscriptvpn/wg /etc/autoscriptvpn/udp \
+         /etc/autoscriptvpn/hysteria /etc/autoscriptvpn/anytls \
+         /etc/autoscriptvpn/tools /etc/autoscriptvpn/webui
 cp -f "$TMP/theme.sh" /etc/autoscriptvpn/theme.sh
 cp -f "$TMP/lib.sh"   /etc/autoscriptvpn/lib.sh
 cp -f "$TMP/menu.sh"  /etc/autoscriptvpn/menu.sh

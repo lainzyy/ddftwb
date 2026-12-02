@@ -70,8 +70,33 @@ grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
 sysctl -p >/dev/null 2>&1 || true
 
 # Write the base config (users are filled in by rebuild-config.sh).
-bash "$SCRIPT_DIR/hysteria/rebuild-config.sh" 2>/dev/null \
-    || warn "rebuild-config.sh not found — config will be written on first user add."
+if [[ -x "$SCRIPT_DIR/hysteria/rebuild-config.sh" ]]; then
+    bash "$SCRIPT_DIR/hysteria/rebuild-config.sh" 2>/dev/null \
+        || warn "rebuild-config.sh failed — writing a minimal config."
+fi
+# Fallback: if the config is still missing (rebuild script absent or
+# failed), write a minimal one directly so the service can start.
+# A fresh install has zero users, which is valid — the service runs
+# and users are added later (each add regenerates the config).
+if [[ ! -f /etc/hysteria/config.yaml ]]; then
+    {
+        echo "# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+        echo "# AutoVPN-Pro - Hysteria2 server config (generated — do not edit by hand)."
+        echo "listen: :443"
+        echo "tls:"
+        echo "  cert: /etc/xray/cert.crt"
+        echo "  key: /etc/xray/private.key"
+        echo "auth:"
+        echo "  type: userpass"
+        echo "  userpass: {}"
+        echo "masquerade:"
+        echo "  type: proxy"
+        echo "  proxy:"
+        echo "    url: https://www.bing.com/"
+        echo "    rewriteHost: true"
+    } > /etc/hysteria/config.yaml
+    chmod 600 /etc/hysteria/config.yaml
+fi
 
 cat > /etc/systemd/system/hysteria-server.service <<'EOF'
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.

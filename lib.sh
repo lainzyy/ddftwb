@@ -76,6 +76,21 @@ list_users() {
             e=$(user_field "$u" expiry)
             printf '%s|%s|\n' "$u" "${e:-unlimited}"
         done
+        # Also pick up SSH accounts that exist on the system but have
+        # no JSON record (created manually, or by an older installer
+        # that did not write one). A VPN SSH account is a regular
+        # user (UID >= 1000) with a real login shell. Without this,
+        # the SSH menu reports "No SSH users found" even though the
+        # account exists and can log in.
+        while IFS=: read -r u _ uid _ _ _ shell; do
+            [[ "$uid" -ge 1000 ]] 2>/dev/null || continue
+            case "$shell" in /bin/bash|/bin/sh|/usr/bin/bash|/usr/bin/sh) ;; *) continue ;; esac
+            [[ -f "$USERS_DIR/$u.json" ]] && continue
+            local e
+            e=$(chage -l "$u" 2>/dev/null | awk -F': ' '/Account expires/{print $2}')
+            [[ -z "$e" || "$e" == "never" ]] && e="unlimited"
+            printf '%s|%s|\n' "$u" "$e"
+        done < /etc/passwd
         return 0
     fi
     if [[ "$proto" == "wireguard" ]]; then
