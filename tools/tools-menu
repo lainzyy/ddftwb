@@ -18,6 +18,7 @@ theme_item "6" "Set User Limits"
 theme_item "7" "HAProxy Front Door"
 theme_item "8" "Update Certificate"
 theme_item "9" "Telegram Settings"
+theme_item "10" "Update AutoVPN-Pro"
 theme_item "x" "Back to main menu"
 theme_footer
 read -rp "$(echo -e "${GOLD}Select option: ${NC}")" opt
@@ -43,6 +44,7 @@ echo ""
 pause
 exec menu
 ;;
+10) bash "$DIR/update.sh" ;;
 x) exec menu ;;
 *) echo "Invalid option!"; sleep 1; exec tools-menu ;;
 esac

@@ -13,7 +13,7 @@ Complete installation guide for a fresh VPS. Read it once before you start.
 | Disk | Minimum 10 GB free. |
 | Access | Root SSH access (log in as `root`, or as a sudo user and switch with `sudo -i`). |
 | Virtualization | KVM or VMware. OpenVZ is **not** supported. |
-| Network | A public IPv4 address. Ports 22, 53, 80, 443, 1194, 51820, 5667 and 36712 must be reachable (check your provider's firewall / security group). On Oracle Cloud the security list must allow **all UDP** (1-65535) — the script routes UDP ports itself with iptables, so a restricted list blocks UDP Custom / ZiVPN (see Troubleshooting). |
+| Network | A public IPv4 address. Ports 22, 53, 80, 443 (TCP + UDP), 1194, 51820, 5667 and 36712 must be reachable (check your provider's firewall / security group). Port 443 is shared: TCP 443 is the HAProxy front door (V2Ray WS TLS + SSH stunnel), UDP 443 is Hysteria2 (QUIC) — same number, different protocol, no conflict. On Oracle Cloud the security list must allow **all UDP** (1-65535) — the script routes UDP ports itself with iptables, so a restricted list blocks UDP Custom / ZiVPN / Hysteria2 (see Troubleshooting). |
 
 ## 2. One-command install
 
@@ -149,7 +149,45 @@ The Web UI is installed at `https://<your-domain>/panel/`
   Online page. **Check usage:** menu → `17` (Usage), or the web UI
   Usage page.
 
-## 7. Troubleshooting
+## 7. Updating, notifications and Hysteria2
+
+### Updating to the latest version
+
+From the main menu: **Tools (8) → Update AutoVPN-Pro (10)**.
+It downloads the latest release from GitHub, backs up the current
+install to `/root/autovpn-backup-<date>`, replaces the installed
+scripts in `/etc/autoscriptvpn`, and restarts the services. **Users,
+configs, certificates and accounts are never touched** — they live
+outside `/etc/autoscriptvpn`. If an update ever breaks something,
+restore the backup with `cp -a /root/autovpn-backup-<date>/*
+/etc/autoscriptvpn/` and restart the services.
+
+### Telegram notifications (usage limits and expiry)
+
+Every 6 hours the server checks all users and sends the admin a
+Telegram message when one of these happens (at most one message per
+user per condition per day):
+
+- a user reached **80%** of their data limit ("almost reached");
+- a user reached **100%** of their data limit ("limit reached");
+- a user's account expires in **3 days or less** ("expiring soon");
+- a user's account already **expired**.
+
+This needs the Telegram bot configured (section 5) — until then the
+checker exits silently. The state of what was already sent is kept
+in `/etc/vpn/notify-state/`.
+
+### Hysteria2 (QUIC/UDP, port 443 UDP)
+
+Hysteria2 is installed by default (menu option **18**). It is a
+QUIC-based protocol, so it is UDP-only and does **not** conflict with
+HAProxy/nginx on TCP 443. It reuses the same Let's Encrypt
+certificate as Xray. Add users from the Hysteria2 menu; each user
+gets a `hysteria2://` link to import into Hiddify, NekoBox,
+Streisand or Shadowrocket. On the cloud firewall, UDP 443 must be
+reachable (on Oracle Cloud the all-UDP rule already covers it).
+
+## 8. Troubleshooting
 
 ### The menu shows `(unknown)` for ISP
 The ISP lookup tries five free APIs with short timeouts and caches the
@@ -228,13 +266,15 @@ Two separate causes were found on Oracle Ampere ARM64 (v2.21):
    is blocking it, not the script.
 2. **Service ports swallowed by the udp-custom DNAT.** The
    catch-all DNAT covers UDP 1:7299 and 7301:65535, which includes
-   ZiVPN 5667, WireGuard 51820 and OpenVPN 1194. The installer now
-   adds an ACCEPT rule for each of those ports before the DNAT, so
-   they reach their own service. If you upgraded from an older
-   version, run these once (then `netfilter-persistent save`):
+   ZiVPN 5667, WireGuard 51820, OpenVPN 1194 and Hysteria2 443.
+   The installer now adds an ACCEPT rule for each of those ports
+   before the DNAT, so they reach their own service. If you
+   upgraded from an older version, run these once (then
+   `netfilter-persistent save`):
    `iptables -t nat -I PREROUTING 1 -p udp --dport 5667 -j ACCEPT`,
    `iptables -t nat -I PREROUTING 1 -p udp --dport 51820 -j ACCEPT`,
-   `iptables -t nat -I PREROUTING 1 -p udp --dport 1194 -j ACCEPT`.
+   `iptables -t nat -I PREROUTING 1 -p udp --dport 1194 -j ACCEPT`,
+   `iptables -t nat -I PREROUTING 1 -p udp --dport 443 -j ACCEPT`.
 
 Note on ARM: UDP Custom has no official arm64 build (upstream is
 amd64-only, closed source), so the installer uses the only arm64

@@ -51,6 +51,7 @@ SERVICES = [
     "xray", "nginx", "ssh", "dropbear", "dropbear-ws", "stunnel-ws",
     "ws-dropbear", "ws-stunnel",
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
+    "hysteria-server",
     "openvpn-server@server", "slowdns", "haproxy",
     "autovpn-webui", "autovpn-telegram",
 ]

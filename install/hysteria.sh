@@ -1,0 +1,106 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - install/hysteria.sh
+#  Installs Hysteria2 (QUIC/UDP proxy) on UDP port 443.
+#
+#  Hysteria2 is UDP-only, so it does NOT conflict with HAProxy
+#  or nginx on TCP 443 — same port number, different protocol.
+#  It reuses the Let's Encrypt certificate at /etc/xray/cert.crt
+#  + /etc/xray/private.key (the service runs as root, so the
+#  root-only key is readable). Auth is per-user passwords
+#  (userpass), managed by hysteria/rebuild-config.sh from
+#  /etc/hysteria/users.db. No per-user GB limit is built into
+#  Hysteria2 — limits are enforced by the project's own tooling
+#  (check-limits.sh locks the account; the record is kept).
+#
+#  CRITICAL iptables note: the udp-custom catch-all DNAT
+#  (UDP 1:7299 -> 36712) swallows UDP 443, so an ACCEPT rule
+#  for UDP 443 must sit BEFORE the DNAT in PREROUTING — the
+#  same bug already found live with ZiVPN 5667 / WireGuard
+#  51820 / OpenVPN 1194 (v2.21).
+#
+#  Binary: HyNetworks/hysteria (successor of apernet/hysteria),
+#  official releases publish hysteria-linux-amd64 / -arm64 / -arm.
+#  There is no arm64 build in the old AutoscriptXRAY repo, so the
+#  upstream release is used directly (same as the ARM64 situation
+#  for Xray/ZiVPN in v2.21).
+# ==========================================================
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install/common.sh"
+
+[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+
+step "Installing Hysteria2..."
+run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
+
+systemctl stop hysteria-server >/dev/null 2>&1 || true
+
+step "Downloading Hysteria2 binary..."
+ARCH="$(detect_arch)"
+if [[ "$ARCH" == "amd64" ]]; then
+    HY_URL="https://github.com/HyNetworks/hysteria/releases/latest/download/hysteria-linux-amd64"
+elif [[ "$ARCH" == "arm64" ]]; then
+    HY_URL="https://github.com/HyNetworks/hysteria/releases/latest/download/hysteria-linux-arm64"
+else
+    HY_URL="https://github.com/HyNetworks/hysteria/releases/latest/download/hysteria-linux-arm"
+fi
+download "$HY_URL" /usr/local/bin/hysteria \
+    || { err "Failed to download the Hysteria2 binary."; exit 1; }
+chmod +x /usr/local/bin/hysteria
+[[ -f /usr/local/bin/hysteria ]] || { err "Hysteria2 binary missing after download."; exit 1; }
+HY_VER=$(/usr/local/bin/hysteria version 2>/dev/null | head -n1 || echo "unknown")
+
+if ss -ulnp 2>/dev/null | grep -q ":443 "; then
+    warn "Something already listens on UDP 443 — Hysteria2 may fail to bind."
+fi
+
+mkdir -p /etc/hysteria
+touch /etc/hysteria/users.db
+# No default user is created; a fresh install starts empty.
+
+# UDP buffer tuning (QUIC needs large buffers; same as ZiVPN).
+sysctl -w net.core.rmem_max=16777216 >/dev/null 2>&1 || true
+sysctl -w net.core.wmem_max=16777216 >/dev/null 2>&1 || true
+grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null || \
+    echo "net.core.rmem_max=16777216" >> /etc/sysctl.conf
+grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
+    echo "net.core.wmem_max=16777216" >> /etc/sysctl.conf
+sysctl -p >/dev/null 2>&1 || true
+
+# Write the base config (users are filled in by rebuild-config.sh).
+bash "$SCRIPT_DIR/hysteria/rebuild-config.sh" 2>/dev/null \
+    || warn "rebuild-config.sh not found — config will be written on first user add."
+
+cat > /etc/systemd/system/hysteria-server.service <<'EOF'
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+[Unit]
+Description=Hysteria2 VPN Server
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/etc/hysteria
+ExecStart=/usr/local/bin/hysteria server -c /etc/hysteria/config.yaml
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 644 /etc/systemd/system/hysteria-server.service
+
+# Protect UDP 443 from the udp-custom catch-all DNAT: port 443 falls
+# inside the DNAT range (1:7299), so without this ACCEPT a direct
+# Hysteria2 connection would be DNATed to udp-custom (36712) and
+# never reach hysteria. ACCEPT stops PREROUTING here, so the packet
+# goes to hysteria untouched. (Same pattern as v2.21 for 5667/51820/1194.)
+iptables -t nat -D PREROUTING -p udp --dport 443 -j ACCEPT 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 443 -j ACCEPT 2>/dev/null || \
+iptables -t nat -I PREROUTING 1 -p udp --dport 443 -j ACCEPT 2>/dev/null || true
+netfilter-persistent save >/dev/null 2>&1 || true
+
+enable_service hysteria-server
+ok "Hysteria2 installed ($HY_VER). UDP port 443 | Config: /etc/hysteria/config.yaml | Users: /etc/hysteria/users.db"

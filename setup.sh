@@ -139,6 +139,7 @@ run_module "WireGuard"           "$SCRIPT_DIR/install/wg.sh"
 run_module "UDP ZiVPN"           "$SCRIPT_DIR/install/zivpn.sh"
 run_module "OpenVPN"             "$SCRIPT_DIR/install/openvpn.sh"
 run_module "SlowDNS (DNSTT)"     "$SCRIPT_DIR/install/slowdns.sh"
+run_module "Hysteria2 (QUIC/UDP)" "$SCRIPT_DIR/install/hysteria.sh"
 run_module "HAProxy"             "$SCRIPT_DIR/install/haproxy.sh"
 if [[ "$INSTALL_WEBUI" == "y" ]]; then
     run_module "Web UI"          "$SCRIPT_DIR/install/webui.sh"
@@ -156,11 +157,17 @@ cp -f "$SCRIPT_DIR/theme.sh" /etc/autoscriptvpn/theme.sh
 cp -f "$SCRIPT_DIR/lib.sh"   /etc/autoscriptvpn/lib.sh
 cp -f "$SCRIPT_DIR/menu.sh"  /etc/autoscriptvpn/menu.sh
 cp -f "$SCRIPT_DIR/uninstall.sh" /etc/autoscriptvpn/uninstall.sh
+cp -f "$SCRIPT_DIR/VERSION" /etc/autoscriptvpn/VERSION 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/ssh/"*  /etc/autoscriptvpn/ssh/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/xray/"* /etc/autoscriptvpn/xray/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/wg/"*   /etc/autoscriptvpn/wg/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/udp/"*  /etc/autoscriptvpn/udp/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/hysteria/"* /etc/autoscriptvpn/hysteria/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/tools/"* /etc/autoscriptvpn/tools/ 2>/dev/null || true
+if [[ -d "$SCRIPT_DIR/install" ]]; then
+    mkdir -p /etc/autoscriptvpn/install
+    cp -rf "$SCRIPT_DIR/install/"* /etc/autoscriptvpn/install/ 2>/dev/null || true
+fi
 if [[ -d "$SCRIPT_DIR/webui" ]]; then
     cp -rf "$SCRIPT_DIR/webui/"* /etc/autoscriptvpn/webui/ 2>/dev/null || true
 fi
@@ -172,11 +179,13 @@ fi
 # option 7 closed the whole SSH session (menu.sh runs `exec menu`).
 chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
+          /etc/autoscriptvpn/hysteria/*.sh \
           /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
           /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
           /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
           /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
-          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/tools/tools-menu \
+          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/hysteria/m-hysteria \
+          /etc/autoscriptvpn/tools/tools-menu \
           2>/dev/null || true
 chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 
@@ -188,9 +197,9 @@ chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
 ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
 chmod 755 /etc/autoscriptvpn/menu.sh 2>/dev/null || true
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn tools-menu; do
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria tools-menu; do
     src=""
-    for d in ssh xray wg udp tools; do
+    for d in ssh xray wg udp hysteria tools; do
         [[ -f "$SCRIPT_DIR/$d/$m" ]] && src="$SCRIPT_DIR/$d/$m"
     done
     [[ -n "$src" ]] && install -m 755 "$src" "/usr/bin/$m"
@@ -250,6 +259,7 @@ print_svc zivpn "UDP ZiVPN"
 print_svc udp-custom "UDP Custom"
 print_svc udpgw "BadVPN UDPGW"
 print_svc slowdns "SlowDNS (DNSTT)"
+print_svc hysteria-server "Hysteria2 (QUIC/UDP 443)"
 echo -e "  Web UI              : ${INSTALL_WEBUI}"
 echo -e "  Telegram Bot        : ${INSTALL_TELEGRAM}"
 echo ""

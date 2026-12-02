@@ -22,6 +22,7 @@ theme_item "6" "List Member SSH"
 theme_item "7" "Delete Expired SSH"
 theme_item "8" "Check Service SSH"
 theme_item "9" "Restart Service SSH"
+theme_item "10" "Edit SSH Account"
 theme_item "x" "Back to main menu"
 theme_footer
 
@@ -60,6 +61,7 @@ echo ""
 pause
 exec menu
 ;;
+10) clear; bash "$DIR/editssh.sh" ;;
 x) exec menu ;;
 *)
 echo "Invalid option!"

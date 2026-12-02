@@ -34,9 +34,10 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | WireGuard   | WireGuard VPN, Client Generator, QR Code                                                    |
 | OpenVPN     | OpenVPN UDP 1194, local PKI, client template                                                |
 | SlowDNS     | DNSTT DNS tunnelling, UDP 53                                                                |
+| Hysteria2   | Hysteria2 (QUIC/UDP) on UDP 443, same TLS certificate as Xray, per-user passwords, `hysteria2://` links |
 | UDP Tunnel  | UDP Custom, ZIVPN UDP, BadVPN UDPGW                                                         |
 | HAProxy     | Internal front door: SNI routing on 443, path routing on 80                                |
-| Management  | Backup, Domain Manager, Speedtest, Service Checker, Usage Monitoring (GB per user)          |
+| Management  | Backup, Domain Manager, Speedtest, Service Checker, Usage Monitoring (GB per user), One-command Update, Telegram Notifications (limits & expiry) |
 | Web UI      | Full control online: users, limits, UUID edit, services, online users, usage, tools         |
 | Telegram    | Interactive bot (inline buttons only): users, limits, renew, delete, UUID edit, services    |
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
@@ -91,6 +92,7 @@ screen -S setup ./setup.sh
 | WireGuard      | 51820 (UDP) |
 | OpenVPN        | 1194 (UDP) |
 | ZiVPN          | 5667 (UDP) |
+| Hysteria2      | 443 (UDP, QUIC — shares the port number with TCP 443, no conflict) |
 | SlowDNS        | 53 (UDP, redirected to 5300) |
 
 ## What changed vs AutoscriptXRAY
@@ -137,6 +139,24 @@ screen -S setup ./setup.sh
   DNSTT/SlowDNS at all. All downloads still use the old repo's exact
   release URLs (see [Downloads](#downloads)); no release version or URL
   was changed.
+- **Hysteria2.** A QUIC/UDP protocol on UDP 443, reusing the same Let's
+  Encrypt certificate as Xray. It does not conflict with TCP 443
+  (HAProxy/nginx) because it is UDP-only. Per-user passwords, managed
+  from menu option 18, with `hysteria2://` links for Hiddify, NekoBox,
+  Streisand and Shadowrocket. The installer adds an iptables ACCEPT
+  for UDP 443 before the udp-custom catch-all DNAT, or Hysteria2
+  traffic would be swallowed by it (same fix as ZiVPN/WireGuard/OpenVPN).
+- **One-command update.** Tools → Update AutoVPN-Pro downloads the
+  latest release, backs up the current install, and replaces the
+  scripts in `/etc/autoscriptvpn` — users, configs and certificates
+  are never touched.
+- **Telegram notifications.** Every 6 hours the server alerts the
+  admin when a user reaches 80% or 100% of their data limit, or when
+  an account expires in 3 days or less. Needs the Telegram bot
+  configured. At most one message per user per condition per day.
+- **SSH account editing.** The SSH menu has an Edit option (10):
+  change the password, the data limit in GB, the max connections, or
+  the expiry (remaining days, a date, or unlimited).
 - **Installer hardening (from real installs).** Installer logs go to
   stderr so `setup_domain()` can never corrupt the domain string;
   config files are installed 644; OpenVPN config lands in

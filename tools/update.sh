@@ -1,0 +1,123 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - tools/update.sh — one-command update.
+# Pulls the latest AutoVPN-Pro from GitHub and replaces the
+# installed scripts in /etc/autoscriptvpn, WITHOUT touching user
+# data: users, configs, certificates and accounts live in
+# /etc/vpn/, /etc/xray/, /etc/zivpn/, /root/accounts/ and friends,
+# which are never overwritten here. A backup of the current
+# install is kept under /root/autovpn-backup-<date> so a bad
+# update can be rolled back by copying it back.
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+
+REPO="https://github.com/PacketBreaker/AutoVPN-Pro.git"
+TMP="/tmp/autovpn-update"
+BACKUP="/root/autovpn-backup-$(date +%Y%m%d-%H%M%S)"
+
+[[ $EUID -eq 0 ]] || { theme_err "Run as root."; exit 1; }
+[[ -d /etc/autoscriptvpn ]] || { theme_err "AutoVPN-Pro is not installed (/etc/autoscriptvpn missing)."; exit 1; }
+
+clear
+theme_banner "UPDATE AUTOVPN-PRO"
+echo ""
+CUR=$(cat /etc/autoscriptvpn/VERSION 2>/dev/null || echo "unknown")
+echo "  Current version : $CUR"
+echo ""
+
+# Fetch the latest code (fresh clone — robust even if the local
+# checkout was edited or is not a git repo at all).
+rm -rf "$TMP"
+if ! git clone --depth 1 "$REPO" "$TMP" 2>/dev/null; then
+    theme_err "Could not download the latest version. Check the network and try again."
+    exit 1
+fi
+NEW=$(cat "$TMP/VERSION" 2>/dev/null || echo "unknown")
+echo "  Latest version  : $NEW"
+echo ""
+if [[ "$CUR" == "$NEW" && "$CUR" != "unknown" ]]; then
+    echo "You are already on the latest version ($CUR)."
+    rm -rf "$TMP"
+    pause
+    exec tools-menu
+fi
+read -rp "Update $CUR -> $NEW ? Type YES to confirm: " confirm
+[[ "$confirm" == "YES" ]] || { echo "Cancelled."; rm -rf "$TMP"; pause; exec tools-menu; }
+
+# Back up the current install before touching it.
+echo ""
+echo "Backing up the current install to $BACKUP ..."
+cp -a /etc/autoscriptvpn "$BACKUP" 2>/dev/null \
+    || { theme_err "Backup failed — update aborted, nothing changed."; rm -rf "$TMP"; exit 1; }
+
+# Replace the installed scripts (same set setup.sh installs).
+# User data is NOT in /etc/autoscriptvpn, so it is untouched.
+cp -f "$TMP/theme.sh" /etc/autoscriptvpn/theme.sh
+cp -f "$TMP/lib.sh"   /etc/autoscriptvpn/lib.sh
+cp -f "$TMP/menu.sh"  /etc/autoscriptvpn/menu.sh
+cp -f "$TMP/uninstall.sh" /etc/autoscriptvpn/uninstall.sh
+cp -f "$TMP/VERSION"  /etc/autoscriptvpn/VERSION 2>/dev/null || true
+cp -rf "$TMP/ssh/"*  /etc/autoscriptvpn/ssh/ 2>/dev/null || true
+cp -rf "$TMP/xray/"* /etc/autoscriptvpn/xray/ 2>/dev/null || true
+cp -rf "$TMP/wg/"*   /etc/autoscriptvpn/wg/ 2>/dev/null || true
+cp -rf "$TMP/udp/"*  /etc/autoscriptvpn/udp/ 2>/dev/null || true
+cp -rf "$TMP/hysteria/"* /etc/autoscriptvpn/hysteria/ 2>/dev/null || true
+cp -rf "$TMP/tools/"* /etc/autoscriptvpn/tools/ 2>/dev/null || true
+if [[ -d "$TMP/webui" ]]; then
+    cp -rf "$TMP/webui/"* /etc/autoscriptvpn/webui/ 2>/dev/null || true
+fi
+if [[ -d "$TMP/install" ]]; then
+    mkdir -p /etc/autoscriptvpn/install
+    cp -rf "$TMP/install/"* /etc/autoscriptvpn/install/ 2>/dev/null || true
+fi
+
+# Repo checkouts lose the exec bit — restore it (same list as setup.sh).
+chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
+          /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
+          /etc/autoscriptvpn/hysteria/*.sh \
+          /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
+          /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
+          /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
+          /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
+          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/hysteria/m-hysteria \
+          /etc/autoscriptvpn/tools/tools-menu \
+          2>/dev/null || true
+chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
+chmod 755 /etc/autoscriptvpn/menu.sh /etc/autoscriptvpn/install/*.sh 2>/dev/null || true
+ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
+ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria tools-menu; do
+    src=""
+    for d in ssh xray wg udp hysteria tools; do
+        [[ -f "/etc/autoscriptvpn/$d/$m" ]] && src="/etc/autoscriptvpn/$d/$m"
+    done
+    [[ -n "$src" ]] && ln -sf "$src" "/usr/bin/$m" 2>/dev/null || true
+done
+
+# Refresh the repo checkout too, so a later manual re-install uses
+# the new code as well.
+if [[ -d /root/AutoVPN-Pro/.git ]]; then
+    git -C /root/AutoVPN-Pro fetch --depth 1 origin main 2>/dev/null \
+        && git -C /root/AutoVPN-Pro reset --hard origin/main 2>/dev/null || true
+fi
+
+rm -rf "$TMP"
+
+# Restart the services so the new scripts take effect.
+echo ""
+echo "Restarting services ..."
+systemctl restart xray nginx dropbear dropbear-ws stunnel-ws haproxy \
+    wg-quick@wg0 openvpn-server@server zivpn udp-custom udpgw slowdns \
+    autovpn-webui autovpn-telegram hysteria-server 2>/dev/null || true
+
+echo ""
+theme_ok "Updated $CUR -> $NEW."
+echo "  Backup of the old install: $BACKUP"
+echo "  Users, configs and certificates were not touched."
+echo ""
+pause
+exec tools-menu
