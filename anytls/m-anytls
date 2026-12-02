@@ -1,0 +1,43 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - AnyTLS menu (same layout as the Hysteria2 menu).
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/anytls ]] && DIR=/etc/autoscriptvpn/anytls
+
+ANYTLS=$(systemctl is-active sing-box 2>/dev/null)
+if [[ "$ANYTLS" == "active" ]]; then ANYTLS="${GREEN}ONLINE${NC}"; else ANYTLS="${RED}OFFLINE${NC}"; fi
+TOTAL=$(grep -vc '^$' /etc/sing-box/users.db 2>/dev/null || echo 0)
+ANYTLS_DOMAIN=$(grep -o '^ANYTLS_DOMAIN=.*' /etc/vpn/anytls.conf 2>/dev/null | cut -d= -f2)
+[[ -z "$ANYTLS_DOMAIN" ]] && ANYTLS_DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
+
+theme_banner "ANYTLS MENU"
+theme_section "INFO"
+printf " ${AQUA}DOMAIN${NC}      : %-25s\n" "$ANYTLS_DOMAIN"
+printf " ${AQUA}STATUS${NC}      : %-25b\n" "$ANYTLS"
+printf " ${AQUA}TOTAL USER${NC}  : %-25s\n" "$TOTAL"
+printf " ${AQUA}TCP PORT${NC}    : %-25s\n" "443 (via HAProxy)"
+theme_end
+
+theme_section "MENU"
+echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} Add User        ${MAGENTA}❮${GOLD}5${MAGENTA}❯${NC} Check Member"
+echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} Trial User      ${MAGENTA}❮${GOLD}6${MAGENTA}❯${NC} Restart Service"
+echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Renew User      ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} Check Log"
+echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Delete User     ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} BACK"
+theme_end
+
+echo ""
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
+case $opt in
+1) bash "$DIR/add-anytls.sh" ;;
+2) bash "$DIR/trial-anytls.sh" ;;
+3) bash "$DIR/renew-anytls.sh" ;;
+4) bash "$DIR/del-anytls.sh" ;;
+5) bash "$DIR/list-anytls.sh" ;;
+6) systemctl restart sing-box; echo ""; echo "AnyTLS (sing-box) service restarted."; sleep 2; exec "$0" ;;
+7) journalctl -u sing-box --no-pager -n 50; echo ""; pause; exec "$0" ;;
+x) exec menu ;;
+*) echo "Invalid option!"; sleep 1; exec "$0" ;;
+esac

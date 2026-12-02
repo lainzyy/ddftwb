@@ -88,6 +88,7 @@ OPENVPN=$(svc_status openvpn-server@server)
 SLOWDNS=$(svc_status slowdns)
 HAPROXY=$(svc_status haproxy)
 HYSTERIA=$(svc_status hysteria-server)
+ANYTLS=$(svc_status sing-box)
 
 # ---------- user counts (registered accounts, not online) ----------
 VMESS=$(jq '[.inbounds[] | select(.tag=="vmess-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
@@ -96,8 +97,9 @@ TROJAN=$(jq '[.inbounds[] | select(.tag=="trojan-ws-tls").settings.clients[]?] |
 SSWS=$(jq '[.inbounds[] | select(.tag=="ssws-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
 ZIVPN_USER=$(grep -c . /etc/zivpn/users.db 2>/dev/null); ZIVPN_USER=${ZIVPN_USER:-0}
 HYSTERIA_USER=$(grep -c . /etc/hysteria/users.db 2>/dev/null); HYSTERIA_USER=${HYSTERIA_USER:-0}
+ANYTLS_USER=$(grep -c . /etc/sing-box/users.db 2>/dev/null); ANYTLS_USER=${ANYTLS_USER:-0}
 SSH_USER=$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd 2>/dev/null | wc -l)
-TOTAL=$(( VMESS + VLESS + TROJAN + SSWS + ZIVPN_USER + HYSTERIA_USER + SSH_USER ))
+TOTAL=$(( VMESS + VLESS + TROJAN + SSWS + ZIVPN_USER + HYSTERIA_USER + ANYTLS_USER + SSH_USER ))
 
 # ---------- REAL online users (see lib.sh for the method) ----------
 ONLINE_SSH=$(online_count ssh)
@@ -173,6 +175,7 @@ svc_line "UDP CUSTOM" "$UDPCUSTOM" "UDP ZIVPN" "$ZIVPN"
 svc_line "SSH WS" "$DROPBEARWS" "WSS" "$STUNNELWS"
 svc_line "OPENVPN" "$OPENVPN" "SLOWDNS" "$SLOWDNS"
 svc_line "HAPROXY" "$HAPROXY" "HYSTERIA" "$HYSTERIA"
+svc_line "ANYTLS" "$ANYTLS" "" ""
 theme_end
 
 # ---------- menu ----------
@@ -186,7 +189,7 @@ echo -e " ${MAGENTA}❮${GOLD}6${MAGENTA}❯${NC} ${WHITE}WIREGUARD${NC}    ${MA
 echo -e " ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} ${WHITE}UDP ZIVPN${NC}    ${MAGENTA}❮${GOLD}14${MAGENTA}❯${NC} ${WHITE}OPENVPN${NC}"
 echo -e " ${MAGENTA}❮${GOLD}15${MAGENTA}❯${NC} ${WHITE}SLOWDNS${NC}      ${MAGENTA}❮${GOLD}16${MAGENTA}❯${NC} ${WHITE}ONLINE USERS${NC}"
 echo -e " ${MAGENTA}❮${GOLD}17${MAGENTA}❯${NC} ${WHITE}USAGE${NC}        ${MAGENTA}❮${GOLD}18${MAGENTA}❯${NC} ${WHITE}HYSTERIA${NC}"
-echo -e " ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
+echo -e " ${MAGENTA}❮${GOLD}19${MAGENTA}❯${NC} ${WHITE}ANYTLS${NC}       ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
 theme_end
 
 theme_footer
@@ -227,6 +230,7 @@ case $menu in
 16) bash /etc/autoscriptvpn/tools/online.sh ;;
 17) bash /etc/autoscriptvpn/tools/usage.sh ;;
 18) run_submenu m-hysteria ;;
+19) run_submenu m-anytls ;;
 x) exit 0 ;;
 *)
 echo -e "${RED}Invalid menu!${NC}"

@@ -1,0 +1,122 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - install/anytls.sh
+#  Installs AnyTLS (TLS-based proxy) on TCP port 443, behind
+#  HAProxy, on a dedicated subdomain SNI.
+#
+#  Why a subdomain: HAProxy routes port 443 by SNI (+ALPN). An
+#  AnyTLS client sends NO ALPN and only an SNI, so with SNI
+#  facebook.com it is byte-for-byte indistinguishable from raw
+#  SSH-over-TLS — HAProxy would send it to Dropbear and it would
+#  fail. A dedicated subdomain (anytls.<domain>) gives HAProxy a
+#  unique SNI to route on, before the other rules. The client
+#  connects with SNI anytls.<domain>; the traffic uses main data,
+#  not a Facebook-only bundle.
+#
+#  Server: sing-box (SagerNet) — the only AnyTLS server with
+#  multi-user support and full TLS config. Xray-core does NOT
+#  include AnyTLS (only patched forks), and the anytls-go
+#  reference binary is self-signed-only + single password.
+#  sing-box publishes official linux amd64/arm64 tarballs.
+#
+#  Certificate: the Let's Encrypt cert is expanded to cover the
+#  subdomain (acme.sh --issue with both domains, installed to the
+#  same /etc/xray/cert.crt + /etc/xray/private.key Xray uses).
+#  The subdomain's DNS A record must already point at this server
+#  (HTTP-01 validation via the nginx webroot).
+# ==========================================================
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install/common.sh"
+
+[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+
+DOMAIN=$(cat /etc/xray/domain 2>/dev/null || cat /root/domain 2>/dev/null || echo "")
+[[ -n "$DOMAIN" ]] || { err "Main domain not found (/etc/xray/domain). Install Xray first."; exit 1; }
+echo ""
+echo "AnyTLS needs its own subdomain (a DNS A record pointing at"
+echo "this server), so HAProxy can route it on port 443."
+read -rp "AnyTLS domain [anytls.$DOMAIN]: " ANYTLS_DOMAIN
+[[ -z "$ANYTLS_DOMAIN" ]] && ANYTLS_DOMAIN="anytls.$DOMAIN"
+
+step "Installing AnyTLS (sing-box) on $ANYTLS_DOMAIN..."
+run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
+
+systemctl stop sing-box >/dev/null 2>&1 || true
+
+# --- Expand the Let's Encrypt cert to cover the subdomain ---
+if [[ -f /etc/xray/cert.crt ]] && openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$ANYTLS_DOMAIN"; then
+    echo "Certificate already covers $ANYTLS_DOMAIN."
+else
+    step "Issuing a certificate for $ANYTLS_DOMAIN..."
+    if [[ -x ~/.acme.sh/acme.sh ]]; then
+        ~/.acme.sh/acme.sh --issue -d "$DOMAIN" -d "$ANYTLS_DOMAIN" --webroot /var/www/html --ecc \
+            2>/dev/null || warn "Certificate issue failed — AnyTLS will fall back to the main-domain cert (SNI mismatch)."
+        ~/.acme.sh/acme.sh --install-cert -d "$DOMAIN" --ecc \
+            --key-file /etc/xray/private.key \
+            --fullchain-file /etc/xray/cert.crt \
+            --reloadcmd "systemctl reload nginx 2>/dev/null; systemctl restart xray 2>/dev/null" \
+            2>/dev/null || warn "Certificate install failed."
+    else
+        warn "acme.sh not found — cannot expand the certificate. Install Xray first."
+    fi
+fi
+
+# --- Download sing-box (latest release, amd64/arm64/armv7) ---
+step "Downloading sing-box..."
+ARCH="$(detect_arch)"
+case "$ARCH" in
+    amd64) SB_ARCH="amd64" ;;
+    arm64) SB_ARCH="arm64" ;;
+    *)     SB_ARCH="armv7" ;;
+esac
+SB_VER=$(curl -fsSL -m 20 "https://api.github.com/repos/SagerNet/sing-box/releases/latest" 2>/dev/null \
+    | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n1 | sed 's/.*"v\([0-9.]*\)".*/\1/')
+[[ -z "$SB_VER" ]] && SB_VER="1.14.6"
+SB_TGZ="/tmp/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz"
+download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" \
+    || { err "Failed to download sing-box $SB_VER."; exit 1; }
+tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; exit 1; }
+install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/sing-box \
+    || { err "Failed to install the sing-box binary."; exit 1; }
+rm -rf "$SB_TGZ" "/tmp/sing-box-$SB_VER-linux-$SB_ARCH"
+SB_VER_ACTUAL=$(/usr/local/bin/sing-box version 2>/dev/null | head -n1 || echo "unknown")
+
+mkdir -p /etc/sing-box
+touch /etc/sing-box/users.db
+# Remember the subdomain so HAProxy regen() can route it.
+mkdir -p /etc/vpn
+printf 'ANYTLS_DOMAIN=%s\n' "$ANYTLS_DOMAIN" > /etc/vpn/anytls.conf
+chmod 600 /etc/vpn/anytls.conf
+
+# Write the sing-box config (users filled in by rebuild-config.sh).
+bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null \
+    || warn "rebuild-config.sh not found — config will be written on first user add."
+
+cat > /etc/systemd/system/sing-box.service <<'EOF'
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+[Unit]
+Description=sing-box (AnyTLS server)
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/etc/sing-box
+ExecStart=/usr/local/bin/sing-box run -c /etc/sing-box/config.json
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 644 /etc/systemd/system/sing-box.service
+
+# Regenerate the HAProxy config so the new SNI rule takes effect.
+bash /etc/autoscriptvpn/tools/haproxy.sh regen 2>/dev/null \
+    || bash "$SCRIPT_DIR/tools/haproxy.sh" regen 2>/dev/null || true
+systemctl restart haproxy 2>/dev/null || true
+
+enable_service sing-box
+ok "AnyTLS installed ($SB_VER_ACTUAL). SNI: $ANYTLS_DOMAIN | Port: 443 (via HAProxy) | Config: /etc/sing-box/config.json | Users: /etc/sing-box/users.db"

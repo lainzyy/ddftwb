@@ -187,6 +187,22 @@ gets a `hysteria2://` link to import into Hiddify, NekoBox,
 Streisand or Shadowrocket. On the cloud firewall, UDP 443 must be
 reachable (on Oracle Cloud the all-UDP rule already covers it).
 
+### AnyTLS (TLS, port 443 TCP, dedicated subdomain)
+
+AnyTLS is installed by default (menu option **19**, server:
+sing-box). It is a TLS-based protocol that shares TCP port 443 with
+V2Ray and SSH through HAProxy — but it cannot be told apart from raw
+SSH by SNI+ALPN alone (an AnyTLS client sends no ALPN), so it uses
+its own subdomain SNI, e.g. `anytls.<domain>`. During installation
+the script asks for the AnyTLS domain (default `anytls.<domain>`);
+create a DNS A record for it pointing at the server first, and the
+installer expands the Let's Encrypt certificate to cover it. HAProxy
+routes that SNI to sing-box on 127.0.0.1:14443; all other SNIs are
+unaffected. Add users from the AnyTLS menu; each user gets an
+`anytls://` link for sing-box, NekoBox, Shadowrocket or Hiddify.
+Note: the SNI is the subdomain, not a front domain, so AnyTLS
+traffic uses main data, not a Facebook-only bundle.
+
 ## 8. Troubleshooting
 
 ### The menu shows `(unknown)` for ISP
@@ -238,7 +254,7 @@ To give ports 80/443 back to Nginx: `bash /etc/autoscriptvpn/tools/haproxy.sh di
 
 ### V2Ray / Trojan WS TLS with a front-domain SNI (e.g. facebook.com)
 
-A front-domain SNI (facebook.com, www.facebook.com, www.etisalat.eg)
+A front-domain SNI (facebook.com, www.facebook.com)
 is how a Facebook-only data bundle is used: the traffic must look
 like Facebook. HAProxy routes a front-domain SNI by ALPN: when the
 ClientHello carries ALPN http/1.1 or h2 (a V2Ray/Trojan WS TLS

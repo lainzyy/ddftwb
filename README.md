@@ -35,6 +35,7 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | OpenVPN     | OpenVPN UDP 1194, local PKI, client template                                                |
 | SlowDNS     | DNSTT DNS tunnelling, UDP 53                                                                |
 | Hysteria2   | Hysteria2 (QUIC/UDP) on UDP 443, same TLS certificate as Xray, per-user passwords, `hysteria2://` links |
+| AnyTLS      | AnyTLS (TLS) on TCP 443 via HAProxy, dedicated subdomain SNI, sing-box server, per-user passwords, `anytls://` links |
 | UDP Tunnel  | UDP Custom, ZIVPN UDP, BadVPN UDPGW                                                         |
 | HAProxy     | Internal front door: SNI routing on 443, path routing on 80                                |
 | Management  | Backup, Domain Manager, Speedtest, Service Checker, Usage Monitoring (GB per user), One-command Update, Telegram Notifications (limits & expiry) |
@@ -93,6 +94,7 @@ screen -S setup ./setup.sh
 | OpenVPN        | 1194 (UDP) |
 | ZiVPN          | 5667 (UDP) |
 | Hysteria2      | 443 (UDP, QUIC — shares the port number with TCP 443, no conflict) |
+| AnyTLS         | 443 (TCP, via HAProxy, dedicated subdomain SNI) |
 | SlowDNS        | 53 (UDP, redirected to 5300) |
 
 ## What changed vs AutoscriptXRAY
@@ -146,6 +148,15 @@ screen -S setup ./setup.sh
   Streisand and Shadowrocket. The installer adds an iptables ACCEPT
   for UDP 443 before the udp-custom catch-all DNAT, or Hysteria2
   traffic would be swallowed by it (same fix as ZiVPN/WireGuard/OpenVPN).
+- **AnyTLS.** A TLS-based protocol on TCP 443, served by sing-box,
+  routed by HAProxy on a dedicated subdomain SNI (e.g.
+  `anytls.<domain>` — the installer asks for the domain, default
+  `anytls.<domain>`; create its DNS A record first and the installer
+  expands the Let's Encrypt certificate to cover it). It cannot share
+  a front-domain SNI with raw SSH because an AnyTLS client sends no
+  ALPN, so HAProxy could not tell them apart. Per-user passwords,
+  managed from menu option 19, with `anytls://` links. The SNI is the
+  subdomain, so AnyTLS uses main data, not a Facebook-only bundle.
 - **One-command update.** Tools → Update AutoVPN-Pro downloads the
   latest release, backs up the current install, and replaces the
   scripts in `/etc/autoscriptvpn` — users, configs and certificates

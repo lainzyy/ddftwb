@@ -32,7 +32,7 @@ run_with_progress "Installing stunnel4" apt install -y stunnel4 || { warn "stunn
 # can add more any time (then: haproxy.sh regen && systemctl reload haproxy).
 mkdir -p /etc/vpn
 if [[ ! -s /etc/vpn/front-domains.conf ]]; then
-    printf '%s\n' "www.etisalat.eg" "facebook.com" "www.facebook.com" > /etc/vpn/front-domains.conf
+    printf '%s\n' "facebook.com" "www.facebook.com" > /etc/vpn/front-domains.conf
     chmod 644 /etc/vpn/front-domains.conf
 fi
 step "SSH front domains: $(tr '\n' ' ' < /etc/vpn/front-domains.conf)"

@@ -1,0 +1,28 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - anytls/list-anytls.sh — list AnyTLS users.
+DB="/etc/sing-box/users.db"
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+
+clear
+theme_banner "ANYTLS MEMBERS"
+echo ""
+if [[ ! -s "$DB" ]]; then
+    theme_err "No AnyTLS users found."
+    pause
+    exec m-anytls
+fi
+printf ' %-16s %-14s %s\n' "USERNAME" "EXPIRES" "PROTOCOL"
+echo " ------------------------------------------------"
+while read -r u _p exp; do
+    [[ -z "$u" ]] && continue
+    printf ' %-16s %-14s %s\n' "$u" "$exp" "anytls"
+done < "$DB"
+echo ""
+pause
+exec m-anytls

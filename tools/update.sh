@@ -66,6 +66,7 @@ cp -rf "$TMP/xray/"* /etc/autoscriptvpn/xray/ 2>/dev/null || true
 cp -rf "$TMP/wg/"*   /etc/autoscriptvpn/wg/ 2>/dev/null || true
 cp -rf "$TMP/udp/"*  /etc/autoscriptvpn/udp/ 2>/dev/null || true
 cp -rf "$TMP/hysteria/"* /etc/autoscriptvpn/hysteria/ 2>/dev/null || true
+cp -rf "$TMP/anytls/"* /etc/autoscriptvpn/anytls/ 2>/dev/null || true
 cp -rf "$TMP/tools/"* /etc/autoscriptvpn/tools/ 2>/dev/null || true
 if [[ -d "$TMP/webui" ]]; then
     cp -rf "$TMP/webui/"* /etc/autoscriptvpn/webui/ 2>/dev/null || true
@@ -78,21 +79,22 @@ fi
 # Repo checkouts lose the exec bit — restore it (same list as setup.sh).
 chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
-          /etc/autoscriptvpn/hysteria/*.sh \
+          /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/anytls/*.sh \
           /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
           /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
           /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
           /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
           /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/hysteria/m-hysteria \
+          /etc/autoscriptvpn/anytls/m-anytls \
           /etc/autoscriptvpn/tools/tools-menu \
           2>/dev/null || true
 chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 chmod 755 /etc/autoscriptvpn/menu.sh /etc/autoscriptvpn/install/*.sh 2>/dev/null || true
 ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
 ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria tools-menu; do
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria m-anytls tools-menu; do
     src=""
-    for d in ssh xray wg udp hysteria tools; do
+    for d in ssh xray wg udp hysteria anytls tools; do
         [[ -f "/etc/autoscriptvpn/$d/$m" ]] && src="/etc/autoscriptvpn/$d/$m"
     done
     [[ -n "$src" ]] && ln -sf "$src" "/usr/bin/$m" 2>/dev/null || true

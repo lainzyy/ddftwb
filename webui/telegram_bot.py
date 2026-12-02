@@ -41,7 +41,7 @@ UUID_RE = re.compile(
 SERVICES = [
     "xray", "nginx", "ssh", "dropbear", "ws-dropbear", "ws-stunnel",
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
-    "hysteria-server",
+    "hysteria-server", "sing-box",
     "openvpn-server@server", "slowdns", "haproxy",
     "autovpn-webui", "autovpn-telegram",
 ]
