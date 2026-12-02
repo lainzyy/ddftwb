@@ -198,6 +198,19 @@ frontend is missing `mode http` — regenerate it:
 `bash /etc/autoscriptvpn/tools/haproxy.sh regen`.
 To give ports 80/443 back to Nginx: `bash /etc/autoscriptvpn/tools/haproxy.sh disable`.
 
+### V2Ray / Trojan WS TLS connects but there is no internet
+
+The client connects (TCP + TLS succeed) but no traffic flows. This
+happens when the client uses a **front domain** (facebook.com,
+www.facebook.com, www.etisalat.eg) as the SNI of a V2Ray/Trojan WS
+TLS profile. HAProxy routes those SNIs to stunnel/Dropbear (raw SSH
+only), so the WebSocket handshake never reaches Xray.
+
+Fix: set the SNI in the client to your real domain (the one in
+`/root/domain`). Front domains are for SSH "Direct with SNI" profiles
+only — never use one as the SNI of a V2Ray/Trojan WS TLS profile.
+The links printed by this script already use the real domain as SNI.
+
 ### Usage shows 0.00 GB for everyone
 Usage is collected every 5 minutes by cron
 (`/etc/cron.d/autovpn-usage`). Wait 5 minutes after creating a user,

@@ -363,6 +363,8 @@ xray_show_links() {
             echo -e "$line"
             ;;
     esac
+    echo -e "NOTE: For WS TLS, SNI must be $domain."
+    echo -e "Front domains (facebook.com, www.etisalat.eg) are SSH only - do NOT use one as SNI."
     echo ""
     echo "Database User  : /etc/vpn/users/$user.json"
     echo ""
