@@ -46,6 +46,31 @@ echo ""
 step "AutoVPN-Pro installer starting."
 step "Repository: $REPO_URL"
 
+# ---------- server detection (architecture + cloud) ----------
+# Detect the CPU architecture and the cloud provider up front, so the
+# installer picks the right binaries for this machine and warns about
+# the right firewall. On ARM (e.g. Oracle Ampere) the amd64 binaries
+# cannot run at all, so the choice is printed clearly here instead of
+# failing silently in a module later.
+ARCH="$(detect_arch)"
+CLOUD="$(detect_cloud)"
+step "Detected architecture: $(uname -m) ($ARCH)."
+if [[ "$ARCH" == "arm64" ]]; then
+    step "ARM64 server — using arm64 builds (Xray/ZiVPN arm64, Dropbear from apt, UDP Custom third-party arm64, BadVPN built from source)."
+elif [[ "$ARCH" == "armv7" ]]; then
+    step "ARMv7 server — using armv7 builds where available."
+else
+    step "x86_64 server — using amd64 builds."
+fi
+if [[ "$CLOUD" == "oracle" ]]; then
+    step "Detected cloud: Oracle Cloud (OCI)."
+fi
+
+# ---------- firewall / ports warning ----------
+# Shown before the install starts (and again at the end): a closed
+# cloud firewall is the #1 reason a fresh install "does not work".
+print_ports_warning
+
 # ---------- /etc/hosts fix ----------
 localip=$(hostname -I 2>/dev/null | awk '{print $1}')
 hostname_now=$(hostname)
@@ -204,18 +229,33 @@ elapsed=$(( end_time - start_time ))
 clear
 theme_banner "INSTALLATION DONE"
 echo ""
-echo -e " SSH / SSH WS / SSL : INSTALLED"
-echo -e " Xray (VMess/VLESS/Trojan/Shadowsocks) : INSTALLED"
-echo -e " WireGuard           : INSTALLED"
-echo -e " UDP ZiVPN           : INSTALLED"
-echo -e " OpenVPN             : INSTALLED"
-echo -e " SlowDNS (DNSTT)     : INSTALLED"
-echo -e " HAProxy             : INSTALLED (front door enabled by default)"
-echo -e " Web UI              : ${INSTALL_WEBUI}"
-echo -e " Telegram Bot        : ${INSTALL_TELEGRAM}"
+echo "  Services (live status — checked just now):"
+print_svc() {  # print_svc UNIT LABEL — live ✔ ACTIVE / ✗ OFFLINE
+    local unit="$1" label="$2"
+    if systemctl is-active --quiet "$unit" 2>/dev/null; then
+        printf '  %-44s \033[1;38;5;48m✔ ACTIVE\033[0m\n' "$label"
+    else
+        printf '  %-44s \033[1;38;5;203m✗ OFFLINE\033[0m\n' "$label"
+    fi
+}
+print_svc xray "Xray (VMess/VLESS/Trojan/Shadowsocks)"
+print_svc nginx "Nginx"
+print_svc dropbear "Dropbear (SSH)"
+print_svc dropbear-ws "SSH WS (Dropbear WebSocket)"
+print_svc stunnel-ws "SSH WSS (Stunnel WebSocket)"
+print_svc haproxy "HAProxy (front door)"
+print_svc wg-quick@wg0 "WireGuard"
+print_svc openvpn-server@server "OpenVPN"
+print_svc zivpn "UDP ZiVPN"
+print_svc udp-custom "UDP Custom"
+print_svc udpgw "BadVPN UDPGW"
+print_svc slowdns "SlowDNS (DNSTT)"
+echo -e "  Web UI              : ${INSTALL_WEBUI}"
+echo -e "  Telegram Bot        : ${INSTALL_TELEGRAM}"
 echo ""
 echo -e " Installation time   : $(( elapsed / 60 )) minutes $(( elapsed % 60 )) seconds"
 echo ""
+print_ports_warning
 if [[ ${#FAILED_MODULES[@]} -gt 0 ]]; then
     warn "These modules failed (the menu was still installed):"
     for m in "${FAILED_MODULES[@]}"; do echo "  - $m"; done

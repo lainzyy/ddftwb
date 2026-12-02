@@ -95,6 +95,45 @@ detect_arch() {
     esac
 }
 
+# ---------- cloud provider ----------
+# detect_cloud -> oracle | "" (empty = not a recognised cloud)
+# Oracle Cloud VMs report vendor "Oracle Corporation" in DMI, so this
+# needs no network access and works before any package is installed.
+detect_cloud() {
+    local vendor product board
+    vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)
+    product=$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)
+    board=$(cat /sys/class/dmi/id/board_vendor 2>/dev/null || true)
+    if [[ "$vendor" == *Oracle* || "$product" == *Oracle* || "$board" == *Oracle* ]]; then
+        echo "oracle"
+        return 0
+    fi
+    echo ""
+}
+
+# ---------- ports warning ----------
+# print_ports_warning — prominent firewall/ports reminder. Shown at
+# the start of setup.sh and again in the finish banner, because a
+# closed cloud firewall is the #1 reason a fresh install "does not
+# work" even though every service is running (found on Oracle: the
+# security list must allow ALL UDP, not just a few ports).
+print_ports_warning() {
+    echo ""
+    echo "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo "  IMPORTANT — OPEN THESE PORTS IN YOUR CLOUD FIREWALL"
+    echo "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo "  TCP : 22, 80, 443, 109, 143"
+    echo "  UDP : 53 (SlowDNS), 1194 (OpenVPN), 51820 (WireGuard),"
+    echo "        5667 (ZiVPN), 36712 (UDP Custom)"
+    echo ""
+    echo "  Oracle Cloud: the security list must allow ALL UDP"
+    echo "  (destination 1-65535, source 0.0.0.0/0, stateful)."
+    echo "  The script routes UDP itself — a narrow list blocks"
+    echo "  UDP Custom / ZiVPN even though the services are running."
+    echo "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo ""
+}
+
 # ---------- domain ----------
 # setup_domain -> prints ONLY the domain on stdout; all logs to stderr.
 # Reads /root/domain if present, otherwise asks the user.
@@ -278,13 +317,18 @@ PYEOF
 }
 
 # ---------- service helper ----------
+# enable_service NAME — enable + (re)start a service and show its live
+# status on one clear line, so the install output reads as an
+# interactive checklist instead of a silent log.
 enable_service() {  # enable_service NAME
     systemctl daemon-reload 2>/dev/null || true
     systemctl enable "$1" >/dev/null 2>&1 || warn "Could not enable $1."
+    printf '  activating %-24s ' "$1" >&2
     systemctl restart "$1" >/dev/null 2>&1 || warn "Could not start $1."
     if systemctl is-active --quiet "$1" 2>/dev/null; then
-        ok "Service $1 is active."
+        printf '\033[1;38;5;48m✔ ACTIVE\033[0m\n' >&2
     else
+        printf '\033[1;38;5;203m✗ OFFLINE\033[0m\n' >&2
         warn "Service $1 is not active — check 'systemctl status $1'."
     fi
 }
