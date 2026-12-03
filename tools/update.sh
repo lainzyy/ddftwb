@@ -39,6 +39,18 @@ fi
 NEW=$(cat "$TMP/VERSION" 2>/dev/null || echo "unknown")
 echo "  Latest version  : $NEW"
 echo ""
+# Run the NEW update script, not the old one. The copy step below
+# overwrites /etc/autoscriptvpn/tools/update.sh while it is running,
+# and bash then reads the new file mid-run — a partial update where
+# new directories (e.g. slipstream/ in v2.37) are never copied,
+# because the copy section already ran under the old script. Re-exec
+# from a copy outside the clone dir so the whole update runs under
+# the new script. (The re-execed script re-clones and finds $0
+# identical to the clone, so it does not loop.)
+if ! cmp -s "$0" "$TMP/tools/update.sh" 2>/dev/null; then
+    cp -f "$TMP/tools/update.sh" /tmp/autovpn-update-new.sh
+    exec bash /tmp/autovpn-update-new.sh
+fi
 if [[ "$CUR" == "$NEW" && "$CUR" != "unknown" ]]; then
     echo "You are already on the latest version ($CUR)."
     rm -rf "$TMP"
