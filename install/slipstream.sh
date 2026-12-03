@@ -197,6 +197,20 @@ chmod 644 /etc/systemd/system/slipstream.service
 # to its ExecStart (idempotent — only when they are not there yet) so
 # *.slip.<base> queries reach the new server. The old and new
 # branches are untouched.
+# CRITICAL: the router binary the service runs lives in
+# /usr/local/bin/, NOT in /etc/autoscriptvpn/. The new args only
+# work with the Slipstream-aware dns-router.py, so copy it first —
+# otherwise the router crash-loops on "unrecognized arguments"
+# and ALL DNS tunnels go down (this happened on the first v2.37
+# deploy, 2026-12-03 — the router was down until the binary was
+# copied by hand).
+if [[ -f "$ROUTER_SRC" ]]; then
+    if ! cmp -s "$ROUTER_SRC" /usr/local/bin/dns-router.py 2>/dev/null; then
+        cp -f "$ROUTER_SRC" /usr/local/bin/dns-router.py
+        chmod 755 /usr/local/bin/dns-router.py
+        step "Router binary updated to the Slipstream-aware version."
+    fi
+fi
 if [[ -f /etc/systemd/system/dns-router.service ]]; then
     if ! grep -q -- "--slip-domain" /etc/systemd/system/dns-router.service 2>/dev/null; then
         sed -i -E "s|(ExecStart=/usr/bin/python3 /usr/local/bin/dns-router.py.*)|\1 --slip-domain $SLIP_DOMAIN --slip-backend 127.0.0.1:5303|" \

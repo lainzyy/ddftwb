@@ -206,6 +206,20 @@ if [[ ! -f /etc/cron.d/autovpn-notify ]]; then
     bash /etc/autoscriptvpn/install/limits.sh 2>/dev/null || theme_warn "Limits install failed."
 fi
 
+# Keep the RUNNING router binary in sync with the repo. The service
+# runs /usr/local/bin/dns-router.py, which install/dnsboost.sh copies
+# only on a fresh install — so a plain update that changes the router
+# (like v2.37's slip branch) would otherwise leave the old binary in
+# place while the unit gains new args, and the router crash-loops.
+# Copy it whenever it differs, before the services restart.
+if [[ -f /etc/autoscriptvpn/dnsboost/dns-router.py ]]; then
+    if ! cmp -s /etc/autoscriptvpn/dnsboost/dns-router.py /usr/local/bin/dns-router.py 2>/dev/null; then
+        cp -f /etc/autoscriptvpn/dnsboost/dns-router.py /usr/local/bin/dns-router.py
+        chmod 755 /usr/local/bin/dns-router.py
+        echo "DNS router binary updated."
+    fi
+fi
+
 # Restart the services so the new scripts take effect.
 echo ""
 echo "Restarting services ..."
