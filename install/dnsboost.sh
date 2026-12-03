@@ -194,7 +194,20 @@ enable_service dns-router
 # Safety net: if the router did not come up, the old tunnel would be
 # stranded on 5302 with nothing on 5300 — put it back on 5300 at once
 # instead of leaving the old path dead.
-if ! ss -uln 2>/dev/null | grep -q ":5300 "; then
+# NOTE: wait up to 10s for the port. Python needs a moment to start
+# and bind after systemd reports the service active — a check in the
+# same instant as the start sees nothing and rolls back a healthy
+# router. Found live 2026-12-03: the first install killed a good
+# router 18ms after starting it for exactly this reason.
+ROUTER_UP=0
+for _i in 1 2 3 4 5 6 7 8 9 10; do
+    if ss -uln 2>/dev/null | grep -q ":5300 "; then
+        ROUTER_UP=1
+        break
+    fi
+    sleep 1
+done
+if [[ "$ROUTER_UP" != "1" ]]; then
     warn "DNS router did not start — restoring the old tunnel to 5300."
     systemctl stop dns-router slowdns2 2>/dev/null || true
     sed -i -E 's|/usr/local/bin/dnstt-server -udp 127.0.0.1:5302|/usr/local/bin/dnstt-server -udp :5300|' \
