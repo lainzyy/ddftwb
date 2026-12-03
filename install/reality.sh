@@ -120,8 +120,13 @@ else
     fi
 fi
 
-# ---------- verify ----------
-if ss -tln 2>/dev/null | grep -q ":8443 "; then
+# ---------- verify (poll: Xray needs a moment to bind after restart) ----------
+_listening=0
+for _i in $(seq 1 10); do
+    if ss -tln 2>/dev/null | grep -q ":8443 "; then _listening=1; break; fi
+    sleep 1
+done
+if [[ $_listening -eq 1 ]]; then
     ok "VLESS Reality is listening on TCP 8443."
 else
     warn "TCP 8443 is NOT listening — check 'systemctl status xray' and 'xray -test -config /etc/xray/config.json'."
