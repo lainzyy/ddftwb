@@ -70,6 +70,18 @@ if [[ -f /etc/vpn/dnstt.pub ]]; then
 fi
 
 # ---------- service ----------
+# DNSTT listen address: :5300 normally (all interfaces — the
+# iptables REDIRECT delivers to the interface IP, not loopback,
+# so a loopback-only socket would never receive the packets), but
+# 127.0.0.1:5302 when DNS Boost is installed — the router owns
+# 5300 then and forwards to the old tunnel on loopback. A re-run
+# of this installer must never steal 5300 back from the router,
+# or the new tunnel (and the old one behind it) goes dark.
+DNSTT_LISTEN=":5300"
+if [[ -f /etc/vpn/dnsboost.conf ]]; then
+    DNSTT_LISTEN="127.0.0.1:5302"
+    step "DNS Boost is installed — old tunnel stays on 5302 (behind the router)."
+fi
 cat > /etc/systemd/system/slowdns.service <<EOF
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 [Unit]
@@ -79,7 +91,7 @@ After=network.target
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/local/bin/dnstt-server -udp :5300 -privkey-file /etc/vpn/dnstt.key $NS_DOMAIN 127.0.0.1:22
+ExecStart=/usr/local/bin/dnstt-server -udp $DNSTT_LISTEN -privkey-file /etc/vpn/dnstt.key $NS_DOMAIN 127.0.0.1:22
 Restart=always
 RestartSec=3
 

@@ -38,7 +38,8 @@ The installer:
 3. Asks for your **main domain** (see section 3).
 4. Asks whether to install the Web UI and the Telegram bot.
 5. Installs, in order: Nginx, Xray + SSL certificate, SSH + WebSocket,
-   WireGuard, UDP ZiVPN, OpenVPN, SlowDNS (DNSTT), HAProxy, Web UI,
+   WireGuard, UDP ZiVPN, OpenVPN, SlowDNS (DNSTT), DNS Boost (parallel
+   DNSTT + V2Ray over DNS), HAProxy, Web UI,
    Telegram bot, account limits.
 6. Installs the menu (`menu` / `vpn`) and all sub-menus and tools.
 
@@ -87,6 +88,38 @@ tunnelling**, for example `dns.example.com`.
    If UDP 53 is already used by another DNS service on the VPS
    (for example `systemd-resolved` on port 53), stop it first:
    `systemctl stop systemd-resolved; systemctl disable systemd-resolved`.
+
+### DNS Boost NS domain
+
+DNS Boost is a second DNSTT tunnel that carries V2Ray (SOCKS) instead
+of SSH, for users whose SIM leaves only UDP 53 open. It needs its own
+NS subdomain, for example `v2dns.example.com`.
+
+1. In your DNS provider, create an **NS record** for it pointing at the
+   main domain: `v2dns.example.com  NS  vpn.example.com`.
+2. The installer uses `v2dns.<your-main-domain>` by default and saves it
+   in `/etc/vpn/dnsboost.conf` — it never asks during an update.
+3. The second DNSTT public key is saved to `/etc/vpn/dnstt2.pub` —
+   clients need it. Show it with: `cat /etc/vpn/dnstt2.pub`.
+4. How it works: iptables still redirects UDP 53 to 5300, where a small
+   router (`dns-router`) forwards each query to the right tunnel by its
+   domain name — `dns.<domain>` to the old SSH tunnel (now on 5302),
+   `v2dns.<domain>` to the new tunnel (5301, forwarding to the Xray
+   SOCKS inbound on 127.0.0.1:10808). The old tunnel is unchanged:
+   same binary, domain, keypair and SSH target.
+5. The speed comes from **parallel tunnels on the phone**: run one
+   dnstt-client per resolver (carrier DNS, 8.8.8.8, 1.1.1.1, 9.9.9.9),
+   all for the same v2dns domain. Each resolver rate-limits on its own,
+   so the total speed scales with the resolver count. Use a client that
+   supports parallel DNS tunnels (Hiddify) — a single-tunnel client
+   (SlowDNS / SSH Custom) uses one tunnel only and will NOT go faster
+   than the old 1-4.5 Mbps. A sample V2Ray client config is at
+   `/etc/autoscriptvpn/dnsboost/client-config-sample.json`.
+6. The speed gain is **not tested live yet** — test it from a phone
+   before promising a number. Menu 24 (DNS BOOST) shows the tunnel
+   status, the client config and the query counters. To go back to the
+   old tunnel only: menu 24 → Rollback, or run
+   `bash /etc/autoscriptvpn/dnsboost/rollback.sh`.
 
 ## 4. Web UI — first login and password change
 
@@ -346,6 +379,18 @@ Open the bot in Telegram and press `/start` (see section 5, step 4).
 - Check that the NS record for the SlowDNS domain points at this VPS:
   `dig NS dns.example.com`.
 - The DNSTT public key is in `/etc/vpn/dnstt.pub`.
+
+### DNS Boost does not answer
+- Check the three services: `systemctl status dns-router slowdns2 slowdns`.
+- The router must own UDP 5300 and both tunnels must listen behind it:
+  `ss -uln | grep -E ':530[012] '` (5300 router, 5301 new tunnel,
+  5302 old tunnel) and `ss -tln | grep 10808` (Xray SOCKS).
+- Check the NS record for the Boost domain: `dig NS v2dns.example.com`.
+- The second DNSTT public key is in `/etc/vpn/dnstt2.pub`.
+- Router counters (queries per tunnel): `cat /run/dns-router-stats.json`.
+- If the new tunnel breaks the old one, roll back to the old tunnel
+  only: `bash /etc/autoscriptvpn/dnsboost/rollback.sh` — the old
+  SlowDNS path is then exactly as it was before v2.34.
 
 ### HAProxy fails to start
 Validate the config: `haproxy -c -f /etc/haproxy/haproxy.cfg`.

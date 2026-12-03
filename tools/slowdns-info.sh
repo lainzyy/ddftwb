@@ -26,6 +26,9 @@ echo -e " Service    : $(systemctl is-active slowdns 2>/dev/null || echo unknown
 echo -e " NS domain  : ${NS_DOMAIN:-not configured}"
 echo -e " Public key : ${PUBKEY:-not generated}"
 echo -e " UDP port   : 53 (redirected to DNSTT on 5300)"
+if [[ -f /etc/vpn/dnsboost.conf ]]; then
+    echo -e " DNS Boost  : installed — new tunnel in menu 24 (DNS BOOST)"
+fi
 echo ""
 echo " Client settings:"
 echo "   Nameserver : ${NS_DOMAIN:-<ns-domain>}"

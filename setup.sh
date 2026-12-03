@@ -128,7 +128,7 @@ read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || t
 chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 # Total module count for the numbered progress headers. Web UI and
 # Telegram are optional, so count only the ones actually enabled.
-MODULE_TOTAL=16
+MODULE_TOTAL=17
 [[ "$INSTALL_WEBUI" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 [[ "$INSTALL_TELEGRAM" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
@@ -139,6 +139,7 @@ run_module "WireGuard"           "$SCRIPT_DIR/install/wg.sh"
 run_module "UDP ZiVPN"           "$SCRIPT_DIR/install/zivpn.sh"
 run_module "OpenVPN"             "$SCRIPT_DIR/install/openvpn.sh"
 run_module "SlowDNS (DNSTT)"     "$SCRIPT_DIR/install/slowdns.sh"
+run_module "DNS Boost (parallel DNSTT + V2Ray)" "$SCRIPT_DIR/install/dnsboost.sh"
 run_module "Hysteria2 (QUIC/UDP)" "$SCRIPT_DIR/install/hysteria.sh"
 run_module "AnyTLS (sing-box)"   "$SCRIPT_DIR/install/anytls.sh"
 run_module "Juicity (QUIC/UDP)"  "$SCRIPT_DIR/install/juicity.sh"

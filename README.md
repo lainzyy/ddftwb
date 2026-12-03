@@ -34,6 +34,7 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | WireGuard   | WireGuard VPN, Client Generator, QR Code                                                    |
 | OpenVPN     | OpenVPN UDP 1194, local PKI, client template                                                |
 | SlowDNS     | DNSTT DNS tunnelling, UDP 53                                                                |
+| DNS Boost   | Parallel DNSTT tunnels + V2Ray (SOCKS) over DNS, UDP 53 — for SIMs with only DNS open |
 | Hysteria2   | Hysteria2 (QUIC/UDP) on UDP 443, same TLS certificate as Xray, per-user passwords, `hysteria2://` links |
 | AnyTLS      | AnyTLS (TLS) on TCP 443 via HAProxy, dedicated subdomain SNI, sing-box server, per-user passwords, `anytls://` links |
 | Juicity     | Juicity (QUIC/UDP) on UDP 8443, same TLS certificate as Xray, per-user UUID + password, `juicity://` links (Shadowrocket / NekoBox / Stash) |
@@ -109,6 +110,22 @@ screen -S setup ./setup.sh
 | VLESS-mKCP     | 16492 (UDP) |
 | VLESS-XHTTP-H3 | 16493 (UDP, QUIC) |
 | SlowDNS        | 53 (UDP, redirected to 5300) |
+| DNS Boost      | 53 (UDP, router on 5300: old tunnel 5302, new tunnel 5301, SOCKS 10808 localhost) |
+
+## DNS Boost — parallel DNSTT tunnels + V2Ray over DNS
+
+For users whose SIM leaves only UDP 53 open (carrier DNS or Google DNS,
+no free HTTPS): a second DNSTT tunnel (`v2dns.<domain>`) carries V2Ray
+through an Xray SOCKS inbound instead of SSH. A small router on UDP 5300
+forwards each DNS query to the right tunnel by its domain name, so the
+old SlowDNS → SSH path keeps working exactly as before. The speed comes
+from parallel tunnels on the phone — one dnstt-client per resolver
+(carrier DNS, 8.8.8.8, 1.1.1.1, 9.9.9.9), all for the same v2dns domain;
+each resolver rate-limits on its own. It needs a client that supports
+parallel DNS tunnels (Hiddify); a single-tunnel client will not go
+faster. The speed gain is not tested live yet — test from a phone first.
+Menu 24 (DNS BOOST) shows status, client config and query counters;
+`dnsboost/rollback.sh` restores the old tunnel only.
 
 ## What changed vs AutoscriptXRAY
 

@@ -69,6 +69,20 @@
   <p class="note">A client needs the NS domain and the public key above. Your DNS provider must also have an NS record pointing the NS domain at this server, otherwise no client can reach the tunnel even while the service is up.</p>
 </div>
 
+{% if dnsboost.ns_domain %}
+<div class="card">
+  <h2>DNS Boost (Parallel DNSTT + V2Ray)</h2>
+  <table>
+    <tr><th>Service</th><td>{{ dnsboost.status }}</td></tr>
+    <tr><th>Router</th><td>{{ dnsboost.router }}</td></tr>
+    <tr><th>NS Domain</th><td>{{ dnsboost.ns_domain }}</td></tr>
+    <tr><th>Public Key</th><td class="mono" style="word-break: break-all;">{{ dnsboost.pubkey or 'not generated' }}</td></tr>
+    <tr><th>SOCKS</th><td>127.0.0.1:10808 (inside the tunnel, via Xray)</td></tr>
+  </table>
+  <p class="note">Second DNSTT tunnel for V2Ray over DNS. Speed comes from parallel tunnels on the phone (one dnstt-client per resolver: carrier DNS, 8.8.8.8, 1.1.1.1, 9.9.9.9) — a single-tunnel client will not go faster. The v2dns NS record must exist at your DNS provider.</p>
+</div>
+{% endif %}
+
 <div class="card">
   <h2>Service Status</h2>
   <table>

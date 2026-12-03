@@ -93,6 +93,7 @@ JUICITY=$(svc_status juicity-server)
 MIERU=$(mita status 2>/dev/null | grep -qi "RUNNING" && echo ONLINE || svc_status mita)
 TUIC=$(svc_status sing-box)
 IKEV2=$(svc_status strongswan-starter)
+DNSBOOST=$(svc_status dns-router)
 
 # ---------- user counts (registered accounts, not online) ----------
 VMESS=$(jq '[.inbounds[] | select(.tag=="vmess-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
@@ -185,7 +186,7 @@ svc_line "OPENVPN" "$OPENVPN" "SLOWDNS" "$SLOWDNS"
 svc_line "HAPROXY" "$HAPROXY" "HYSTERIA" "$HYSTERIA"
 svc_line "ANYTLS" "$ANYTLS" "JUICITY" "$JUICITY"
 svc_line "MIERU" "$MIERU" "TUIC" "$TUIC"
-svc_line "IKEV2" "$IKEV2" "" ""
+svc_line "IKEV2" "$IKEV2" "DNSBOOST" "$DNSBOOST"
 theme_end
 
 # ---------- menu ----------
@@ -201,7 +202,8 @@ echo -e " ${MAGENTA}❮${GOLD}15${MAGENTA}❯${NC} ${WHITE}SLOWDNS${NC}      ${M
 echo -e " ${MAGENTA}❮${GOLD}17${MAGENTA}❯${NC} ${WHITE}USAGE${NC}        ${MAGENTA}❮${GOLD}18${MAGENTA}❯${NC} ${WHITE}HYSTERIA${NC}"
 echo -e " ${MAGENTA}❮${GOLD}19${MAGENTA}❯${NC} ${WHITE}ANYTLS${NC}       ${MAGENTA}❮${GOLD}20${MAGENTA}❯${NC} ${WHITE}JUICITY${NC}"
 echo -e " ${MAGENTA}❮${GOLD}21${MAGENTA}❯${NC} ${WHITE}MIERU${NC}        ${MAGENTA}❮${GOLD}22${MAGENTA}❯${NC} ${WHITE}TUIC${NC}"
-echo -e " ${MAGENTA}❮${GOLD}23${MAGENTA}❯${NC} ${WHITE}IKEV2${NC}        ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
+echo -e " ${MAGENTA}❮${GOLD}23${MAGENTA}❯${NC} ${WHITE}IKEV2${NC}        ${MAGENTA}❮${GOLD}24${MAGENTA}❯${NC} ${WHITE}DNS BOOST${NC}"
+echo -e " ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
 theme_end
 
 theme_footer
@@ -247,6 +249,7 @@ case $menu in
 21) run_submenu m-mieru ;;
 22) run_submenu m-tuic ;;
 23) run_submenu m-ikev2 ;;
+24) run_submenu m-dnsboost ;;
 x) exit 0 ;;
 *)
 echo -e "${RED}Invalid menu!${NC}"

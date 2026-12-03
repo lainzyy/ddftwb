@@ -40,6 +40,8 @@ BACKUP_ZIP = "/root/backup-autovpn-pro.zip"
 IP_CACHE = "/etc/autoscriptvpn/cache/ip"
 SLOWDNS_CONF = "/etc/vpn/slowdns.conf"
 DNSTT_PUBKEY = "/etc/vpn/dnstt.pub"
+DNSBOOST_CONF = "/etc/vpn/dnsboost.conf"
+DNSTT2_PUBKEY = "/etc/vpn/dnstt2.pub"
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
 UUID_RE = re.compile(
@@ -53,7 +55,7 @@ SERVICES = [
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
     "hysteria-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
-    "openvpn-server@server", "slowdns", "haproxy",
+    "openvpn-server@server", "slowdns", "slowdns2", "dns-router", "haproxy",
     "autovpn-webui", "autovpn-telegram",
 ]
 
@@ -185,6 +187,24 @@ def slowdns_info():
         "ns_domain": cfg.get("NS_DOMAIN", ""),
         "pubkey": pubkey,
         "status": service_status("slowdns"),
+    }
+
+
+def dnsboost_info():
+    """DNS Boost tunnel (v2dns domain + second keypair) for the
+    dashboard card, mirroring slowdns_info()."""
+    cfg = read_kv_file(DNSBOOST_CONF)
+    pubkey = ""
+    try:
+        with open(DNSTT2_PUBKEY, "r", encoding="utf-8") as fh:
+            pubkey = fh.read().strip()
+    except OSError:
+        pubkey = ""
+    return {
+        "ns_domain": cfg.get("DNSBOOST_NS_DOMAIN", ""),
+        "pubkey": pubkey,
+        "status": service_status("slowdns2"),
+        "router": service_status("dns-router"),
     }
 
 
@@ -570,7 +590,8 @@ def dashboard():
         "dashboard.html",
         statuses=statuses, counts=counts, xray_counts=xray_counts,
         online=online, total_online=total_online,
-        info=server_info(), slowdns=slowdns_info())
+        info=server_info(), slowdns=slowdns_info(),
+        dnsboost=dnsboost_info())
 
 
 # ------------------------------------------------------------------ users

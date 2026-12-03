@@ -1,0 +1,115 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - DNS Boost menu (parallel DNSTT + V2Ray over DNS).
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+# lib.sh defines pause() (theme.sh does not) — source it like m-ssh
+# and m-wg do, so the pauses below actually wait for a keypress.
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/dnsboost ]] && DIR=/etc/autoscriptvpn/dnsboost
+
+S1=$(systemctl is-active slowdns 2>/dev/null)
+S2=$(systemctl is-active slowdns2 2>/dev/null)
+SR=$(systemctl is-active dns-router 2>/dev/null)
+[[ "$S1" == "active" ]] && S1="${GREEN}ONLINE${NC}" || S1="${RED}OFFLINE${NC}"
+[[ "$S2" == "active" ]] && S2="${GREEN}ONLINE${NC}" || S2="${RED}OFFLINE${NC}"
+[[ "$SR" == "active" ]] && SR="${GREEN}ONLINE${NC}" || SR="${RED}OFFLINE${NC}"
+
+NS_DOMAIN=""
+[[ -s /etc/vpn/slowdns.conf ]] && NS_DOMAIN=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
+NS2_DOMAIN=""
+PUBKEY2=""
+if [[ -s /etc/vpn/dnsboost.conf ]]; then
+    NS2_DOMAIN=$(grep -oP '^DNSBOOST_NS_DOMAIN="\K[^"]+' /etc/vpn/dnsboost.conf 2>/dev/null || true)
+fi
+[[ -s /etc/vpn/dnstt2.pub ]] && PUBKEY2=$(tr -d '[:space:]' < /etc/vpn/dnstt2.pub)
+MAIN_DOMAIN="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
+Q_OLD=$(python3 -c "import json;print(json.load(open('/run/dns-router-stats.json')).get('old',0))" 2>/dev/null || echo 0)
+Q_NEW=$(python3 -c "import json;print(json.load(open('/run/dns-router-stats.json')).get('new',0))" 2>/dev/null || echo 0)
+SOCKS=$(jq -e '.inbounds[] | select(.tag=="dns-socks")' /etc/xray/config.json >/dev/null 2>&1 && echo "${GREEN}PRESENT${NC}" || echo "${RED}MISSING${NC}")
+
+theme_banner "DNS BOOST MENU"
+theme_section "INFO"
+printf " ${AQUA}OLD TUNNEL${NC}   : %-25s %b\n" "${NS_DOMAIN:-not configured}" "$S1"
+printf " ${AQUA}NEW TUNNEL${NC}   : %-25s %b\n" "${NS2_DOMAIN:-not installed}" "$S2"
+printf " ${AQUA}ROUTER${NC}       : %-25s %b\n" "UDP 53 -> 5300" "$SR"
+printf " ${AQUA}SOCKS${NC}        : %-25s %b\n" "127.0.0.1:10808" "$SOCKS"
+printf " ${AQUA}QUERIES OLD${NC}  : %-25s\n" "$Q_OLD"
+printf " ${AQUA}QUERIES NEW${NC}  : %-25s\n" "$Q_NEW"
+theme_end
+
+theme_section "MENU"
+echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} Show Client Config  ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Check Log"
+echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} Restart Services    ${MAGENTA}❮${GOLD}5${MAGENTA}❯${NC} Rollback (Old Tunnel Only)"
+echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Router Stats        ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} BACK"
+theme_end
+
+echo ""
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
+case $opt in
+1)
+    clear
+    theme_banner "DNS BOOST - CLIENT CONFIG"
+    echo ""
+    echo " New tunnel (V2Ray over DNS):"
+    echo "   NS domain  : ${NS2_DOMAIN:-not installed}"
+    echo "   Public key : ${PUBKEY2:-not generated}"
+    echo "   SOCKS      : 127.0.0.1:10808 (inside the tunnel, via Xray)"
+    echo ""
+    echo " Required DNS record (add it at your DNS provider):"
+    echo "   ${NS2_DOMAIN:-v2dns.<base-domain>}  NS  ${MAIN_DOMAIN:-<your main domain>}"
+    echo ""
+    echo " Phone setup (parallel tunnels — this is what makes it faster):"
+    echo "   1. Use a client that supports parallel DNS tunnels (Hiddify)."
+    echo "   2. Run one dnstt-client per resolver, all for the same"
+    echo "      v2dns domain: carrier DNS, 8.8.8.8, 1.1.1.1, 9.9.9.9."
+    echo "   3. Point the V2Ray client at the local dnstt SOCKS proxy"
+    echo "      and use the SOCKS outbound (sample config below)."
+    echo "   A single-tunnel client (SlowDNS / SSH Custom) uses one"
+    echo "   tunnel only and will NOT go faster than before."
+    echo ""
+    echo " Sample V2Ray client config:"
+    echo "   /etc/autoscriptvpn/dnsboost/client-config-sample.json"
+    echo "   (copy it to the phone client and fill in the resolvers)"
+    echo ""
+    pause
+    exec "$0" ;;
+2)
+    systemctl restart slowdns slowdns2 dns-router xray 2>/dev/null
+    echo ""
+    echo "DNS Boost services restarted."
+    sleep 2
+    exec "$0" ;;
+3)
+    echo ""
+    echo " Router counters (/run/dns-router-stats.json):"
+    cat /run/dns-router-stats.json 2>/dev/null || echo "  No stats yet — the router has not served a query."
+    echo ""
+    echo " Listening sockets:"
+    ss -uln 2>/dev/null | grep -E ":53(00|01|02) " || echo "  Nothing on 5300/5301/5302."
+    ss -tln 2>/dev/null | grep ":10808 " || echo "  Nothing on 10808."
+    echo ""
+    pause
+    exec "$0" ;;
+4)
+    journalctl -u dns-router -u slowdns2 --no-pager -n 50
+    echo ""
+    pause
+    exec "$0" ;;
+5)
+    echo ""
+    echo "This stops the DNS Boost tunnel + router and puts the old"
+    echo "SlowDNS tunnel back on UDP 5300, exactly as before v2.34."
+    read -rp "Rollback? Type YES to confirm: " confirm
+    [[ "$confirm" == "YES" ]] || { echo "Cancelled."; sleep 1; exec "$0"; }
+    bash "$DIR/rollback.sh"
+    echo ""
+    pause
+    exec "$0" ;;
+x) exec menu ;;
+*) echo "Invalid option!"; sleep 1; exec "$0" ;;
+esac
