@@ -116,6 +116,15 @@ if [[ -z "${MKCP_SEED:-}" ]]; then
     printf 'MKCP_SEED=%s\n' "$MKCP_SEED" > /etc/vpn/mkcp.conf
     chmod 600 /etc/vpn/mkcp.conf
 fi
+# Save the current Xray clients BEFORE the template overwrites them —
+# the merge below puts them back. Without this, a reinstall (e.g. via
+# the updater) wipes every V2Ray user. Found live 2026-12-03.
+OLD_XRAY_CFG=""
+if command -v jq >/dev/null 2>&1 && [[ -f /etc/xray/config.json ]] \
+    && jq empty /etc/xray/config.json 2>/dev/null; then
+    OLD_XRAY_CFG=$(mktemp --suffix=.json)
+    cp -f /etc/xray/config.json "$OLD_XRAY_CFG"
+fi
 sed -e "s/__DOMAIN__/$domain/g" -e "s/__MKCP_SEED__/$MKCP_SEED/g" "$BASE_DIR/config/xray.json" > /etc/xray/config.json
 sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" > /etc/nginx/conf.d/xray.conf
 chmod 644 /etc/xray/config.json /etc/nginx/conf.d/xray.conf
@@ -132,6 +141,36 @@ if systemctl is-enabled haproxy 2>/dev/null | grep -q '^enabled'; then
     sed -i 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl;/listen 127.0.0.1:10443 ssl;/; s/listen \[::\]:443 ssl;/listen [::1]:10443 ssl;/' \
         /etc/nginx/conf.d/xray.conf
 fi
+# Regenerating config.json from the template wipes every V2Ray user
+# (the template has empty client lists) — carry the saved clients
+# into the new config. Found live 2026-12-03: the v2.30 update
+# re-ran this installer and all 11 VLESS users vanished from Xray
+# (their /etc/vpn/users/ records survived, so V2Ray "stopped
+# working" for everyone until they were restored by hand). New
+# inbounds that did not exist before (vmess-mkcp, vless-mkcp,
+# vless-xhttp-h3) are populated from the matching WS inbound's clients.
+if [[ -n "${OLD_XRAY_CFG:-}" && -f "$OLD_XRAY_CFG" ]]; then
+    tmpcfg=$(mktemp --suffix=.json)
+    if jq --slurpfile old "$OLD_XRAY_CFG" '
+        ($old[0].inbounds | map({(.tag): (.settings.clients // [])}) | add) as $oldclients
+        | .inbounds |= map(
+            if (($oldclients[.tag] // []) | length) > 0 then
+                .settings.clients = $oldclients[.tag]
+            elif .tag == "vmess-mkcp" then
+                .settings.clients = ($oldclients["vmess-ws-tls"] // [])
+            elif (.tag == "vless-mkcp" or .tag == "vless-xhttp-h3") then
+                .settings.clients = ($oldclients["vless-ws-tls"] // [])
+            else . end
+        )
+    ' /etc/xray/config.json > "$tmpcfg" 2>/dev/null; then
+        mv -f "$tmpcfg" /etc/xray/config.json
+        chmod 644 /etc/xray/config.json
+    else
+        rm -f "$tmpcfg"
+        warn "Could not preserve existing Xray users — the new config has empty client lists."
+    fi
+    rm -f "$OLD_XRAY_CFG"
+fi
 
 # ---------- Xray service ----------
 cat > /etc/systemd/system/xray.service <<'EOF'
@@ -140,6 +179,13 @@ cat > /etc/systemd/system/xray.service <<'EOF'
 Description=Xray Service
 Documentation=https://xtls.github.io/
 After=network.target nss-lookup.target
+# The default rate limit (5 starts in 10s) takes Xray down when several
+# user operations restart it in a row — found live 2026-12-03, when a
+# restore of 11 users tripped "start-limit-hit" and Xray stayed failed
+# until `systemctl reset-failed`. 30 starts in 60s still stops a real
+# restart loop while allowing bulk user work.
+StartLimitIntervalSec=60
+StartLimitBurst=30
 
 [Service]
 User=root
