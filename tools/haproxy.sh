@@ -31,33 +31,20 @@ CFG="/etc/haproxy/haproxy.cfg"
 
 regen() {
     mkdir -p /etc/haproxy
-    # Front domains for raw SSH over TLS (DarkTunnel "Direct with
-    # SNI" / HTTP Injector "SSL + SSH"). Those apps send the SSH
-    # banner straight inside the TLS tunnel — no HTTP request at
-    # all — so nginx (an HTTP server) answers 400. They are routed
-    # here to stunnel, which terminates TLS and hands the raw SSH
-    # stream to Dropbear, exactly like the old repo's stunnel on
-    # 443. Read from /etc/vpn/front-domains.conf, one domain per
-    # line; created with sensible defaults when it is missing.
-    # Anything not listed (including the real domain and any VLESS
-    # bug-host SNI) keeps going to nginx, so Xray is untouched.
-    # A front-domain SNI serves BOTH uses: when the ClientHello
-    # carries ALPN http/1.1 or h2 (a V2Ray/Trojan WS TLS client)
-    # it goes to nginx/Xray; with no ALPN (a raw SSH client) it
-    # goes to stunnel. That is how one SNI (e.g. facebook.com)
-    # works for both a Facebook-only data bundle and SSH.
-    local front_file="/etc/vpn/front-domains.conf"
-    if [[ ! -s "$front_file" ]]; then
-        printf '%s\n' "facebook.com" "www.facebook.com" > "$front_file" 2>/dev/null || true
-    fi
-    local front_rules=""
-    local front_alpn_rules=""
-    while IFS= read -r d; do
-        d=$(printf '%s' "$d" | tr -d '[:space:]')
-        [[ -z "$d" || "$d" == \#* ]] && continue
-        front_alpn_rules+="    use_backend nginx-tls if { req_ssl_sni -i $d } { req.ssl_alpn http/1.1 h2 }"$'\n'
-        front_rules+="    use_backend stunnel-raw if { req_ssl_sni -i $d }"$'\n'
-    done < "$front_file" 2>/dev/null
+    # Routing is by ALPN, not by SNI — ANY SNI works for both uses.
+    # Raw SSH over TLS (DarkTunnel "Direct with SNI" / HTTP
+    # Injector "SSL + SSH") sends the SSH banner straight inside
+    # the TLS tunnel — no HTTP request at all — so nginx (an HTTP
+    # server) answers 400. Those clients send NO ALPN, so they are
+    # routed here to stunnel, which terminates TLS and hands the
+    # raw SSH stream to Dropbear, exactly like the old repo's
+    # stunnel on 443. A V2Ray/Trojan WS TLS client sends ALPN
+    # http/1.1 or h2, so it goes to nginx/Xray. Because the split
+    # is on ALPN alone, the SNI itself is irrelevant — facebook.com,
+    # www.etisalat.eg, te.eg, or any other host the user types
+    # all work the same way. (An older version routed only the
+    # domains listed in /etc/vpn/front-domains.conf; that file is
+    # no longer consulted for routing, but is left in place.)
     # AnyTLS (sing-box) on its own subdomain SNI, routed FIRST so it
     # takes precedence over the other rules. An AnyTLS client sends
     # no ALPN and only an SNI, so it cannot be told apart from raw
@@ -100,8 +87,9 @@ frontend https-in
     mode tcp
     tcp-request inspect-delay 5s
     tcp-request content accept if { req_ssl_hello_type 1 }
-$anytls_rule    use_backend nginx-tls if { req_ssl_sni -i $DOMAIN }
-$front_alpn_rules$front_rules    default_backend nginx-tls
+$anytls_rule    use_backend nginx-tls if { req.ssl_alpn http/1.1 h2 }
+    use_backend stunnel-raw if !{ req.ssl_alpn -m found }
+    default_backend nginx-tls
 
 # ---- public HTTP (80): TCP passthrough to nginx ----
 # HAProxy's HTTP mode cannot handle the tunnel apps' minimal
@@ -158,14 +146,13 @@ routes() {
         ad=$(grep -o '^ANYTLS_DOMAIN=.*' /etc/vpn/anytls.conf 2>/dev/null | cut -d= -f2)
         [[ -n "$ad" ]] && echo "  443  SNI $ad -> AnyTLS (sing-box) 127.0.0.1:14443"
     fi
-    echo "  443  SNI $DOMAIN (or any other SNI) -> Nginx TLS  127.0.0.1:10443"
-    echo "  443  SNI in /etc/vpn/front-domains.conf + ALPN http/1.1 or h2 -> Nginx TLS  127.0.0.1:10443 (V2Ray/Trojan WS TLS)"
-    echo "  443  SNI in /etc/vpn/front-domains.conf, no ALPN -> stunnel (raw SSH) 127.0.0.1:10444 -> Dropbear 109"
+    echo "  443  any SNI + ALPN http/1.1 or h2 -> Nginx TLS  127.0.0.1:10443 (V2Ray/Trojan WS TLS, panel, HTTPS)"
+    echo "  443  any SNI, no ALPN -> stunnel (raw SSH) 127.0.0.1:10444 -> Dropbear 109"
     echo "  80   all traffic (TCP passthrough) -> Nginx HTTP 127.0.0.1:10080"
     echo "       (nginx routes /vmess /vless /ss-ws /panel/ and / -> SSH WS 127.0.0.1:2082)"
     echo "  (Web UI backend 127.0.0.1:18080 is defined for /panel/ use.)"
     echo ""
-    echo "Front domains (SSH over TLS, and V2Ray/Trojan WS TLS with ALPN): $(tr '\n' ' ' < /etc/vpn/front-domains.conf 2>/dev/null || echo none)"
+    echo "Routing is by ALPN, not by SNI: any host the user types works for both SSH and V2Ray."
     echo "Status: haproxy=$(systemctl is-active haproxy 2>/dev/null) stunnel=$(systemctl is-active stunnel4 2>/dev/null)"
 }
 
