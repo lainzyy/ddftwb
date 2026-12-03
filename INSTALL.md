@@ -343,6 +343,56 @@ QUIC in nginx, but this server lets Xray listen directly on the
 UDP port. If a client cannot connect over H3, use the WS or mKCP
 link for the same user.
 
+### VLESS Reality (TLS, TCP 8443)
+
+REALITY is the strongest DPI evasion Xray has. Unlike the WS/TLS
+inbounds, the server does not present any certificate of its own:
+it answers a TLS handshake that looks exactly like a connection
+to the destination site (default **www.google.com**) — the same
+TLS fingerprint, the same SNI, the same handshake — so DPI sees
+an ordinary connection to a popular website and cannot tell a
+proxy is running there at all. Only a client that knows the
+server's X25519 public key gets through; anyone else is answered
+exactly as the destination site would answer them.
+
+It runs on its own dedicated port, TCP **8443** (HAProxy owns 443
+as the front door for SSH/V2Ray/AnyTLS, so Reality cannot share
+it). Every VLESS user is automatically available over Reality
+too (the same UUID works on the WS, gRPC, mKCP, XHTTP-H3 and
+Reality inbounds), and the account display prints the Reality
+link alongside the others. Menu 25 (REALITY) adds, renews and
+deletes Reality users and shows their links.
+
+- **Keys:** generated once by `install/xray.sh` (or
+  `install/reality.sh` on an update) and stored in
+  `/etc/vpn/reality.conf` (600) — `REALITY_PRIVATE_KEY`,
+  `REALITY_PUBLIC_KEY`, `REALITY_SHORT_ID`, `REALITY_DEST`,
+  `REALITY_SNI`, `REALITY_PORT`. The private key is never
+  printed and never leaves the server; the link carries only the
+  public key. Reinstalling keeps the same keys, so existing
+  Reality links keep working.
+- **Dest / SNI:** the default dest is `www.google.com:443`
+  (SNI `www.google.com`). To make Reality traffic count against
+  a Facebook-only data bundle, set `REALITY_DEST` to a Facebook
+  domain (for example `www.facebook.com:443`) and `REALITY_SNI`
+  to `www.facebook.com` in `/etc/vpn/reality.conf`, then restart
+  Xray — the dest must answer a real TLS handshake, which both
+  www.google.com and www.facebook.com do (verified). Changing
+  the dest invalidates existing links (they carry the SNI), so
+  tell users to get a fresh link from the menu afterwards.
+- **Port:** TCP 8443 must be open in the cloud firewall too. On
+  Oracle Cloud add a TCP 8443 ingress rule (0.0.0.0/0, stateful)
+  to the Default Security List — the all-UDP rule does not cover
+  TCP, and no server-side iptables rule is needed (INPUT is
+  ACCEPT and the udp-custom DNAT is UDP-only). Juicity uses UDP
+  8443; TCP and UDP on the same number coexist without conflict.
+- **Clients:** import the link in **Hiddify, v2rayNG, NekoBox or
+  Streisand** (flow `xtls-rprx-vision`, security `reality`). It
+  does NOT work in DarkTunnel. Note: this is the least-tested
+  transport in the script — it is verified only up to the server
+  (Xray listens on TCP 8443 and passes `-test`). Test it from a
+  real phone before giving the link to users.
+
 ## 8. Troubleshooting
 
 ### The menu shows `(unknown)` for ISP

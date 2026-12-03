@@ -35,7 +35,7 @@ for rec in "$USERS_DIR"/*.json; do
 
     case "$SCOPE" in
         ssh)   [[ "$proto" == "ssh" ]] || continue ;;
-        xray)  [[ "$proto" =~ ^(vmess|vless|trojan|ssws)$ ]] || continue ;;
+        xray)  [[ "$proto" =~ ^(vmess|vless|trojan|ssws|reality)$ ]] || continue ;;
         zivpn) [[ "$proto" == "zivpn" ]] || continue ;;
     esac
 
@@ -46,7 +46,10 @@ for rec in "$USERS_DIR"/*.json; do
             rm -f "/root/accounts/$user.txt"
             echo "Expired: removed SSH user $user (expired $exp)."
             ;;
-        vmess|vless|trojan|ssws)
+        # Xray protocols: remove the client (by email = username) from
+        # every inbound carrying it. A "reality" user is a VLESS user,
+        # so xray_tags_for reality returns the vless tags.
+        vmess|vless|trojan|ssws|reality)
             xray_backup
             tmp=$(mktemp --suffix=.json)
             if jq --arg u "$user" \

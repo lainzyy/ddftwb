@@ -62,7 +62,10 @@ SERVICES = [
 # Xray inbound tags, exact, from CONTRACT.md
 XRAY_PROTOCOLS = {
     "vmess": ["vmess-ws-tls", "vmess-ws-nontls", "vmess-grpc", "vmess-mkcp"],
-    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3"],
+    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality"],
+    # Reality is a VLESS user: the same UUID works on every VLESS
+    # inbound (WS, gRPC, mKCP, XHTTP-H3 and Reality, TCP 8443).
+    "reality": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality"],
     "trojan": ["trojan-ws-tls", "trojan-grpc"],
     "ssws": ["ssws-ws-tls", "ssws-ws-nontls", "ssws-grpc"],
 }
@@ -346,7 +349,7 @@ def usage_rows():
     rows = []
     for username in sorted(records):
         rec = records[username]
-        if rec.get("protocol") not in ("ssh", "vmess", "vless", "trojan", "ssws"):
+        if rec.get("protocol") not in ("ssh", "vmess", "vless", "trojan", "ssws", "reality"):
             continue
         limit_gb = int(rec.get("data_limit_gb") or 0)
         used_gb = usage.get(username, 0) / 1073741824.0
@@ -673,7 +676,7 @@ def create_xray_user():
                 if inbound.get("tag") == tag:
                     settings = inbound.setdefault("settings", {})
                     clients = settings.setdefault("clients", [])
-                    field = "id" if protocol in ("vmess", "vless") else "password"
+                    field = "id" if protocol in ("vmess", "vless", "reality") else "password"
                     # Shadowsocks clients must carry their own "method":
                     # Xray does not inherit the inbound-level method for
                     # clients in the array, so a client without one makes
@@ -801,7 +804,7 @@ def edit_uuid():
                 continue
             for client in inbound.get("settings", {}).get("clients", []):
                 if client.get("email") == username:
-                    field = "id" if protocol in ("vmess", "vless") else "password"
+                    field = "id" if protocol in ("vmess", "vless", "reality") else "password"
                     client[field] = new_uuid
                     updated += 1
         if updated == 0:

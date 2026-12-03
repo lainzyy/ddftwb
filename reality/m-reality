@@ -1,0 +1,49 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - VLESS Reality menu (same layout as the TUIC menu).
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/reality ]] && DIR=/etc/autoscriptvpn/reality
+
+XR=$(systemctl is-active xray 2>/dev/null)
+if [[ "$XR" == "active" ]]; then XR="${GREEN}ONLINE${NC}"; else XR="${RED}OFFLINE${NC}"; fi
+TOTAL=$(list_users reality 2>/dev/null | grep -c . || echo 0)
+DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
+DEST=$(grep -oP '^REALITY_DEST="\K[^"]+' /etc/vpn/reality.conf 2>/dev/null || echo "www.google.com:443")
+SNI=$(grep -oP '^REALITY_SNI="\K[^"]+' /etc/vpn/reality.conf 2>/dev/null || echo "www.google.com")
+
+theme_banner "VLESS REALITY MENU"
+theme_section "INFO"
+printf " ${AQUA}DOMAIN${NC}      : %-25s\n" "$DOMAIN"
+printf " ${AQUA}STATUS${NC}      : %-25b\n" "$XR"
+printf " ${AQUA}TOTAL USER${NC}  : %-25s\n" "$TOTAL"
+printf " ${AQUA}TCP PORT${NC}    : %-25s\n" "8443"
+printf " ${AQUA}DEST${NC}        : %-25s\n" "$DEST"
+printf " ${AQUA}SNI${NC}         : %-25s\n" "$SNI"
+theme_end
+
+theme_section "MENU"
+echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} Add User        ${MAGENTA}❮${GOLD}5${MAGENTA}❯${NC} Check Member"
+echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} Trial User      ${MAGENTA}❮${GOLD}6${MAGENTA}❯${NC} Restart Service"
+echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Renew User      ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} Check Log"
+echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Delete User     ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} BACK"
+theme_end
+
+echo ""
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
+case $opt in
+1) bash "$DIR/add-reality.sh" ;;
+2) bash "$DIR/trial-reality.sh" ;;
+3) bash "$DIR/renew-reality.sh" ;;
+4) bash "$DIR/del-reality.sh" ;;
+5) bash "$DIR/list-reality.sh" ;;
+6) systemctl restart xray; echo ""; echo "Xray service restarted."; sleep 2; exec "$0" ;;
+7) journalctl -u xray --no-pager -n 50; echo ""; pause; exec "$0" ;;
+x) exec menu ;;
+*) echo "Invalid option!"; sleep 1; exec "$0" ;;
+esac

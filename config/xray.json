@@ -294,6 +294,28 @@
         }
       },
       "tag": "vless-xhttp-h3"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 8443,
+      "protocol": "vless",
+      "settings": {
+        "clients": [],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "reality",
+        "realitySettings": {
+          "show": false,
+          "dest": "__REALITY_DEST__",
+          "xver": 0,
+          "serverNames": ["__REALITY_SNI__"],
+          "privateKey": "__REALITY_PRIVATE_KEY__",
+          "shortIds": ["__REALITY_SHORT_ID__"]
+        }
+      },
+      "tag": "vless-reality"
     }
   ],
   "log": {

@@ -203,6 +203,7 @@ echo -e " ${MAGENTA}❮${GOLD}17${MAGENTA}❯${NC} ${WHITE}USAGE${NC}        ${M
 echo -e " ${MAGENTA}❮${GOLD}19${MAGENTA}❯${NC} ${WHITE}ANYTLS${NC}       ${MAGENTA}❮${GOLD}20${MAGENTA}❯${NC} ${WHITE}JUICITY${NC}"
 echo -e " ${MAGENTA}❮${GOLD}21${MAGENTA}❯${NC} ${WHITE}MIERU${NC}        ${MAGENTA}❮${GOLD}22${MAGENTA}❯${NC} ${WHITE}TUIC${NC}"
 echo -e " ${MAGENTA}❮${GOLD}23${MAGENTA}❯${NC} ${WHITE}IKEV2${NC}        ${MAGENTA}❮${GOLD}24${MAGENTA}❯${NC} ${WHITE}DNS BOOST${NC}"
+echo -e " ${MAGENTA}❮${GOLD}25${MAGENTA}❯${NC} ${WHITE}REALITY${NC}"
 echo -e " ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
 theme_end
 
@@ -250,6 +251,7 @@ case $menu in
 22) run_submenu m-tuic ;;
 23) run_submenu m-ikev2 ;;
 24) run_submenu m-dnsboost ;;
+25) run_submenu m-reality ;;
 x) exit 0 ;;
 *)
 echo -e "${RED}Invalid menu!${NC}"

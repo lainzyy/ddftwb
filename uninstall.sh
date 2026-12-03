@@ -103,7 +103,7 @@ rm -f /usr/local/bin/ws-dropbear.py /usr/local/bin/ws-stunnel.py
 rm -f /usr/local/bin/udp-custom /usr/local/bin/badvpn-udpgw
 rm -f /usr/local/bin/zivpn /usr/local/bin/dnstt-server
 rm -f /usr/local/bin/dns-router.py
-rm -f /etc/vpn/dnstt2.key /etc/vpn/dnstt2.pub /etc/vpn/dnsboost.conf
+rm -f /etc/vpn/dnstt2.key /etc/vpn/dnstt2.pub /etc/vpn/dnsboost.conf /etc/vpn/reality.conf
 
 # ---------- remove iptables rules we added ----------
 info "Removing firewall rules..."

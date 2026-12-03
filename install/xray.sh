@@ -116,6 +116,77 @@ if [[ -z "${MKCP_SEED:-}" ]]; then
     printf 'MKCP_SEED=%s\n' "$MKCP_SEED" > /etc/vpn/mkcp.conf
     chmod 600 /etc/vpn/mkcp.conf
 fi
+# REALITY keypair: X25519 keys for the VLESS Reality inbound (TCP 8443).
+# Generated once, stored in /etc/vpn/reality.conf (600), reused on every
+# reinstall so existing Reality links keep working. The private key is
+# NEVER printed in full and NEVER committed to the repo — only the
+# public key is shown to clients (menu / account display).
+# dest/sni default to www.google.com (the site whose TLS handshake the
+# server mimics). They can be changed to a Facebook domain in
+# /etc/vpn/reality.conf if the traffic should count against a
+# Facebook-only bundle — the dest must answer a real TLS handshake
+# (verified live: both www.google.com and www.facebook.com answer).
+REALITY_DEST="www.google.com:443"
+REALITY_SNI="www.google.com"
+if [[ -s /etc/vpn/reality.conf ]]; then
+    _rv=$(grep "^REALITY_PRIVATE_KEY=" /etc/vpn/reality.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]' | tr -d '"')
+    [[ -n "$_rv" ]] && REALITY_PRIVKEY="$_rv"
+    _rv=$(grep "^REALITY_PUBLIC_KEY=" /etc/vpn/reality.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]' | tr -d '"')
+    [[ -n "$_rv" ]] && REALITY_PUBKEY="$_rv"
+    _rv=$(grep "^REALITY_SHORT_ID=" /etc/vpn/reality.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]' | tr -d '"')
+    [[ -n "$_rv" ]] && REALITY_SHORTID="$_rv"
+    _rv=$(grep "^REALITY_DEST=" /etc/vpn/reality.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]' | tr -d '"')
+    [[ -n "$_rv" ]] && REALITY_DEST="$_rv"
+    _rv=$(grep "^REALITY_SNI=" /etc/vpn/reality.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]' | tr -d '"')
+    [[ -n "$_rv" ]] && REALITY_SNI="$_rv"
+fi
+if [[ -z "${REALITY_PRIVKEY:-}" ]]; then
+    if command -v xray >/dev/null 2>&1; then
+        _rk=$(xray x25519 2>/dev/null || true)
+        REALITY_PRIVKEY=$(printf '%s' "$_rk" | awk -F': ' '/^PrivateKey/{print $2}' | tr -d '[:space:]')
+        REALITY_PUBKEY=$(printf '%s' "$_rk" | awk '/PublicKey/{print $NF}' | tr -d '[:space:]')
+    fi
+    if [[ -z "${REALITY_PRIVKEY:-}" ]]; then
+        # Fallback: a 32-byte random key, base64url-encoded (no padding).
+        REALITY_PRIVKEY=$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')
+        REALITY_PUBKEY=$(xray x25519 -i "$REALITY_PRIVKEY" 2>/dev/null | awk '/PublicKey/{print $NF}' | tr -d '[:space:]')
+    fi
+    REALITY_SHORTID=$(tr -dc 'a-f0-9' < /dev/urandom | head -c 8)
+    cat > /etc/vpn/reality.conf <<EOF
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+REALITY_PRIVATE_KEY="$REALITY_PRIVKEY"
+REALITY_PUBLIC_KEY="$REALITY_PUBKEY"
+REALITY_SHORT_ID="$REALITY_SHORTID"
+REALITY_DEST="$REALITY_DEST"
+REALITY_SNI="$REALITY_SNI"
+REALITY_PORT="8443"
+EOF
+    chmod 600 /etc/vpn/reality.conf
+fi
+# Repair a partial reality.conf (key present but public key / short ID
+# missing): derive the public key from the private key, generate a
+# short ID, and save both back so the config never has empty values.
+if [[ -n "${REALITY_PRIVKEY:-}" ]]; then
+    if [[ -z "${REALITY_PUBKEY:-}" ]] && command -v xray >/dev/null 2>&1; then
+        REALITY_PUBKEY=$(xray x25519 -i "$REALITY_PRIVKEY" 2>/dev/null | awk '/PublicKey/{print $NF}' | tr -d '[:space:]')
+    fi
+    if [[ -z "${REALITY_SHORTID:-}" ]]; then
+        REALITY_SHORTID=$(tr -dc 'a-f0-9' < /dev/urandom | head -c 8)
+    fi
+    if ! grep -q "^REALITY_PUBLIC_KEY=" /etc/vpn/reality.conf 2>/dev/null || \
+       ! grep -q "^REALITY_SHORT_ID=" /etc/vpn/reality.conf 2>/dev/null; then
+        {
+            printf '# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.\n'
+            printf 'REALITY_PRIVATE_KEY="%s"\n' "$REALITY_PRIVKEY"
+            printf 'REALITY_PUBLIC_KEY="%s"\n' "${REALITY_PUBKEY:-}"
+            printf 'REALITY_SHORT_ID="%s"\n' "$REALITY_SHORTID"
+            printf 'REALITY_DEST="%s"\n' "$REALITY_DEST"
+            printf 'REALITY_SNI="%s"\n' "$REALITY_SNI"
+            printf 'REALITY_PORT="8443"\n'
+        } > /etc/vpn/reality.conf
+        chmod 600 /etc/vpn/reality.conf
+    fi
+fi
 # Save the current Xray clients BEFORE the template overwrites them —
 # the merge below puts them back. Without this, a reinstall (e.g. via
 # the updater) wipes every V2Ray user. Found live 2026-12-03.
@@ -125,7 +196,12 @@ if command -v jq >/dev/null 2>&1 && [[ -f /etc/xray/config.json ]] \
     OLD_XRAY_CFG=$(mktemp --suffix=.json)
     cp -f /etc/xray/config.json "$OLD_XRAY_CFG"
 fi
-sed -e "s/__DOMAIN__/$domain/g" -e "s/__MKCP_SEED__/$MKCP_SEED/g" "$BASE_DIR/config/xray.json" > /etc/xray/config.json
+sed -e "s/__DOMAIN__/$domain/g" -e "s/__MKCP_SEED__/$MKCP_SEED/g" \
+    -e "s|__REALITY_PRIVATE_KEY__|${REALITY_PRIVKEY:-}|g" \
+    -e "s|__REALITY_SHORT_ID__|${REALITY_SHORTID:-}|g" \
+    -e "s|__REALITY_DEST__|${REALITY_DEST:-www.google.com:443}|g" \
+    -e "s|__REALITY_SNI__|${REALITY_SNI:-www.google.com}|g" \
+    "$BASE_DIR/config/xray.json" > /etc/xray/config.json
 sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" > /etc/nginx/conf.d/xray.conf
 chmod 644 /etc/xray/config.json /etc/nginx/conf.d/xray.conf
 # Regenerating xray.conf from the template wipes the /panel/ location
@@ -159,6 +235,8 @@ if [[ -n "${OLD_XRAY_CFG:-}" && -f "$OLD_XRAY_CFG" ]]; then
             elif .tag == "vmess-mkcp" then
                 .settings.clients = ($oldclients["vmess-ws-tls"] // [])
             elif (.tag == "vless-mkcp" or .tag == "vless-xhttp-h3") then
+                .settings.clients = ($oldclients["vless-ws-tls"] // [])
+            elif .tag == "vless-reality" then
                 .settings.clients = ($oldclients["vless-ws-tls"] // [])
             else . end
         )
@@ -219,6 +297,7 @@ Xray VLESS None TLS : 80
 Xray VLESS gRPC     : 443
 Xray Trojan TLS     : 443
 Xray Trojan gRPC    : 443
+Xray VLESS Reality : 8443 (TCP, REALITY + Vision)
 Xray Shadowsocks WS TLS     : 443
 Xray Shadowsocks WS None TLS: 80
 Xray Shadowsocks gRPC       : 443

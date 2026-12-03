@@ -49,7 +49,10 @@ SERVICES = [
 
 XRAY_PROTOCOLS = {
     "vmess": ["vmess-ws-tls", "vmess-ws-nontls", "vmess-grpc", "vmess-mkcp"],
-    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3"],
+    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality"],
+    # Reality is a VLESS user: the same UUID works on every VLESS
+    # inbound (WS, gRPC, mKCP, XHTTP-H3 and Reality, TCP 8443).
+    "reality": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality"],
     "trojan": ["trojan-ws-tls", "trojan-grpc"],
     "ssws": ["ssws-ws-tls", "ssws-ws-nontls", "ssws-grpc"],
 }
@@ -777,7 +780,7 @@ def finish_create(chat_id, message_id):
             if inbound.get("tag") == tag:
                 settings = inbound.setdefault("settings", {})
                 clients = settings.setdefault("clients", [])
-                field = "id" if protocol in ("vmess", "vless") else "password"
+                field = "id" if protocol in ("vmess", "vless", "reality") else "password"
                 # Shadowsocks clients must carry their own "method":
                 # Xray does not inherit the inbound-level method for
                 # clients in the array, so a client without one makes
@@ -875,7 +878,7 @@ def finish_uuid_edit(chat_id, message_id):
             continue
         for client in inbound.get("settings", {}).get("clients", []):
             if client.get("email") == username:
-                field = "id" if protocol in ("vmess", "vless") else "password"
+                field = "id" if protocol in ("vmess", "vless", "reality") else "password"
                 client[field] = new_uuid
                 updated += 1
     if updated == 0:

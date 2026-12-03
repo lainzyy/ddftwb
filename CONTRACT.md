@@ -56,17 +56,24 @@ Real measured usage only, never estimated. Two real sources:
   Inbound tags (exact, do not change): vmess-ws-tls (port 23456), vmess-ws-nontls
   (23457), vmess-grpc (31234), vless-ws-tls (14016), vless-ws-nontls (14017),
   vless-grpc (24456), trojan-ws-tls (25432), trojan-grpc (33456),
-  ssws-ws-tls (30300), ssws-ws-nontls (30301), ssws-grpc (30310).
+  ssws-ws-tls (30300), ssws-ws-nontls (30301), ssws-grpc (30310),
+  vless-reality (8443, TCP, REALITY + XTLS Vision).
   Client identity: VMess/VLESS client field "id" (UUID), "email" = username.
   Trojan client field "password" (UUID), "email" = username. Shadowsocks client
   field "password" (UUID), "email" = username.
 - Domain file: /etc/xray/domain (single line). Public IP cache: /etc/autoscriptvpn/cache/ip
 - User records (single source of truth for metadata): /etc/vpn/users/<username>.json
-  {"username": "...", "protocol": "vmess|vless|trojan|ssws|ssh|wireguard|zivpn",
+  {"username": "...", "protocol": "vmess|vless|trojan|ssws|reality|ssh|wireguard|zivpn",
    "uuid": "<uuid or empty>", "expiry": "YYYY-MM-DD or \"unlimited\"",
    "data_limit_gb": 0 (=unlimited), "conn_limit": 0 (=unlimited),
    "created": "YYYY-MM-DD"}
   One record per username. For Xray users the username == client "email".
+  A "reality" user is a VLESS user (same UUID, same record shape);
+  it works on every VLESS inbound, including vless-reality (TCP
+  8443). Reality settings live in /etc/vpn/reality.conf (600):
+  REALITY_PRIVATE_KEY, REALITY_PUBLIC_KEY, REALITY_SHORT_ID,
+  REALITY_DEST, REALITY_SNI, REALITY_PORT. The private key is
+  never printed, never committed, and never sent anywhere.
   SSH users also have a system account and a details file /root/accounts/<user>.txt.
 - Web UI config: /etc/vpn/webui.conf (mode 600), KEY=VALUE lines:
   WEBUI_USER, WEBUI_PASS_HASH (werkzeug generate_password_hash),

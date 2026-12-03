@@ -109,6 +109,7 @@ screen -S setup ./setup.sh
 | VMess-mKCP     | 16491 (UDP) |
 | VLESS-mKCP     | 16492 (UDP) |
 | VLESS-XHTTP-H3 | 16493 (UDP, QUIC) |
+| VLESS Reality  | 8443 (TCP, REALITY + XTLS Vision) |
 | SlowDNS        | 53 (UDP, redirected to 5300) |
 | DNS Boost      | 53 (UDP, router on 5300: old tunnel 5302, new tunnel 5301, SOCKS 10808 localhost) |
 
@@ -129,6 +130,24 @@ Menu 24 (DNS BOOST) → Show Client Config prints the ready Hiddify JSON
 same boxed style as the V2Ray accounts, and saves it to
 `/root/accounts/dnsboost-hiddify.json` for easy copy into Hiddify.
 `dnsboost/rollback.sh` restores the old tunnel only.
+
+## VLESS Reality — the strongest DPI evasion (TCP 8443)
+
+REALITY makes the server's TLS handshake indistinguishable from
+a connection to a popular site (default www.google.com): no
+certificate of its own is presented, so DPI cannot tell a proxy
+is running there at all — only clients with the server's X25519
+public key get in. It runs on its own dedicated port, TCP **8443**
+(HAProxy owns 443), with XTLS Vision flow. Every VLESS user
+automatically gets a Reality link (same UUID), and menu 25
+(REALITY) manages Reality users. Keys live in
+`/etc/vpn/reality.conf` (600) and survive reinstalls; the dest
+can be set to a Facebook domain so the traffic counts against a
+Facebook-only bundle. Import the link in **Hiddify, v2rayNG,
+NekoBox or Streisand** (NOT DarkTunnel). TCP 8443 must also be
+opened in the cloud firewall (Oracle Cloud: Default Security
+List). Not yet tested from a real client — test from a phone
+first. See INSTALL.md section 7.
 
 ## What changed vs AutoscriptXRAY
 

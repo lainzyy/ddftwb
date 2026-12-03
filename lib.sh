@@ -61,6 +61,7 @@ list_users() {
     case "$proto" in
         vmess) tag_prefix="vmess" ;;
         vless) tag_prefix="vless" ;;
+        reality) tag_prefix="vless-reality" ;;
         trojan) tag_prefix="trojan" ;;
         ssws) tag_prefix="ssws" ;;
         ssh) tag_prefix="ssh" ;;
@@ -161,10 +162,15 @@ xray_apply() {
 }
 
 # xray_tags_for PROTOCOL -> space-separated inbound tags
+# Every VLESS user is automatically available over Reality too: the
+# "vless-reality" inbound is part of the vless set, so one _jq_add
+# puts the same UUID on WS, gRPC, mKCP, XHTTP-H3 and Reality. A
+# "reality" user is a VLESS user whose record says so — same tags.
 xray_tags_for() {
     case "$1" in
         vmess)  echo "vmess-ws-tls vmess-ws-nontls vmess-grpc vmess-mkcp" ;;
-        vless)  echo "vless-ws-tls vless-ws-nontls vless-grpc vless-mkcp vless-xhttp-h3" ;;
+        vless)  echo "vless-ws-tls vless-ws-nontls vless-grpc vless-mkcp vless-xhttp-h3 vless-reality" ;;
+        reality) xray_tags_for vless ;;
         trojan) echo "trojan-ws-tls trojan-grpc" ;;
         ssws)   echo "ssws-ws-tls ssws-ws-nontls ssws-grpc" ;;
         *)      echo "" ;;
@@ -173,7 +179,7 @@ xray_tags_for() {
 
 # xray_client_field PROTOCOL -> client identity field ("id" or "password")
 xray_client_field() {
-    case "$1" in vmess|vless) echo "id" ;; *) echo "password" ;; esac
+    case "$1" in vmess|vless|reality) echo "id" ;; *) echo "password" ;; esac
 }
 
 # ---------- pause ----------

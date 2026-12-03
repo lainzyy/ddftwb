@@ -179,9 +179,13 @@ xray_renew_user() {
     echo "Renew $user: $old_exp -> $new_exp (+$days days)?"
     read -rp "Type YES to confirm: " confirm
     [[ "$confirm" == "YES" ]] || { echo "Cancelled."; return 1; }
-    local uuid gb conn
+    local uuid gb conn keep_proto
     uuid=$(user_field "$user" uuid); gb=$(user_field "$user" data_limit_gb); conn=$(user_field "$user" conn_limit)
-    user_record "$user" "$proto" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}"
+    # Keep the protocol the record already has (a VLESS user renewed
+    # from the Reality menu stays "vless" — the record is metadata,
+    # the user keeps every inbound either way).
+    keep_proto=$(user_field "$user" protocol); [[ -n "$keep_proto" ]] || keep_proto="$proto"
+    user_record "$user" "$keep_proto" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}"
     theme_ok "Renewed: $user now expires $new_exp."
 }
 
@@ -217,9 +221,10 @@ xray_edit_uuid() {
         theme_err "Failed to update the UUID in the Xray config."
         return 1
     fi
-    local exp gb conn
+    local exp gb conn keep_proto
     exp=$(user_field "$user" expiry); gb=$(user_field "$user" data_limit_gb); conn=$(user_field "$user" conn_limit)
-    user_record "$user" "$proto" "$new_uuid" "${exp:-unlimited}" "${gb:-0}" "${conn:-0}"
+    keep_proto=$(user_field "$user" protocol); [[ -n "$keep_proto" ]] || keep_proto="$proto"
+    user_record "$user" "$keep_proto" "$new_uuid" "${exp:-unlimited}" "${gb:-0}" "${conn:-0}"
     echo ""
     theme_ok "UUID changed for $user (expiry and limits unchanged)."
     echo "  Old: $old_uuid"
@@ -243,6 +248,23 @@ xray_check_user() {
     echo "Online $proto users: $count"
 }
 
+# ---------- Reality helpers ----------
+# Reality settings live in /etc/vpn/reality.conf (600), written by
+# install/xray.sh and install/reality.sh. The PUBLIC key is shown to
+# clients (it is public by design); the private key is never printed.
+reality_conf() { grep -oP "^$1=\"\K[^\"]+" /etc/vpn/reality.conf 2>/dev/null || true; }
+reality_pubkey() { reality_conf REALITY_PUBLIC_KEY; }
+# reality_link USER UUID DOMAIN -> vless:// Reality link (Vision flow)
+reality_link() {
+    local user="$1" uuid="$2" domain="$3" pubkey sid sni
+    pubkey=$(reality_pubkey)
+    sid=$(reality_conf REALITY_SHORT_ID)
+    sni=$(reality_conf REALITY_SNI)
+    [[ -n "$pubkey" && -n "$sid" && -n "$sni" ]] || return 1
+    printf 'vless://%s@%s:8443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=%s&fp=chrome&pbk=%s&sid=%s&type=tcp#%s' \
+        "$uuid" "$domain" "$sni" "$pubkey" "$sid" "$user"
+}
+
 # ---------- links ----------
 # Account display, same layout as the old AutoscriptXRAY scripts:
 # a 35-wide colour-135 rule, a highlighted title bar, the account
@@ -256,6 +278,7 @@ xray_show_links() {
     case "$proto" in
         vmess)  title='        XRAY VMESS ACCOUNT       ' ;;
         vless)  title='        XRAY VLESS ACCOUNT       ' ;;
+        reality) title='    XRAY VLESS REALITY ACCOUNT    ' ;;
         trojan) title='       XRAY Trojan ACCOUNT       ' ;;
         ssws)   title='      Shadowsocks ACCOUNT        ' ;;
     esac
@@ -311,9 +334,10 @@ xray_show_links() {
             echo -e "Port gRPC      : 443"
             echo -e "Port mKCP      : 16492 (UDP)"
             echo -e "Port XHTTP-H3  : 16493 (UDP)"
+            echo -e "Port Reality   : 8443 (TCP)"
             echo -e "UUID           : $uuid"
             echo -e "Encryption     : none"
-            echo -e "Network        : ws / grpc / kcp / xhttp"
+            echo -e "Network        : ws / grpc / kcp / xhttp / reality"
             echo -e "Path           : /vless"
             echo -e "ServiceName    : vless-grpc"
             echo -e "$line"
@@ -331,6 +355,39 @@ xray_show_links() {
             echo -e "$line"
             echo -e "Link XHTTP-H3 (QUIC, v2rayNG / v2rayN / Hiddify) :"
             echo -e "vless://$uuid@$domain:16493?encryption=none&security=tls&sni=$domain&fp=chrome&alpn=h3&type=xhttp&mode=stream-one&path=%2Fvless-xhttp#$user"
+            echo -e "$line"
+            local rlink
+            rlink=$(reality_link "$user" "$uuid" "$domain" 2>/dev/null || true)
+            if [[ -n "$rlink" ]]; then
+                echo -e "Link Reality (TCP 8443, Hiddify / v2rayNG / NekoBox / Streisand) :"
+                echo -e "$rlink"
+                echo -e "$line"
+            fi
+            echo -e "Expired On     : $exp"
+            echo -e "$line"
+            ;;
+        reality)
+            local rlink2
+            rlink2=$(reality_link "$user" "$uuid" "$domain" 2>/dev/null || true)
+            echo -e "Remarks        : $user"
+            echo -e "Domain         : $domain"
+            echo -e "Port           : 8443 (TCP)"
+            echo -e "UUID           : $uuid"
+            echo -e "Encryption     : none"
+            echo -e "Flow           : xtls-rprx-vision"
+            echo -e "Security       : reality"
+            echo -e "SNI            : $(reality_conf REALITY_SNI)"
+            echo -e "Dest           : $(reality_conf REALITY_DEST)"
+            echo -e "Public Key     : $(reality_pubkey)"
+            echo -e "Short ID       : $(reality_conf REALITY_SHORT_ID)"
+            echo -e "Network        : tcp (REALITY)"
+            echo -e "$line"
+            echo -e "Link Reality (Hiddify / v2rayNG / NekoBox / Streisand — NOT DarkTunnel) :"
+            if [[ -n "$rlink2" ]]; then
+                echo -e "$rlink2"
+            else
+                echo -e "(Reality is not configured — run install/reality.sh)"
+            fi
             echo -e "$line"
             echo -e "Expired On     : $exp"
             echo -e "$line"
