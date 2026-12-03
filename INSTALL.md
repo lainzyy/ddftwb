@@ -216,6 +216,95 @@ unaffected. Add users from the AnyTLS menu; each user gets an
 Note: the SNI is the subdomain, not a front domain, so AnyTLS
 traffic uses main data, not a Facebook-only bundle.
 
+### Juicity (QUIC/UDP, port 8443 UDP)
+
+Juicity is installed by default (menu option **20**). It is a
+QUIC-based proxy like Hysteria2, but simpler and lighter. It is
+UDP-only on port 8443 (Hysteria2 already occupies UDP 443), reuses
+the same Let's Encrypt certificate as Xray, and authenticates with
+a per-user UUID + password. Add users from the Juicity menu; each
+user gets a `juicity://` link to import into **Shadowrocket,
+NekoBox or Stash** (it does NOT work in DarkTunnel, sing-box or
+Clash Meta). Note: upstream Juicity is dormant (latest v0.5.0,
+June 2025, no commits since) — the binary still works, but do not
+expect upstream fixes. The SNI must match the server certificate
+(the main domain), so Juicity uses main data, not a Facebook-only
+bundle.
+
+### Mieru (obfuscated, port 9443 TCP)
+
+Mieru is installed by default (menu option **21**, server binary
+`mita`). It is an obfuscation protocol whose traffic looks like
+random data, so DPI cannot classify it as a VPN — the strongest
+stealth of all protocols here. It runs on TCP port 9443, needs no
+TLS certificate, no domain and no SNI, so it cannot use the
+Facebook-bundle SNI trick (its traffic carries no SNI at all).
+Add users from the Mieru menu; each user gets a `mierus://` link
+to import into the **official Mieru app or Clash Meta**. Note:
+Mieru keys are time-derived — the client and server clocks must
+agree within 4 minutes or nothing connects, so the installer
+enables NTP (systemd-timesyncd). Mieru has no official armv7
+build; on armv7 servers the installer skips it.
+
+### TUIC (QUIC/UDP, port 9443 UDP)
+
+TUIC is installed by default (menu option **22**). It is a
+QUIC-based proxy (v5) implemented as a sing-box inbound — the same
+sing-box instance and Let's Encrypt certificate as AnyTLS, just a
+second inbound on UDP 9443. It authenticates with a per-user UUID
++ password. Add users from the TUIC menu; each user gets a
+`tuic://` link to import into **Hiddify, NekoBox, sing-box,
+Clash Meta, Streisand or Shadowrocket** (it does NOT work in
+DarkTunnel). The SNI must match the server certificate (the main
+domain), so TUIC uses main data, not a Facebook-only bundle.
+
+### IKEv2/IPsec (UDP 500 + 4500, no app needed)
+
+IKEv2 is installed by default (menu option **23**, server:
+StrongSwan). It is the only protocol here that needs **no app at
+all**: iOS, Android, Windows and macOS all have a native IKEv2
+client built in — add the VPN in the system settings with the
+server domain, a Remote ID equal to the domain, and the username
++ password from the menu. Auth is server certificate +
+EAP-MSCHAPv2 username/password (no PSK). Note: iOS rejects ECDSA
+certificates, and the main Let's Encrypt cert is ECC, so the
+installer issues a **separate RSA certificate** for the same
+domain and installs it for StrongSwan (with a renewal hook).
+IKEv2 has no SNI, so it cannot use a Facebook-only bundle — it
+uses main data. Client pool: 10.10.10.0/24.
+
+### VLESS / VMess over mKCP (UDP 16491 / 16492)
+
+mKCP is a UDP transport for VMess and VLESS that simulates TCP
+with fast retransmits — it trades extra bandwidth for lower
+latency, so it is best on lossy networks. It is built into Xray:
+every VMess/VLESS user is automatically available over mKCP too
+(the same UUID works on the WS, gRPC and mKCP inbounds), and the
+account display prints the mKCP link alongside the others.
+VMess-mKCP is UDP **16491**, VLESS-mKCP is UDP **16492**, both with
+TLS (reusing the Let's Encrypt cert) and a shared mask password
+(stored in `/etc/vpn/mkcp.conf`). Import the link in **v2rayNG,
+v2rayN or Hiddify** (it does NOT work in DarkTunnel, NekoBox or
+sing-box). Note: mKCP uses noticeably more data than TCP/WS for
+the same transfer — use it as a second endpoint next to a TCP one,
+not the only one.
+
+### VLESS over XHTTP-H3 (QUIC, UDP 16493)
+
+XHTTP stream-one + HTTP/3 is Xray's replacement for the old
+standalone QUIC transport, which was **removed from Xray in
+v24.9.30** — a plain `type=quic` inbound does not exist in Xray
+26.x. HTTP/3 *is* QUIC under the hood, so this is still a QUIC
+transport, wrapped in HTTP/3. It is built into Xray: every VLESS
+user is automatically available over XHTTP-H3 too (UDP **16493**,
+TLS with the Let's Encrypt cert, ALPN h3), and the account display
+prints the link. Import it in **v2rayNG, v2rayN or Hiddify** (it
+does NOT work in DarkTunnel, NekoBox or sing-box). Note: this is
+the least-tested transport here — the official example terminates
+QUIC in nginx, but this server lets Xray listen directly on the
+UDP port. If a client cannot connect over H3, use the WS or mKCP
+link for the same user.
+
 ## 8. Troubleshooting
 
 ### The menu shows `(unknown)` for ISP

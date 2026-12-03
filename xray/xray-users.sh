@@ -265,20 +265,23 @@ xray_show_links() {
     echo -e "$line"
     case "$proto" in
         vmess)
-            local j1 j2 j3
+            local j1 j2 j3 j4 mkcp_seed
+            mkcp_seed=$(grep "^MKCP_SEED=" /etc/vpn/mkcp.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]')
             j1=$(printf '{"v":"2","ps":"%s","add":"%s","port":"443","id":"%s","aid":"0","net":"ws","type":"none","host":"%s","path":"/vmess","tls":"tls","sni":"%s"}' "$user" "$domain" "$uuid" "$domain" "$domain")
             j2=$(printf '{"v":"2","ps":"%s","add":"%s","port":"80","id":"%s","aid":"0","net":"ws","type":"none","host":"%s","path":"/vmess","tls":"none"}' "$user" "$domain" "$uuid" "$domain")
             j3=$(printf '{"v":"2","ps":"%s","add":"%s","port":"443","id":"%s","aid":"0","net":"grpc","type":"gun","host":"%s","path":"vmess-grpc","tls":"tls","sni":"%s"}' "$user" "$domain" "$uuid" "$domain" "$domain")
+            j4=$(printf '{"v":"2","ps":"%s","add":"%s","port":"16491","id":"%s","aid":"0","scy":"auto","net":"kcp","type":"none","host":"","path":"%s","tls":"tls","sni":"%s","alpn":"h2,http/1.1","fp":"chrome"}' "$user" "$domain" "$uuid" "$mkcp_seed" "$domain")
             echo -e "Remarks        : $user"
             echo -e "Domain         : $domain"
             echo -e "Wildcard       : (bug.com).$domain"
             echo -e "Port TLS       : 443"
             echo -e "Port none TLS  : 80"
             echo -e "Port gRPC      : 443"
+            echo -e "Port mKCP      : 16491 (UDP)"
             echo -e "UUID           : $uuid"
             echo -e "Alter ID       : 0"
             echo -e "Encryption     : auto"
-            echo -e "Network        : ws / grpc"
+            echo -e "Network        : ws / grpc / kcp"
             echo -e "Path           : /vmess"
             echo -e "ServiceName    : vmess-grpc"
             echo -e "$line"
@@ -291,19 +294,26 @@ xray_show_links() {
             echo -e "Link gRPC      :"
             echo -e "vmess://$(printf '%s' "$j3" | base64 -w 0)"
             echo -e "$line"
+            echo -e "Link mKCP (UDP, v2rayNG / v2rayN / Hiddify) :"
+            echo -e "vmess://$(printf '%s' "$j4" | base64 -w 0)"
+            echo -e "$line"
             echo -e "Expired On     : $exp"
             echo -e "$line"
             ;;
         vless)
+            local mkcp_seed
+            mkcp_seed=$(grep "^MKCP_SEED=" /etc/vpn/mkcp.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]')
             echo -e "Remarks        : $user"
             echo -e "Domain         : $domain"
             echo -e "Wildcard       : (bug.com).$domain"
             echo -e "Port TLS       : 443"
             echo -e "Port none TLS  : 80"
             echo -e "Port gRPC      : 443"
+            echo -e "Port mKCP      : 16492 (UDP)"
+            echo -e "Port XHTTP-H3  : 16493 (UDP)"
             echo -e "UUID           : $uuid"
             echo -e "Encryption     : none"
-            echo -e "Network        : ws / grpc"
+            echo -e "Network        : ws / grpc / kcp / xhttp"
             echo -e "Path           : /vless"
             echo -e "ServiceName    : vless-grpc"
             echo -e "$line"
@@ -315,6 +325,12 @@ xray_show_links() {
             echo -e "$line"
             echo -e "Link gRPC      :"
             echo -e "vless://$uuid@$domain:443?encryption=none&security=tls&sni=$domain&type=grpc&serviceName=vless-grpc#$user"
+            echo -e "$line"
+            echo -e "Link mKCP (UDP, v2rayNG / v2rayN / Hiddify) :"
+            echo -e "vless://$uuid@$domain:16492?encryption=none&security=tls&sni=$domain&fp=chrome&type=kcp&seed=$mkcp_seed&headerType=none#$user"
+            echo -e "$line"
+            echo -e "Link XHTTP-H3 (QUIC, v2rayNG / v2rayN / Hiddify) :"
+            echo -e "vless://$uuid@$domain:16493?encryption=none&security=tls&sni=$domain&fp=chrome&alpn=h3&type=xhttp&mode=stream-one&path=%2Fvless-xhttp#$user"
             echo -e "$line"
             echo -e "Expired On     : $exp"
             echo -e "$line"

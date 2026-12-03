@@ -36,6 +36,12 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | SlowDNS     | DNSTT DNS tunnelling, UDP 53                                                                |
 | Hysteria2   | Hysteria2 (QUIC/UDP) on UDP 443, same TLS certificate as Xray, per-user passwords, `hysteria2://` links |
 | AnyTLS      | AnyTLS (TLS) on TCP 443 via HAProxy, dedicated subdomain SNI, sing-box server, per-user passwords, `anytls://` links |
+| Juicity     | Juicity (QUIC/UDP) on UDP 8443, same TLS certificate as Xray, per-user UUID + password, `juicity://` links (Shadowrocket / NekoBox / Stash) |
+| Mieru       | Mieru (obfuscated, looks like random data) on TCP 9443, no certificate, no SNI, per-user passwords, `mierus://` links (official Mieru app / Clash Meta) |
+| TUIC        | TUIC v5 (QUIC/UDP) on UDP 9443, sing-box inbound (same instance as AnyTLS), per-user UUID + password, `tuic://` links (Hiddify / NekoBox / sing-box / Clash Meta) |
+| IKEv2       | IKEv2/IPsec (StrongSwan) on UDP 500 + 4500, native client in iOS / Android / Windows / macOS, no app needed, username + password |
+| mKCP        | VMess/VLESS over mKCP (UDP) — VMess 16491, VLESS 16492, TLS + shared mask, `v2rayNG / v2rayN / Hiddify` |
+| XHTTP-H3    | VLESS over XHTTP stream-one + HTTP/3 (QUIC) on UDP 16493, `v2rayNG / v2rayN / Hiddify` |
 | UDP Tunnel  | UDP Custom, ZIVPN UDP, BadVPN UDPGW                                                         |
 | HAProxy     | Internal front door: SNI routing on 443, path routing on 80                                |
 | Management  | Backup, Domain Manager, Speedtest, Service Checker, Usage Monitoring (GB per user), One-command Update, Telegram Notifications (limits & expiry) |
@@ -95,6 +101,13 @@ screen -S setup ./setup.sh
 | ZiVPN          | 5667 (UDP) |
 | Hysteria2      | 443 (UDP, QUIC — shares the port number with TCP 443, no conflict) |
 | AnyTLS         | 443 (TCP, via HAProxy, dedicated subdomain SNI) |
+| Juicity        | 8443 (UDP, QUIC) |
+| Mieru          | 9443 (TCP, obfuscated) |
+| TUIC           | 9443 (UDP, QUIC) |
+| IKEv2          | 500 + 4500 (UDP) |
+| VMess-mKCP     | 16491 (UDP) |
+| VLESS-mKCP     | 16492 (UDP) |
+| VLESS-XHTTP-H3 | 16493 (UDP, QUIC) |
 | SlowDNS        | 53 (UDP, redirected to 5300) |
 
 ## What changed vs AutoscriptXRAY
@@ -157,6 +170,26 @@ screen -S setup ./setup.sh
   ALPN, so HAProxy could not tell them apart. Per-user passwords,
   managed from menu option 19, with `anytls://` links. The SNI is the
   subdomain, so AnyTLS uses main data, not a Facebook-only bundle.
+- **Juicity, Mieru, TUIC, IKEv2, mKCP, XHTTP-H3.** Six more protocols,
+  all installed by default. **Juicity** (menu 20) is a QUIC/UDP proxy
+  on UDP 8443 with per-user UUID + password and `juicity://` links
+  (Shadowrocket / NekoBox / Stash). **Mieru** (menu 21) is an
+  obfuscation protocol on TCP 9443 whose traffic looks like random
+  data — the strongest stealth here; no certificate, no SNI, so it
+  cannot use a Facebook-only bundle (official Mieru app / Clash
+  Meta). **TUIC** (menu 22) is a QUIC/UDP proxy on UDP 9443 as a
+  sing-box inbound, sharing the AnyTLS instance and certificate
+  (Hiddify / NekoBox / sing-box / Clash Meta). **IKEv2/IPsec**
+  (menu 23, StrongSwan) needs no app at all — iOS, Android, Windows
+  and macOS have a native IKEv2 client; it uses a separate RSA
+  certificate (iOS rejects the main ECC cert) and UDP 500 + 4500.
+  **mKCP** adds VMess (UDP 16491) and VLESS (UDP 16492) inbounds to
+  Xray — every VMess/VLESS user works over mKCP automatically, with
+  the link printed in the account display (v2rayNG / v2rayN /
+  Hiddify). **XHTTP-H3** adds a VLESS-over-HTTP/3 inbound (UDP
+  16493) — Xray's replacement for the old standalone QUIC transport,
+  which was removed in Xray v24.9.30. All six are documented with
+  their app in [INSTALL.md](INSTALL.md) section 7.
 - **One-command update.** Tools → Update AutoVPN-Pro downloads the
   latest release, backs up the current install, and replaces the
   scripts in `/etc/autoscriptvpn` — users, configs and certificates

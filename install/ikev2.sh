@@ -1,0 +1,193 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - install/ikev2.sh
+#  Installs IKEv2/IPsec (StrongSwan) on UDP 500 + 4500.
+#
+#  IKEv2 is the only protocol here that needs NO app at
+#  all: iOS, Android, Windows and macOS all have a native
+#  IKEv2 client built in. Auth is server certificate + EAP-
+#  MSCHAPv2 username/password (no PSK — Windows' native
+#  IKEv2 client does not support PSK).
+#
+#  CRITICAL — the RSA certificate: iOS IKEv2 clients often
+#  silently reject ECDSA certificates. The project's main
+#  Let's Encrypt cert is ECC (acme.sh --ecc), so IKEv2
+#  needs a SEPARATE RSA Let's Encrypt cert for the same
+#  domain, issued with acme.sh (no --ecc) and installed to
+#  /etc/ipsec.d/certs/ + /etc/ipsec.d/private/. A renewal
+#  deploy-hook re-copies it on every renewal.
+#
+#  Users live in /etc/ikev2/users.db (lines: "username
+#  password expiry"); ikev2/rebuild-config.sh regenerates
+#  /etc/ipsec.secrets from it. Adding a user needs NO
+#  restart — `ipsec rereadsecrets` reloads the secrets
+#  live. Expiry is enforced by the project's own tooling
+#  (check-limits.sh removes expired users), same as the
+#  other protocols.
+#
+#  CRITICAL iptables note: UDP 500 and UDP 4500 both fall
+#  inside the udp-custom catch-all DNAT (UDP 1:7299), so
+#  ACCEPT rules for both must sit BEFORE the DNAT in
+#  PREROUTING — the same bug already found live with
+#  Hysteria2 443 / ZiVPN 5667 / WireGuard 51820 / OpenVPN
+#  1194 (v2.21). IKEv2 also needs MASQUERADE for the client
+#  pool 10.10.10.0/24 and a TCPMSS clamp (MTU/MSS fix).
+#
+#  Binary: StrongSwan 5.9.13 from apt (amd64/arm64/armhf).
+# ==========================================================
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install/common.sh"
+
+[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+
+DOMAIN=$(cat /etc/xray/domain 2>/dev/null || cat /root/domain 2>/dev/null || echo "")
+[[ -n "$DOMAIN" ]] || { err "Main domain not found (/etc/xray/domain). Install Xray first."; exit 1; }
+
+step "Installing IKEv2/IPsec (StrongSwan)..."
+run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
+
+systemctl stop strongswan-starter >/dev/null 2>&1 || true
+
+run_with_progress "Installing StrongSwan" apt-get install -y strongswan strongswan-starter strongswan-pki \
+  libcharon-extra-plugins libcharon-extauth-plugins libstrongswan-extra-plugins \
+  || { err "Failed to install StrongSwan."; exit 1; }
+
+# --- IP forwarding (required for the client pool) ---
+sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+grep -q "^net.ipv4.ip_forward=1" /etc/sysctl.conf 2>/dev/null || \
+    echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
+sysctl -p >/dev/null 2>&1 || true
+
+# --- RSA certificate (iOS-safe; the main cert is ECC) ---
+# Issue a separate RSA Let's Encrypt cert for the same domain.
+# acme.sh can hold both an ECC and an RSA cert for one domain.
+mkdir -p /etc/ipsec.d/certs /etc/ipsec.d/private /etc/ipsec.d/cacerts
+if [[ -f /etc/ipsec.d/certs/fullchain.pem ]] && \
+   openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -text 2>/dev/null | grep -q "DNS:$DOMAIN"; then
+    echo "RSA certificate already covers $DOMAIN."
+else
+    step "Issuing an RSA certificate for $DOMAIN (IKEv2 needs RSA; the main cert is ECC)..."
+    if [[ -x ~/.acme.sh/acme.sh ]]; then
+        ~/.acme.sh/acme.sh --issue -d "$DOMAIN" --webroot /var/www/html --key-type rsa \
+            2>/dev/null || warn "RSA certificate issue failed — IKEv2 will not work until a certificate is installed."
+        ~/.acme.sh/acme.sh --install-cert -d "$DOMAIN" --key-type rsa \
+            --key-file /etc/ipsec.d/private/privkey.pem \
+            --fullchain-file /etc/ipsec.d/certs/fullchain.pem \
+            --ca-file /etc/ipsec.d/cacerts/ca.pem \
+            --reloadcmd "systemctl reload strongswan-starter 2>/dev/null" \
+            2>/dev/null || warn "RSA certificate install failed."
+    else
+        warn "acme.sh not found — cannot issue the RSA certificate. Install Xray first."
+    fi
+fi
+# Renewal hook: re-copy the certs into /etc/ipsec.d/ on every renewal.
+# (strongSwan cannot read /etc/letsencrypt/ directly — AppArmor.)
+mkdir -p /etc/letsencrypt/renewal-hooks/deploy
+cat > /etc/letsencrypt/renewal-hooks/deploy/strongswan-reload.sh <<EOF
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# Re-copy the RSA cert into /etc/ipsec.d/ after every renewal.
+cp -f /etc/letsencrypt/live/$DOMAIN/fullchain.pem /etc/ipsec.d/certs/ 2>/dev/null
+cp -f /etc/letsencrypt/live/$DOMAIN/chain.pem     /etc/ipsec.d/cacerts/ 2>/dev/null
+cp -f /etc/letsencrypt/live/$DOMAIN/privkey.pem   /etc/ipsec.d/private/ 2>/dev/null
+systemctl reload strongswan-starter 2>/dev/null || true
+EOF
+chmod +x /etc/letsencrypt/renewal-hooks/deploy/strongswan-reload.sh
+
+# --- ipsec.conf ---
+cat > /etc/ipsec.conf <<EOF
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+config setup
+    uniqueids=never
+
+conn ikev2-vpn
+    auto=add
+    mobike=no
+    compress=no
+    type=tunnel
+    keyexchange=ikev2
+    ike=aes256gcm16-prfsha256-ecp256,aes256-sha256-modp2048!
+    esp=aes256gcm16-ecp256,aes256-sha256!
+    fragmentation=yes
+    forceencaps=yes
+    rekey=yes
+    left=%any4
+    leftid=@$DOMAIN
+    leftcert=fullchain.pem
+    leftsendcert=always
+    leftsubnet=0.0.0.0/0
+    right=%any4
+    rightid=%any
+    rightauth=eap-mschapv2
+    rightsourceip=10.10.10.0/24
+    rightdns=8.8.8.8,8.8.4.4
+    rightsendcert=never
+    eap_identity=%identity
+    reauth=no
+    ikelifetime=24h
+    lifetime=24h
+    dpddelay=30s
+    dpdtimeout=120s
+    dpdaction=clear
+EOF
+
+# --- strongswan.conf (MTU/MSS fix) ---
+cat > /etc/strongswan.conf <<'EOF'
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+charon {
+    load_modular = yes
+    keep_alive = 15
+    plugins {
+        include strongswan.d/charon/*.conf
+        kernel-netlink {
+            mtu = 1380
+            mss = 1340
+        }
+    }
+}
+include strongswan.d/*.conf
+EOF
+
+mkdir -p /etc/ikev2
+touch /etc/ikev2/users.db
+# Write the secrets file (users filled in by rebuild-config.sh).
+if [[ -x "$SCRIPT_DIR/ikev2/rebuild-config.sh" ]]; then
+    bash "$SCRIPT_DIR/ikev2/rebuild-config.sh" 2>/dev/null \
+        || warn "rebuild-config.sh failed — writing a minimal secrets file."
+fi
+# Fallback: if the secrets file is still missing, write a minimal one.
+if [[ ! -f /etc/ipsec.secrets ]]; then
+    printf ': RSA "privkey.pem"\n' > /etc/ipsec.secrets
+    chmod 600 /etc/ipsec.secrets
+fi
+
+# --- Firewall ---
+# Protect UDP 500 + 4500 from the udp-custom catch-all DNAT: both
+# fall inside the DNAT range (1:7299), so without these ACCEPTs an
+# IKEv2 connection would be DNATed to udp-custom (36712) and never
+# reach charon. (Same pattern as v2.21 for 5667/51820/1194.)
+for _p in 500 4500; do
+    iptables -t nat -D PREROUTING -p udp --dport "$_p" -j ACCEPT 2>/dev/null || true
+    iptables -t nat -C PREROUTING -p udp --dport "$_p" -j ACCEPT 2>/dev/null || \
+    iptables -t nat -I PREROUTING 1 -p udp --dport "$_p" -j ACCEPT 2>/dev/null || true
+done
+# NAT for the client pool 10.10.10.0/24 + TCPMSS clamp (prevents
+# sites failing to load through the tunnel).
+iptables -t nat -C POSTROUTING -s 10.10.10.0/24 -o eth0 -j MASQUERADE 2>/dev/null || \
+iptables -t nat -A POSTROUTING -s 10.10.10.0/24 -o eth0 -j MASQUERADE 2>/dev/null || true
+iptables -t mangle -C FORWARD --match policy --pol ipsec --dir in \
+    -s 10.10.10.0/24 -o eth0 -p tcp -m tcp --tcp-flags SYN,RST SYN \
+    -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null || \
+iptables -t mangle -A FORWARD --match policy --pol ipsec --dir in \
+    -s 10.10.10.0/24 -o eth0 -p tcp -m tcp --tcp-flags SYN,RST SYN \
+    -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null || true
+iptables -C FORWARD --match policy --pol ipsec --dir in --proto esp -s 10.10.10.0/24 -j ACCEPT 2>/dev/null || \
+iptables -A FORWARD --match policy --pol ipsec --dir in --proto esp -s 10.10.10.0/24 -j ACCEPT 2>/dev/null || true
+iptables -C FORWARD --match policy --pol ipsec --dir out --proto esp -d 10.10.10.0/24 -j ACCEPT 2>/dev/null || \
+iptables -A FORWARD --match policy --pol ipsec --dir out --proto esp -d 10.10.10.0/24 -j ACCEPT 2>/dev/null || true
+netfilter-persistent save >/dev/null 2>&1 || true
+
+enable_service strongswan-starter
+ok "IKEv2/IPsec installed. UDP ports 500 + 4500 | Client pool 10.10.10.0/24 | Users: /etc/ikev2/users.db"

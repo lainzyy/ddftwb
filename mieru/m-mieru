@@ -1,0 +1,42 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - Mieru menu (same layout as the Hysteria2 menu).
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/mieru ]] && DIR=/etc/autoscriptvpn/mieru
+
+MI=$(mita status 2>/dev/null | grep -qi "RUNNING" && echo active || systemctl is-active mita 2>/dev/null)
+if [[ "$MI" == "active" ]]; then MI="${GREEN}ONLINE${NC}"; else MI="${RED}OFFLINE${NC}"; fi
+TOTAL=$(grep -vc '^$' /etc/mieru/users.db 2>/dev/null || echo 0)
+DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
+
+theme_banner "MIERU MENU"
+theme_section "INFO"
+printf " ${AQUA}DOMAIN${NC}      : %-25s\n" "$DOMAIN"
+printf " ${AQUA}STATUS${NC}      : %-25b\n" "$MI"
+printf " ${AQUA}TOTAL USER${NC}  : %-25s\n" "$TOTAL"
+printf " ${AQUA}TCP PORT${NC}    : %-25s\n" "9443"
+theme_end
+
+theme_section "MENU"
+echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} Add User        ${MAGENTA}❮${GOLD}5${MAGENTA}❯${NC} Check Member"
+echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} Trial User      ${MAGENTA}❮${GOLD}6${MAGENTA}❯${NC} Restart Service"
+echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Renew User      ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} Check Log"
+echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Delete User     ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} BACK"
+theme_end
+
+echo ""
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
+case $opt in
+1) bash "$DIR/add-mieru.sh" ;;
+2) bash "$DIR/trial-mieru.sh" ;;
+3) bash "$DIR/renew-mieru.sh" ;;
+4) bash "$DIR/del-mieru.sh" ;;
+5) bash "$DIR/list-mieru.sh" ;;
+6) systemctl restart mita; mita start 2>/dev/null; echo ""; echo "Mieru service restarted."; sleep 2; exec "$0" ;;
+7) journalctl -u mita --no-pager -n 50; echo ""; pause; exec "$0" ;;
+x) exec menu ;;
+*) echo "Invalid option!"; sleep 1; exec "$0" ;;
+esac

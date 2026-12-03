@@ -51,15 +51,16 @@ SERVICES = [
     "xray", "nginx", "ssh", "dropbear", "dropbear-ws", "stunnel-ws",
     "ws-dropbear", "ws-stunnel",
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
-    "hysteria-server", "sing-box",
+    "hysteria-server", "sing-box", "juicity-server", "mita",
+    "strongswan-starter",
     "openvpn-server@server", "slowdns", "haproxy",
     "autovpn-webui", "autovpn-telegram",
 ]
 
 # Xray inbound tags, exact, from CONTRACT.md
 XRAY_PROTOCOLS = {
-    "vmess": ["vmess-ws-tls", "vmess-ws-nontls", "vmess-grpc"],
-    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc"],
+    "vmess": ["vmess-ws-tls", "vmess-ws-nontls", "vmess-grpc", "vmess-mkcp"],
+    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3"],
     "trojan": ["trojan-ws-tls", "trojan-grpc"],
     "ssws": ["ssws-ws-tls", "ssws-ws-nontls", "ssws-grpc"],
 }

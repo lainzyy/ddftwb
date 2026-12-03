@@ -128,7 +128,7 @@ read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || t
 chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 # Total module count for the numbered progress headers. Web UI and
 # Telegram are optional, so count only the ones actually enabled.
-MODULE_TOTAL=10
+MODULE_TOTAL=16
 [[ "$INSTALL_WEBUI" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 [[ "$INSTALL_TELEGRAM" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
@@ -141,6 +141,11 @@ run_module "OpenVPN"             "$SCRIPT_DIR/install/openvpn.sh"
 run_module "SlowDNS (DNSTT)"     "$SCRIPT_DIR/install/slowdns.sh"
 run_module "Hysteria2 (QUIC/UDP)" "$SCRIPT_DIR/install/hysteria.sh"
 run_module "AnyTLS (sing-box)"   "$SCRIPT_DIR/install/anytls.sh"
+run_module "Juicity (QUIC/UDP)"  "$SCRIPT_DIR/install/juicity.sh"
+run_module "Mieru (obfuscated)"  "$SCRIPT_DIR/install/mieru.sh"
+run_module "TUIC (sing-box)"     "$SCRIPT_DIR/install/tuic.sh"
+run_module "IKEv2/IPsec (StrongSwan)" "$SCRIPT_DIR/install/ikev2.sh"
+run_module "mKCP + XHTTP-H3 ports" "$SCRIPT_DIR/install/mkcp-xhttp.sh"
 run_module "HAProxy"             "$SCRIPT_DIR/install/haproxy.sh"
 if [[ "$INSTALL_WEBUI" == "y" ]]; then
     run_module "Web UI"          "$SCRIPT_DIR/install/webui.sh"
@@ -152,7 +157,7 @@ run_module "Account Limits"      "$SCRIPT_DIR/install/limits.sh"
 
 # ---------- install menu, sub-menus, tools (ALWAYS, even on failures) ----------
 step "Installing the menu and tools..."
-mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,tools,webui}
+mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,tools,webui,hysteria,anytls,juicity,mieru,tuic,ikev2}
 
 cp -f "$SCRIPT_DIR/theme.sh" /etc/autoscriptvpn/theme.sh
 cp -f "$SCRIPT_DIR/lib.sh"   /etc/autoscriptvpn/lib.sh
@@ -165,6 +170,10 @@ cp -rf "$SCRIPT_DIR/wg/"*   /etc/autoscriptvpn/wg/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/udp/"*  /etc/autoscriptvpn/udp/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/hysteria/"* /etc/autoscriptvpn/hysteria/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/anytls/"* /etc/autoscriptvpn/anytls/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/juicity/"* /etc/autoscriptvpn/juicity/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/mieru/"* /etc/autoscriptvpn/mieru/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/tuic/"* /etc/autoscriptvpn/tuic/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/ikev2/"* /etc/autoscriptvpn/ikev2/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/tools/"* /etc/autoscriptvpn/tools/ 2>/dev/null || true
 if [[ -d "$SCRIPT_DIR/install" ]]; then
     mkdir -p /etc/autoscriptvpn/install
@@ -182,12 +191,16 @@ fi
 chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
           /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/anytls/*.sh \
+          /etc/autoscriptvpn/juicity/*.sh /etc/autoscriptvpn/mieru/*.sh \
+          /etc/autoscriptvpn/tuic/*.sh /etc/autoscriptvpn/ikev2/*.sh \
           /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
           /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
           /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
           /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
           /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/hysteria/m-hysteria \
-          /etc/autoscriptvpn/anytls/m-anytls \
+          /etc/autoscriptvpn/anytls/m-anytls /etc/autoscriptvpn/juicity/m-juicity \
+          /etc/autoscriptvpn/mieru/m-mieru /etc/autoscriptvpn/tuic/m-tuic \
+          /etc/autoscriptvpn/ikev2/m-ikev2 \
           /etc/autoscriptvpn/tools/tools-menu \
           2>/dev/null || true
 chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
@@ -200,9 +213,9 @@ chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
 ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
 chmod 755 /etc/autoscriptvpn/menu.sh 2>/dev/null || true
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria m-anytls tools-menu; do
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria m-anytls m-juicity m-mieru m-tuic m-ikev2 tools-menu; do
     src=""
-    for d in ssh xray wg udp hysteria anytls tools; do
+    for d in ssh xray wg udp hysteria anytls juicity mieru tuic ikev2 tools; do
         [[ -f "$SCRIPT_DIR/$d/$m" ]] && src="$SCRIPT_DIR/$d/$m"
     done
     [[ -n "$src" ]] && install -m 755 "$src" "/usr/bin/$m"

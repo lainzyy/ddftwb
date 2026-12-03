@@ -65,6 +65,8 @@ cp -a /etc/autoscriptvpn "$BACKUP" 2>/dev/null \
 mkdir -p /etc/autoscriptvpn/ssh /etc/autoscriptvpn/xray \
          /etc/autoscriptvpn/wg /etc/autoscriptvpn/udp \
          /etc/autoscriptvpn/hysteria /etc/autoscriptvpn/anytls \
+         /etc/autoscriptvpn/juicity /etc/autoscriptvpn/mieru \
+         /etc/autoscriptvpn/tuic /etc/autoscriptvpn/ikev2 \
          /etc/autoscriptvpn/tools /etc/autoscriptvpn/webui
 cp -f "$TMP/theme.sh" /etc/autoscriptvpn/theme.sh
 cp -f "$TMP/lib.sh"   /etc/autoscriptvpn/lib.sh
@@ -77,6 +79,10 @@ cp -rf "$TMP/wg/"*   /etc/autoscriptvpn/wg/ 2>/dev/null || true
 cp -rf "$TMP/udp/"*  /etc/autoscriptvpn/udp/ 2>/dev/null || true
 cp -rf "$TMP/hysteria/"* /etc/autoscriptvpn/hysteria/ 2>/dev/null || true
 cp -rf "$TMP/anytls/"* /etc/autoscriptvpn/anytls/ 2>/dev/null || true
+cp -rf "$TMP/juicity/"* /etc/autoscriptvpn/juicity/ 2>/dev/null || true
+cp -rf "$TMP/mieru/"* /etc/autoscriptvpn/mieru/ 2>/dev/null || true
+cp -rf "$TMP/tuic/"* /etc/autoscriptvpn/tuic/ 2>/dev/null || true
+cp -rf "$TMP/ikev2/"* /etc/autoscriptvpn/ikev2/ 2>/dev/null || true
 cp -rf "$TMP/tools/"* /etc/autoscriptvpn/tools/ 2>/dev/null || true
 if [[ -d "$TMP/webui" ]]; then
     cp -rf "$TMP/webui/"* /etc/autoscriptvpn/webui/ 2>/dev/null || true
@@ -90,21 +96,25 @@ fi
 chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
           /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/anytls/*.sh \
+          /etc/autoscriptvpn/juicity/*.sh /etc/autoscriptvpn/mieru/*.sh \
+          /etc/autoscriptvpn/tuic/*.sh /etc/autoscriptvpn/ikev2/*.sh \
           /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
           /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
           /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
           /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
           /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/hysteria/m-hysteria \
-          /etc/autoscriptvpn/anytls/m-anytls \
+          /etc/autoscriptvpn/anytls/m-anytls /etc/autoscriptvpn/juicity/m-juicity \
+          /etc/autoscriptvpn/mieru/m-mieru /etc/autoscriptvpn/tuic/m-tuic \
+          /etc/autoscriptvpn/ikev2/m-ikev2 \
           /etc/autoscriptvpn/tools/tools-menu \
           2>/dev/null || true
 chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 chmod 755 /etc/autoscriptvpn/menu.sh /etc/autoscriptvpn/install/*.sh 2>/dev/null || true
 ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
 ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria m-anytls tools-menu; do
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria m-anytls m-juicity m-mieru m-tuic m-ikev2 tools-menu; do
     src=""
-    for d in ssh xray wg udp hysteria anytls tools; do
+    for d in ssh xray wg udp hysteria anytls juicity mieru tuic ikev2 tools; do
         [[ -f "/etc/autoscriptvpn/$d/$m" ]] && src="/etc/autoscriptvpn/$d/$m"
     done
     [[ -n "$src" ]] && ln -sf "$src" "/usr/bin/$m" 2>/dev/null || true
@@ -135,6 +145,40 @@ if [[ ! -x /usr/local/bin/sing-box ]]; then
     echo "(It will ask for the AnyTLS domain; press Enter for the default.)"
     bash /etc/autoscriptvpn/install/anytls.sh 2>/dev/null || theme_warn "AnyTLS install failed."
 fi
+if [[ ! -x /usr/local/bin/juicity-server ]]; then
+    echo ""
+    echo "Juicity is not installed yet — installing it..."
+    bash /etc/autoscriptvpn/install/juicity.sh 2>/dev/null || theme_warn "Juicity install failed."
+fi
+if [[ ! -x /usr/bin/mita ]]; then
+    echo ""
+    echo "Mieru is not installed yet — installing it..."
+    bash /etc/autoscriptvpn/install/mieru.sh 2>/dev/null || theme_warn "Mieru install failed."
+fi
+if [[ ! -f /etc/sing-box/tuic-users.db ]] || ! iptables -t nat -C PREROUTING -p udp --dport 9443 -j ACCEPT 2>/dev/null; then
+    echo ""
+    echo "TUIC is not installed yet — installing it..."
+    bash /etc/autoscriptvpn/install/tuic.sh 2>/dev/null || theme_warn "TUIC install failed."
+fi
+if [[ ! -f /etc/ipsec.conf ]]; then
+    echo ""
+    echo "IKEv2 is not installed yet — installing it..."
+    bash /etc/autoscriptvpn/install/ikev2.sh 2>/dev/null || theme_warn "IKEv2 install failed."
+fi
+# mKCP + XHTTP-H3: the inbounds live in the Xray config template, so
+# an updated Xray config needs a re-install of the config (domain +
+# seed substituted) plus the firewall rules. Re-run the port module
+# (idempotent) and regenerate the Xray config from the new template.
+if ! grep -q "vmess-mkcp" /etc/xray/config.json 2>/dev/null; then
+    echo ""
+    echo "mKCP/XHTTP-H3 inbounds are missing from the Xray config — adding them..."
+    if [[ -f /etc/autoscriptvpn/install/xray.sh ]]; then
+        # Re-run only the config-generation part by re-installing Xray's
+        # config (the installer is idempotent for the config + cert).
+        bash /etc/autoscriptvpn/install/xray.sh 2>/dev/null || theme_warn "Xray config refresh failed."
+    fi
+fi
+bash /etc/autoscriptvpn/install/mkcp-xhttp.sh 2>/dev/null || theme_warn "mKCP/XHTTP-H3 ports failed."
 if [[ ! -f /etc/cron.d/autovpn-notify ]]; then
     echo ""
     echo "Notification cron is missing — installing it..."
@@ -146,7 +190,8 @@ echo ""
 echo "Restarting services ..."
 systemctl restart xray nginx dropbear dropbear-ws stunnel-ws haproxy \
     wg-quick@wg0 openvpn-server@server zivpn udp-custom udpgw slowdns \
-    autovpn-webui autovpn-telegram hysteria-server 2>/dev/null || true
+    autovpn-webui autovpn-telegram hysteria-server sing-box juicity-server \
+    mita strongswan-starter 2>/dev/null || true
 
 echo ""
 theme_ok "Updated $CUR -> $NEW."

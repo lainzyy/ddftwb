@@ -1,0 +1,42 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - IKEv2 menu (same layout as the Hysteria2 menu).
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/ikev2 ]] && DIR=/etc/autoscriptvpn/ikev2
+
+IK=$(systemctl is-active strongswan-starter 2>/dev/null)
+if [[ "$IK" == "active" ]]; then IK="${GREEN}ONLINE${NC}"; else IK="${RED}OFFLINE${NC}"; fi
+TOTAL=$(grep -vc '^$' /etc/ikev2/users.db 2>/dev/null || echo 0)
+DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
+
+theme_banner "IKEV2 MENU"
+theme_section "INFO"
+printf " ${AQUA}DOMAIN${NC}      : %-25s\n" "$DOMAIN"
+printf " ${AQUA}STATUS${NC}      : %-25b\n" "$IK"
+printf " ${AQUA}TOTAL USER${NC}  : %-25s\n" "$TOTAL"
+printf " ${AQUA}UDP PORTS${NC}   : %-25s\n" "500 + 4500"
+theme_end
+
+theme_section "MENU"
+echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} Add User        ${MAGENTA}❮${GOLD}5${MAGENTA}❯${NC} Check Member"
+echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} Trial User      ${MAGENTA}❮${GOLD}6${MAGENTA}❯${NC} Restart Service"
+echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Renew User      ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} Check Log"
+echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Delete User     ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} BACK"
+theme_end
+
+echo ""
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
+case $opt in
+1) bash "$DIR/add-ikev2.sh" ;;
+2) bash "$DIR/trial-ikev2.sh" ;;
+3) bash "$DIR/renew-ikev2.sh" ;;
+4) bash "$DIR/del-ikev2.sh" ;;
+5) bash "$DIR/list-ikev2.sh" ;;
+6) systemctl restart strongswan-starter; echo ""; echo "IKEv2 service restarted."; sleep 2; exec "$0" ;;
+7) journalctl -u strongswan-starter --no-pager -n 50; echo ""; pause; exec "$0" ;;
+x) exec menu ;;
+*) echo "Invalid option!"; sleep 1; exec "$0" ;;
+esac

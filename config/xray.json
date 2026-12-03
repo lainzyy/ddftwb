@@ -196,6 +196,94 @@
         "security": "none"
       },
       "tag": "ssws-grpc"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 16491,
+      "protocol": "vmess",
+      "settings": {
+        "clients": []
+      },
+      "streamSettings": {
+        "network": "mkcp",
+        "kcpSettings": {
+          "mtu": 1350,
+          "tti": 20,
+          "uplinkCapacity": 5,
+          "downlinkCapacity": 100
+        },
+        "security": "tls",
+        "tlsSettings": {
+          "serverName": "__DOMAIN__",
+          "alpn": ["h2", "http/1.1"],
+          "certificates": [
+            { "certificateFile": "/etc/xray/cert.crt", "keyFile": "/etc/xray/private.key" }
+          ]
+        },
+        "finalmask": {
+          "udp": [
+            { "type": "mkcp-legacy", "settings": { "header": "", "value": "__MKCP_SEED__" } }
+          ]
+        }
+      },
+      "tag": "vmess-mkcp"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 16492,
+      "protocol": "vless",
+      "settings": {
+        "clients": [],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "mkcp",
+        "kcpSettings": {
+          "mtu": 1350,
+          "tti": 20,
+          "uplinkCapacity": 5,
+          "downlinkCapacity": 100
+        },
+        "security": "tls",
+        "tlsSettings": {
+          "serverName": "__DOMAIN__",
+          "alpn": ["h2", "http/1.1"],
+          "certificates": [
+            { "certificateFile": "/etc/xray/cert.crt", "keyFile": "/etc/xray/private.key" }
+          ]
+        },
+        "finalmask": {
+          "udp": [
+            { "type": "mkcp-legacy", "settings": { "header": "", "value": "__MKCP_SEED__" } }
+          ]
+        }
+      },
+      "tag": "vless-mkcp"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 16493,
+      "protocol": "vless",
+      "settings": {
+        "clients": [],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "xhttp",
+        "security": "tls",
+        "tlsSettings": {
+          "serverName": "__DOMAIN__",
+          "alpn": ["h3"],
+          "certificates": [
+            { "certificateFile": "/etc/xray/cert.crt", "keyFile": "/etc/xray/private.key" }
+          ]
+        },
+        "xhttpSettings": {
+          "mode": "stream-one",
+          "path": "/vless-xhttp"
+        }
+      },
+      "tag": "vless-xhttp-h3"
     }
   ],
   "log": {

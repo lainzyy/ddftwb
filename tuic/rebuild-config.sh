@@ -1,0 +1,50 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - tuic/rebuild-config.sh — rebuilds the
+# sing-box config (AnyTLS + TUIC inbounds). This is a thin
+# wrapper around anytls/rebuild-config.sh, which is the
+# single builder for /etc/sing-box/config.json. TUIC users
+# live in /etc/sing-box/tuic-users.db (lines: "username
+# uuid password expiry").
+set -u
+for _r in /etc/autoscriptvpn/anytls/rebuild-config.sh; do
+    if [[ -x "$_r" ]]; then
+        bash "$_r"
+        exit $?
+    fi
+done
+# Fallback (AnyTLS not installed): rebuild the TUIC part only.
+# The full builder above is preferred — it keeps both inbounds.
+DB="/etc/sing-box/tuic-users.db"
+CFG="/etc/sing-box/config.json"
+mkdir -p /etc/sing-box
+touch "$DB"
+TUIC_USERS_JSON=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") | {name: .[0], uuid: .[1], password: .[2]}]' "$DB" 2>/dev/null || echo "[]")
+jq -n --argjson tuic_users "$TUIC_USERS_JSON" '{
+  inbounds: [
+    {
+      type: "tuic",
+      tag: "tuic-in",
+      listen: "0.0.0.0",
+      listen_port: 9443,
+      users: $tuic_users,
+      congestion_control: "bbr",
+      auth_timeout: "3s",
+      zero_rtt_handshake: false,
+      heartbeat: "10s",
+      tls: {
+        enabled: true,
+        certificate_path: "/etc/xray/cert.crt",
+        key_path: "/etc/xray/private.key"
+      }
+    }
+  ]
+}' > "$CFG" 2>/dev/null || {
+    echo "Failed to write $CFG (jq missing or bad input)." >&2
+    exit 1
+}
+chmod 600 "$CFG"
+if command -v sing-box >/dev/null 2>&1; then
+    /usr/local/bin/sing-box check -c "$CFG" >/dev/null 2>&1 || true
+fi
+systemctl restart sing-box 2>/dev/null || true

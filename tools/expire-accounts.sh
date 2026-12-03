@@ -63,6 +63,36 @@ for rec in "$USERS_DIR"/*.json; do
             bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || true
             echo "Expired: removed ZiVPN user $user (expired $exp)."
             ;;
+        hysteria)
+            sed -i "/^$user /d" /etc/hysteria/users.db 2>/dev/null || true
+            bash /etc/autoscriptvpn/hysteria/rebuild-config.sh 2>/dev/null || true
+            echo "Expired: removed Hysteria2 user $user (expired $exp)."
+            ;;
+        anytls)
+            sed -i "/^$user /d" /etc/sing-box/users.db 2>/dev/null || true
+            bash /etc/autoscriptvpn/anytls/rebuild-config.sh 2>/dev/null || true
+            echo "Expired: removed AnyTLS user $user (expired $exp)."
+            ;;
+        juicity)
+            sed -i "/^$user /d" /etc/juicity/users.db 2>/dev/null || true
+            bash /etc/autoscriptvpn/juicity/rebuild-config.sh 2>/dev/null || true
+            echo "Expired: removed Juicity user $user (expired $exp)."
+            ;;
+        mieru)
+            sed -i "/^$user /d" /etc/mieru/users.db 2>/dev/null || true
+            bash /etc/autoscriptvpn/mieru/rebuild-config.sh 2>/dev/null || true
+            echo "Expired: removed Mieru user $user (expired $exp)."
+            ;;
+        tuic)
+            sed -i "/^$user /d" /etc/sing-box/tuic-users.db 2>/dev/null || true
+            bash /etc/autoscriptvpn/tuic/rebuild-config.sh 2>/dev/null || true
+            echo "Expired: removed TUIC user $user (expired $exp)."
+            ;;
+        ikev2)
+            sed -i "/^$user /d" /etc/ikev2/users.db 2>/dev/null || true
+            bash /etc/autoscriptvpn/ikev2/rebuild-config.sh 2>/dev/null || true
+            echo "Expired: removed IKEv2 user $user (expired $exp)."
+            ;;
         wireguard)
             sed -i "/# $user/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true
             rm -f "/etc/wireguard/clients/$user.conf"

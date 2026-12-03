@@ -163,8 +163,8 @@ xray_apply() {
 # xray_tags_for PROTOCOL -> space-separated inbound tags
 xray_tags_for() {
     case "$1" in
-        vmess)  echo "vmess-ws-tls vmess-ws-nontls vmess-grpc" ;;
-        vless)  echo "vless-ws-tls vless-ws-nontls vless-grpc" ;;
+        vmess)  echo "vmess-ws-tls vmess-ws-nontls vmess-grpc vmess-mkcp" ;;
+        vless)  echo "vless-ws-tls vless-ws-nontls vless-grpc vless-mkcp vless-xhttp-h3" ;;
         trojan) echo "trojan-ws-tls trojan-grpc" ;;
         ssws)   echo "ssws-ws-tls ssws-ws-nontls ssws-grpc" ;;
         *)      echo "" ;;

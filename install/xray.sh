@@ -104,7 +104,19 @@ chmod 600 /etc/xray/private.key 2>/dev/null || true
 chmod 644 /etc/xray/cert.crt 2>/dev/null || true
 
 # ---------- Xray config + Nginx site (domain substituted, 644) ----------
-sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.json" > /etc/xray/config.json
+# mKCP seed: a shared mask password for the VMess/VLESS mKCP inbounds
+# (finalmask mkcp-legacy). Generated once, stored in /etc/vpn/mkcp.conf
+# (600), reused on every reinstall so existing client links keep working.
+mkdir -p /etc/vpn
+if [[ -f /etc/vpn/mkcp.conf ]] && grep -q "^MKCP_SEED=" /etc/vpn/mkcp.conf; then
+    MKCP_SEED=$(grep "^MKCP_SEED=" /etc/vpn/mkcp.conf | cut -d= -f2- | tr -d '[:space:]')
+fi
+if [[ -z "${MKCP_SEED:-}" ]]; then
+    MKCP_SEED=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
+    printf 'MKCP_SEED=%s\n' "$MKCP_SEED" > /etc/vpn/mkcp.conf
+    chmod 600 /etc/vpn/mkcp.conf
+fi
+sed -e "s/__DOMAIN__/$domain/g" -e "s/__MKCP_SEED__/$MKCP_SEED/g" "$BASE_DIR/config/xray.json" > /etc/xray/config.json
 sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" > /etc/nginx/conf.d/xray.conf
 chmod 644 /etc/xray/config.json /etc/nginx/conf.d/xray.conf
 # Regenerating xray.conf from the template wipes the /panel/ location
