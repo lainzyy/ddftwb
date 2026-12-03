@@ -43,7 +43,7 @@ SERVICES = [
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
     "hysteria-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
-    "openvpn-server@server", "slowdns", "slowdns2", "dns-router", "haproxy",
+    "openvpn-server@server", "slowdns", "slowdns2", "dns-router", "slipstream", "haproxy",
     "autovpn-webui", "autovpn-telegram",
 ]
 

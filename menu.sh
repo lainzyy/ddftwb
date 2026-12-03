@@ -94,6 +94,7 @@ MIERU=$(mita status 2>/dev/null | grep -qi "RUNNING" && echo ONLINE || svc_statu
 TUIC=$(svc_status sing-box)
 IKEV2=$(svc_status strongswan-starter)
 DNSBOOST=$(svc_status dns-router)
+SLIPSTREAM=$(svc_status slipstream)
 
 # ---------- user counts (registered accounts, not online) ----------
 VMESS=$(jq '[.inbounds[] | select(.tag=="vmess-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
@@ -187,6 +188,7 @@ svc_line "HAPROXY" "$HAPROXY" "HYSTERIA" "$HYSTERIA"
 svc_line "ANYTLS" "$ANYTLS" "JUICITY" "$JUICITY"
 svc_line "MIERU" "$MIERU" "TUIC" "$TUIC"
 svc_line "IKEV2" "$IKEV2" "DNSBOOST" "$DNSBOOST"
+svc_line "SLIPSTREAM" "$SLIPSTREAM"
 theme_end
 
 # ---------- menu ----------
@@ -203,7 +205,7 @@ echo -e " ${MAGENTA}❮${GOLD}17${MAGENTA}❯${NC} ${WHITE}USAGE${NC}        ${M
 echo -e " ${MAGENTA}❮${GOLD}19${MAGENTA}❯${NC} ${WHITE}ANYTLS${NC}       ${MAGENTA}❮${GOLD}20${MAGENTA}❯${NC} ${WHITE}JUICITY${NC}"
 echo -e " ${MAGENTA}❮${GOLD}21${MAGENTA}❯${NC} ${WHITE}MIERU${NC}        ${MAGENTA}❮${GOLD}22${MAGENTA}❯${NC} ${WHITE}TUIC${NC}"
 echo -e " ${MAGENTA}❮${GOLD}23${MAGENTA}❯${NC} ${WHITE}IKEV2${NC}        ${MAGENTA}❮${GOLD}24${MAGENTA}❯${NC} ${WHITE}DNS BOOST${NC}"
-echo -e " ${MAGENTA}❮${GOLD}25${MAGENTA}❯${NC} ${WHITE}REALITY${NC}"
+echo -e " ${MAGENTA}❮${GOLD}25${MAGENTA}❯${NC} ${WHITE}REALITY${NC}       ${MAGENTA}❮${GOLD}26${MAGENTA}❯${NC} ${WHITE}SLIPSTREAM${NC}"
 echo -e " ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
 theme_end
 
@@ -252,6 +254,7 @@ case $menu in
 23) run_submenu m-ikev2 ;;
 24) run_submenu m-dnsboost ;;
 25) run_submenu m-reality ;;
+26) run_submenu m-slipstream ;;
 x) exit 0 ;;
 *)
 echo -e "${RED}Invalid menu!${NC}"

@@ -42,6 +42,7 @@ SLOWDNS_CONF = "/etc/vpn/slowdns.conf"
 DNSTT_PUBKEY = "/etc/vpn/dnstt.pub"
 DNSBOOST_CONF = "/etc/vpn/dnsboost.conf"
 DNSTT2_PUBKEY = "/etc/vpn/dnstt2.pub"
+SLIPSTREAM_CONF = "/etc/vpn/slipstream.conf"
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
 UUID_RE = re.compile(
@@ -55,7 +56,7 @@ SERVICES = [
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
     "hysteria-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
-    "openvpn-server@server", "slowdns", "slowdns2", "dns-router", "haproxy",
+    "openvpn-server@server", "slowdns", "slowdns2", "dns-router", "slipstream", "haproxy",
     "autovpn-webui", "autovpn-telegram",
 ]
 
@@ -207,6 +208,18 @@ def dnsboost_info():
         "ns_domain": cfg.get("DNSBOOST_NS_DOMAIN", ""),
         "pubkey": pubkey,
         "status": service_status("slowdns2"),
+        "router": service_status("dns-router"),
+    }
+
+
+def slipstream_info():
+    """Slipstream tunnel (QUIC over DNS, slip domain) for the
+    dashboard card, mirroring dnsboost_info(). No keypair — the
+    client only needs the tunnel domain (QUIC/TLS 1.3)."""
+    cfg = read_kv_file(SLIPSTREAM_CONF)
+    return {
+        "ns_domain": cfg.get("SLIPSTREAM_NS_DOMAIN", ""),
+        "status": service_status("slipstream"),
         "router": service_status("dns-router"),
     }
 

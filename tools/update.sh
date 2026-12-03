@@ -68,6 +68,7 @@ mkdir -p /etc/autoscriptvpn/ssh /etc/autoscriptvpn/xray \
          /etc/autoscriptvpn/juicity /etc/autoscriptvpn/mieru \
          /etc/autoscriptvpn/tuic /etc/autoscriptvpn/ikev2 \
          /etc/autoscriptvpn/dnsboost /etc/autoscriptvpn/reality \
+         /etc/autoscriptvpn/slipstream \
          /etc/autoscriptvpn/tools /etc/autoscriptvpn/webui
 cp -f "$TMP/theme.sh" /etc/autoscriptvpn/theme.sh
 cp -f "$TMP/lib.sh"   /etc/autoscriptvpn/lib.sh
@@ -86,6 +87,7 @@ cp -rf "$TMP/tuic/"* /etc/autoscriptvpn/tuic/ 2>/dev/null || true
 cp -rf "$TMP/ikev2/"* /etc/autoscriptvpn/ikev2/ 2>/dev/null || true
 cp -rf "$TMP/dnsboost/"* /etc/autoscriptvpn/dnsboost/ 2>/dev/null || true
 cp -rf "$TMP/reality/"* /etc/autoscriptvpn/reality/ 2>/dev/null || true
+cp -rf "$TMP/slipstream/"* /etc/autoscriptvpn/slipstream/ 2>/dev/null || true
 cp -rf "$TMP/tools/"* /etc/autoscriptvpn/tools/ 2>/dev/null || true
 if [[ -d "$TMP/webui" ]]; then
     cp -rf "$TMP/webui/"* /etc/autoscriptvpn/webui/ 2>/dev/null || true
@@ -101,7 +103,7 @@ chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/anytls/*.sh \
           /etc/autoscriptvpn/juicity/*.sh /etc/autoscriptvpn/mieru/*.sh \
           /etc/autoscriptvpn/tuic/*.sh /etc/autoscriptvpn/ikev2/*.sh \
-          /etc/autoscriptvpn/dnsboost/*.sh /etc/autoscriptvpn/reality/*.sh /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
+          /etc/autoscriptvpn/dnsboost/*.sh /etc/autoscriptvpn/reality/*.sh /etc/autoscriptvpn/slipstream/*.sh /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
           /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
           /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
           /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
@@ -109,16 +111,16 @@ chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/anytls/m-anytls /etc/autoscriptvpn/juicity/m-juicity \
           /etc/autoscriptvpn/mieru/m-mieru /etc/autoscriptvpn/tuic/m-tuic \
           /etc/autoscriptvpn/ikev2/m-ikev2 /etc/autoscriptvpn/dnsboost/m-dnsboost \
-          /etc/autoscriptvpn/reality/m-reality \
+          /etc/autoscriptvpn/reality/m-reality /etc/autoscriptvpn/slipstream/m-slipstream \
           /etc/autoscriptvpn/tools/tools-menu \
           2>/dev/null || true
 chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 chmod 755 /etc/autoscriptvpn/menu.sh /etc/autoscriptvpn/install/*.sh 2>/dev/null || true
 ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
 ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality tools-menu; do
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
     src=""
-    for d in ssh xray wg udp hysteria anytls juicity mieru tuic ikev2 dnsboost reality tools; do
+    for d in ssh xray wg udp hysteria anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools; do
         [[ -f "/etc/autoscriptvpn/$d/$m" ]] && src="/etc/autoscriptvpn/$d/$m"
     done
     [[ -n "$src" ]] && ln -sf "$src" "/usr/bin/$m" 2>/dev/null || true
@@ -179,6 +181,11 @@ if ! grep -q "vless-reality" /etc/xray/config.json 2>/dev/null; then
     echo "VLESS Reality is not installed yet — installing it..."
     bash /etc/autoscriptvpn/install/reality.sh 2>/dev/null || theme_warn "VLESS Reality install failed."
 fi
+if [[ ! -f /etc/vpn/slipstream.conf ]]; then
+    echo ""
+    echo "Slipstream is not installed yet — installing it..."
+    bash /etc/autoscriptvpn/install/slipstream.sh 2>/dev/null || theme_warn "Slipstream install failed."
+fi
 # mKCP + XHTTP-H3: the inbounds live in the Xray config template, so
 # an updated Xray config needs a re-install of the config (domain +
 # seed substituted) plus the firewall rules. Re-run the port module
@@ -203,7 +210,7 @@ fi
 echo ""
 echo "Restarting services ..."
 systemctl restart xray nginx dropbear dropbear-ws stunnel-ws haproxy \
-    wg-quick@wg0 openvpn-server@server zivpn udp-custom udpgw slowdns slowdns2 dns-router \
+    wg-quick@wg0 openvpn-server@server zivpn udp-custom udpgw slowdns slowdns2 dns-router slipstream \
     autovpn-webui autovpn-telegram hysteria-server sing-box juicity-server \
     mita strongswan-starter 2>/dev/null || true
 

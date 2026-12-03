@@ -1,13 +1,16 @@
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 # ==========================================================
 #  AutoVPN-Pro - dnsboost/dns-router.py
-#  DNS Boost router: one UDP 53 front door, two DNSTT tunnels.
+#  DNS Boost router: one UDP 53 front door, three DNS tunnels.
 #
 #  The iptables REDIRECT sends every UDP 53 packet to :5300.
 #  This router owns :5300 and forwards each DNS query to the
-#  DNSTT server for its domain, by QNAME suffix:
+#  DNSTT/Slipstream server for its domain, by QNAME suffix:
 #    *.dns.<base>    -> old dnstt-server on 127.0.0.1:5302 (SSH)
 #    *.v2dns.<base>  -> new dnstt-server on 127.0.0.1:5301 (V2Ray/SOCKS)
+#    *.slip.<base>   -> slipstream-server on 127.0.0.1:5303 (V2Ray/SOCKS,
+#                       QUIC over DNS, v2.37 — only when Slipstream is
+#                       installed; otherwise no query ever matches it)
 #    anything else   -> old server (same as before: it just does
 #                       not answer names outside its domain)
 #
@@ -29,8 +32,10 @@
 #  the menu can show how many queries went to each tunnel.
 #  Run: python3 dns-router.py --old-domain dns.example.com
 #         --new-domain v2dns.example.com
+#         [--slip-domain slip.example.com]
 #         [--listen :5300] [--old-backend 127.0.0.1:5302]
 #         [--new-backend 127.0.0.1:5301]
+#         [--slip-backend 127.0.0.1:5303]
 # ==========================================================
 import argparse
 import json
@@ -80,13 +85,15 @@ class Router:
     def __init__(self, args):
         self.old_domain = args.old_domain.lower()
         self.new_domain = args.new_domain.lower()
+        self.slip_domain = (args.slip_domain or "").lower()
         self.old_backend = (args.old_backend[0], args.old_backend[1])
         self.new_backend = (args.new_backend[0], args.new_backend[1])
+        self.slip_backend = (args.slip_backend[0], args.slip_backend[1])
         self.listen_addr = args.listen[0]
         self.listen_port = args.listen[1]
         self.debug = args.debug
         self.lock = threading.Lock()
-        self.counters = {"old": 0, "new": 0, "dropped": 0, "timeout": 0}
+        self.counters = {"old": 0, "new": 0, "slip": 0, "dropped": 0, "timeout": 0}
         self.semaphore = threading.Semaphore(MAX_CONCURRENT)
         self.sock = None
 
@@ -94,6 +101,8 @@ class Router:
         """(backend, kind) for a queried name."""
         if qname is None:
             return self.old_backend, "old"
+        if self.slip_domain and (qname == self.slip_domain or qname.endswith("." + self.slip_domain)):
+            return self.slip_backend, "slip"
         if qname == self.new_domain or qname.endswith("." + self.new_domain):
             return self.new_backend, "new"
         return self.old_backend, "old"
@@ -182,16 +191,20 @@ def main():
                         help="Old SlowDNS NS domain, e.g. dns.example.com")
     parser.add_argument("--new-domain", required=True,
                         help="New DNS Boost NS domain, e.g. v2dns.example.com")
+    parser.add_argument("--slip-domain", default="",
+                        help="Slipstream NS domain, e.g. slip.example.com (empty = no Slipstream branch)")
     parser.add_argument("--listen", default=":5300",
                         help="Listen address, default :5300 (all interfaces)")
     parser.add_argument("--old-backend", default="127.0.0.1:5302")
     parser.add_argument("--new-backend", default="127.0.0.1:5301")
+    parser.add_argument("--slip-backend", default="127.0.0.1:5303")
     parser.add_argument("--debug", action="store_true",
                         help="Log every routing decision to stderr")
     args = parser.parse_args()
     args.listen = parse_hostport(args.listen)
     args.old_backend = parse_hostport(args.old_backend)
     args.new_backend = parse_hostport(args.new_backend)
+    args.slip_backend = parse_hostport(args.slip_backend)
     Router(args).run()
 
 

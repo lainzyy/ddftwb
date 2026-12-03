@@ -128,7 +128,7 @@ read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || t
 chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 # Total module count for the numbered progress headers. Web UI and
 # Telegram are optional, so count only the ones actually enabled.
-MODULE_TOTAL=18
+MODULE_TOTAL=19
 [[ "$INSTALL_WEBUI" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 [[ "$INSTALL_TELEGRAM" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
@@ -141,6 +141,7 @@ run_module "UDP ZiVPN"           "$SCRIPT_DIR/install/zivpn.sh"
 run_module "OpenVPN"             "$SCRIPT_DIR/install/openvpn.sh"
 run_module "SlowDNS (DNSTT)"     "$SCRIPT_DIR/install/slowdns.sh"
 run_module "DNS Boost (parallel DNSTT + V2Ray)" "$SCRIPT_DIR/install/dnsboost.sh"
+run_module "Slipstream (QUIC over DNS)" "$SCRIPT_DIR/install/slipstream.sh"
 run_module "Hysteria2 (QUIC/UDP)" "$SCRIPT_DIR/install/hysteria.sh"
 run_module "AnyTLS (sing-box)"   "$SCRIPT_DIR/install/anytls.sh"
 run_module "Juicity (QUIC/UDP)"  "$SCRIPT_DIR/install/juicity.sh"
@@ -159,7 +160,7 @@ run_module "Account Limits"      "$SCRIPT_DIR/install/limits.sh"
 
 # ---------- install menu, sub-menus, tools (ALWAYS, even on failures) ----------
 step "Installing the menu and tools..."
-mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,tools,webui,hysteria,anytls,juicity,mieru,tuic,ikev2,dnsboost,reality}
+mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,tools,webui,hysteria,anytls,juicity,mieru,tuic,ikev2,dnsboost,reality,slipstream}
 
 cp -f "$SCRIPT_DIR/theme.sh" /etc/autoscriptvpn/theme.sh
 cp -f "$SCRIPT_DIR/lib.sh"   /etc/autoscriptvpn/lib.sh
@@ -178,6 +179,7 @@ cp -rf "$SCRIPT_DIR/tuic/"* /etc/autoscriptvpn/tuic/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/ikev2/"* /etc/autoscriptvpn/ikev2/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/dnsboost/"* /etc/autoscriptvpn/dnsboost/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/reality/"* /etc/autoscriptvpn/reality/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/slipstream/"* /etc/autoscriptvpn/slipstream/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/tools/"* /etc/autoscriptvpn/tools/ 2>/dev/null || true
 if [[ -d "$SCRIPT_DIR/install" ]]; then
     mkdir -p /etc/autoscriptvpn/install
@@ -197,7 +199,7 @@ chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/anytls/*.sh \
           /etc/autoscriptvpn/juicity/*.sh /etc/autoscriptvpn/mieru/*.sh \
           /etc/autoscriptvpn/tuic/*.sh /etc/autoscriptvpn/ikev2/*.sh \
-          /etc/autoscriptvpn/dnsboost/*.sh /etc/autoscriptvpn/reality/*.sh \
+          /etc/autoscriptvpn/dnsboost/*.sh /etc/autoscriptvpn/reality/*.sh /etc/autoscriptvpn/slipstream/*.sh \
           /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
           /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
           /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
@@ -206,7 +208,7 @@ chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/anytls/m-anytls /etc/autoscriptvpn/juicity/m-juicity \
           /etc/autoscriptvpn/mieru/m-mieru /etc/autoscriptvpn/tuic/m-tuic \
           /etc/autoscriptvpn/ikev2/m-ikev2 /etc/autoscriptvpn/dnsboost/m-dnsboost \
-          /etc/autoscriptvpn/reality/m-reality \
+          /etc/autoscriptvpn/reality/m-reality /etc/autoscriptvpn/slipstream/m-slipstream \
           /etc/autoscriptvpn/tools/tools-menu \
           2>/dev/null || true
 chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
@@ -219,9 +221,9 @@ chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
 ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
 chmod 755 /etc/autoscriptvpn/menu.sh 2>/dev/null || true
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality tools-menu; do
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
     src=""
-    for d in ssh xray wg udp hysteria anytls juicity mieru tuic ikev2 dnsboost reality tools; do
+    for d in ssh xray wg udp hysteria anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools; do
         [[ -f "$SCRIPT_DIR/$d/$m" ]] && src="$SCRIPT_DIR/$d/$m"
     done
     [[ -n "$src" ]] && install -m 755 "$src" "/usr/bin/$m"

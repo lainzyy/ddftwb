@@ -1,0 +1,135 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - Slipstream menu (QUIC over DNS, third DNS tunnel).
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && { source "$_t"; break; }
+done
+# lib.sh defines pause() (theme.sh does not) — source it like m-ssh
+# and m-wg do, so the pauses below actually wait for a keypress.
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/slipstream ]] && DIR=/etc/autoscriptvpn/slipstream
+
+SS=$(systemctl is-active slipstream 2>/dev/null)
+SR=$(systemctl is-active dns-router 2>/dev/null)
+[[ "$SS" == "active" ]] && SS="${GREEN}ONLINE${NC}" || SS="${RED}OFFLINE${NC}"
+[[ "$SR" == "active" ]] && SR="${GREEN}ONLINE${NC}" || SR="${RED}OFFLINE${NC}"
+
+SLIP_DOMAIN=""
+if [[ -s /etc/vpn/slipstream.conf ]]; then
+    SLIP_DOMAIN=$(grep -oP '^SLIPSTREAM_NS_DOMAIN="\K[^"]+' /etc/vpn/slipstream.conf 2>/dev/null || true)
+fi
+MAIN_DOMAIN="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
+Q_SLIP=$(python3 -c "import json;print(json.load(open('/run/dns-router-stats.json')).get('slip',0))" 2>/dev/null || echo 0)
+Q_OLD=$(python3 -c "import json;print(json.load(open('/run/dns-router-stats.json')).get('old',0))" 2>/dev/null || echo 0)
+Q_NEW=$(python3 -c "import json;print(json.load(open('/run/dns-router-stats.json')).get('new',0))" 2>/dev/null || echo 0)
+SOCKS=$(jq -e '.inbounds[] | select(.tag=="dns-socks")' /etc/xray/config.json >/dev/null 2>&1 && echo "${GREEN}PRESENT${NC}" || echo "${RED}MISSING${NC}")
+BIN_VER=$(/usr/local/bin/slipstream-server --version 2>&1 | head -1 || echo "not installed")
+
+theme_banner "SLIPSTREAM MENU"
+theme_section "INFO"
+printf " ${AQUA}TUNNEL${NC}       : %-25s %b\n" "${SLIP_DOMAIN:-not installed}" "$SS"
+printf " ${AQUA}ROUTER${NC}       : %-25s %b\n" "UDP 53 -> 5300" "$SR"
+printf " ${AQUA}SOCKS${NC}        : %-25s %b\n" "127.0.0.1:10808" "$SOCKS"
+printf " ${AQUA}BINARY${NC}       : %-25s\n" "$BIN_VER"
+printf " ${AQUA}QUERIES SLIP${NC} : %-25s\n" "$Q_SLIP"
+printf " ${AQUA}QUERIES OLD${NC}  : %-25s\n" "$Q_OLD"
+printf " ${AQUA}QUERIES NEW${NC}  : %-25s\n" "$Q_NEW"
+theme_end
+
+theme_section "MENU"
+echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} Show Client Config  ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Check Log"
+echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} Restart Services    ${MAGENTA}❮${GOLD}5${MAGENTA}❯${NC} Rollback (Remove Slipstream)"
+echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Router Stats        ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} BACK"
+theme_end
+
+echo ""
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
+case $opt in
+1)
+    clear
+    line='\033[1;38;5;135m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m'
+    echo -e "$line"
+    echo -e "\E[48;5;54;1;38;5;231m        SLIPSTREAM ACCOUNT        \E[0m"
+    echo -e "$line"
+    echo -e "NS Domain      : ${SLIP_DOMAIN:-not installed}"
+    echo -e "Server         : QUIC over DNS (no public key needed)"
+    echo -e "SOCKS (server) : 127.0.0.1:10808 (inside the tunnel, via Xray)"
+    echo -e "Resolvers      : auto (finds the SIM DNS) + 8.8.8.8, 1.1.1.1, 9.9.9.9"
+    echo -e "$line"
+    echo -e "Required DNS record (add it at your DNS provider):"
+    echo -e "  ${SLIP_DOMAIN:-slip.<base-domain>}  NS  ${MAIN_DOMAIN:-<your main domain>}"
+    echo -e "$line"
+    if [[ -z "$SLIP_DOMAIN" ]]; then
+        echo -e "Slipstream is not installed yet. Run the Slipstream installer first."
+    else
+        echo -e "slipstream-client (desktop / server — SOCKS on 127.0.0.1:7000):"
+        echo -e "  slipstream-client --tcp-listen-port 7000 --resolver 8.8.8.8:53 --resolver 1.1.1.1:53 --domain $SLIP_DOMAIN"
+        echo -e "$line"
+        echo -e "Hero app / DNSTT-Client app (phone):"
+        echo -e "  Protocol : Slipstream (QUIC over DNS)"
+        echo -e "  Domain   : $SLIP_DOMAIN"
+        echo -e "  DNS      : auto (or 8.8.8.8, 1.1.1.1, 9.9.9.9)"
+        echo -e "  No public key is needed — the tunnel uses QUIC/TLS 1.3."
+        echo -e "$line"
+        echo -e "How to use it:"
+        echo -e "  1. Add the NS record above first (no client can reach the tunnel without it)."
+        echo -e "  2. In the app, pick Slipstream and enter the domain above."
+        echo -e "  3. Tap to connect. The app runs a local SOCKS proxy / VPN on the phone."
+        echo -e "  The old SlowDNS tunnel and DNS Boost keep working unchanged."
+        mkdir -p /root/accounts
+        {
+            echo "Slipstream (QUIC over DNS)"
+            echo "NS Domain: $SLIP_DOMAIN"
+            echo "Server: QUIC over DNS, target Xray SOCKS 127.0.0.1:10808"
+            echo "NS record: $SLIP_DOMAIN NS $MAIN_DOMAIN"
+            echo "slipstream-client: slipstream-client --tcp-listen-port 7000 --resolver 8.8.8.8:53 --resolver 1.1.1.1:53 --domain $SLIP_DOMAIN"
+            echo "Phone apps: Hero app / DNSTT-Client app, protocol Slipstream, domain $SLIP_DOMAIN"
+        } > /root/accounts/slipstream-client.txt
+        cp -f /etc/vpn/slipstream/cert.pem /root/accounts/slipstream-cert.pem 2>/dev/null || true
+    fi
+    echo -e "$line"
+    echo -e "Saved on the server: /root/accounts/slipstream-client.txt"
+    echo -e "Server cert (for --cert pinning, optional): /root/accounts/slipstream-cert.pem"
+    echo -e "$line"
+    echo ""
+    pause
+    exec "$0" ;;
+2)
+    systemctl restart slipstream dns-router xray 2>/dev/null
+    echo ""
+    echo "Slipstream services restarted."
+    sleep 2
+    exec "$0" ;;
+3)
+    echo ""
+    echo " Router counters (/run/dns-router-stats.json):"
+    cat /run/dns-router-stats.json 2>/dev/null || echo "  No stats yet — the router has not served a query."
+    echo ""
+    echo " Listening sockets:"
+    ss -uln 2>/dev/null | grep -E ":53(00|01|02|03) " || echo "  Nothing on 5300/5301/5302/5303."
+    ss -tln 2>/dev/null | grep ":10808 " || echo "  Nothing on 10808."
+    echo ""
+    pause
+    exec "$0" ;;
+4)
+    journalctl -u slipstream -u dns-router --no-pager -n 50
+    echo ""
+    pause
+    exec "$0" ;;
+5)
+    echo ""
+    echo "This stops Slipstream and removes its branch from the DNS"
+    echo "router. The old SlowDNS tunnel and DNS Boost keep working"
+    echo "exactly as before."
+    read -rp "Rollback? Type YES to confirm: " confirm
+    [[ "$confirm" == "YES" ]] || { echo "Cancelled."; sleep 1; exec "$0"; }
+    bash "$DIR/rollback.sh"
+    echo ""
+    pause
+    exec "$0" ;;
+x) exec menu ;;
+*) echo "Invalid option!"; sleep 1; exec "$0" ;;
+esac

@@ -387,11 +387,58 @@ deletes Reality users and shows their links.
   ACCEPT and the udp-custom DNAT is UDP-only). Juicity uses UDP
   8443; TCP and UDP on the same number coexist without conflict.
 - **Clients:** import the link in **Hiddify, v2rayNG, NekoBox or
-  Streisand** (flow `xtls-rprx-vision`, security `reality`). It
-  does NOT work in DarkTunnel. Note: this is the least-tested
-  transport in the script — it is verified only up to the server
-  (Xray listens on TCP 8443 and passes `-test`). Test it from a
-  real phone before giving the link to users.
+  Streisand** (security `reality`, no flow — plain Reality). It
+  does NOT work in DarkTunnel. The links deliberately omit the
+  `xtls-rprx-vision` flow: with Vision the handshake fails on this
+  server (client sends ClientHello, server never answers), while
+  plain Reality connects fine. Verified end-to-end 2026-12-03 with
+  a real Xray client (HTTP 200 through the tunnel). If you have an
+  old link that still carries `flow=xtls-rprx-vision`, get a fresh
+  link from menu 25 — the old one will not connect.
+
+### Slipstream (QUIC over DNS, third DNS tunnel)
+
+Slipstream (Mygod/slipstream-rust) carries QUIC packets (TLS 1.3)
+inside DNS queries and responses — a different, faster tunnel than
+classic DNSTT (KCP+Noise). Upstream benchmarks: ~5x the speed of
+DNSTT. It is a third DNS tunnel next to SlowDNS and DNS Boost,
+not a replacement: the DNS router on UDP 5300 forwards
+`*.slip.<domain>` to the slipstream server on 127.0.0.1:5303,
+which forwards to the Xray SOCKS inbound on 127.0.0.1:10808
+(the same one DNS Boost uses), so the traffic inside is V2Ray.
+
+- **Binary:** prebuilt `slipstream-server` from the Mygod
+  releases (v0.1.1, `slipstream-linux-arm64.tar.gz` on ARM64,
+  `slipstream-linux-x86_64.tar.gz` on amd64, SHA256-checked),
+  fallback to the AliRezaBeigy prebuilt build. Installed to
+  `/usr/local/bin/slipstream-server` by `install/slipstream.sh`.
+- **Cert / key / seed:** a self-signed TLS cert + key and a
+  16-byte reset-seed, generated once and stored in
+  `/etc/vpn/slipstream/` (600) — the client does not verify the
+  cert against a public CA (use `--cert` to pin it if wanted).
+  Config in `/etc/vpn/slipstream.conf` (600).
+- **Router:** `install/slipstream.sh` adds `--slip-domain` and
+  `--slip-backend 127.0.0.1:5303` to the dns-router.service
+  ExecStart and restarts the router. `install/dnsboost.sh` keeps
+  those args when it rewrites the unit, so a DNS Boost reinstall
+  never drops the slip branch. Roll back with
+  `slipstream/rollback.sh` (stops slipstream, strips the branch
+  from the router; old + new tunnels untouched).
+- **DNS record:** the user must add `slip.<domain>` NS
+  `<main domain>` at the DNS provider (printed by the installer
+  and by menu 26). Without it, no client can reach the tunnel.
+- **Clients:** the Hero app or the DNSTT-Client app, protocol
+  Slipstream, domain `slip.<domain>` — no public key is needed.
+  Desktop: `slipstream-client --tcp-listen-port 7000 --resolver
+  8.8.8.8:53 --domain slip.<domain>` (SOCKS on 127.0.0.1:7000).
+  Menu 26 (SLIPSTREAM) shows the client config and saves it to
+  `/root/accounts/slipstream-client.txt`.
+- **Ports:** no new firewall port — only UDP 53, already open.
+- **Note:** Slipstream is a NEW upstream (Mygod/slipstream-rust),
+  not from the old AutoscriptXRAY repo — the user approved it
+  (2026-12-03), same as Hysteria2/AnyTLS/Juicity before it. The
+  speed gain is NOT tested live yet — add the NS record first,
+  then test from a phone.
 
 ## 8. Troubleshooting
 

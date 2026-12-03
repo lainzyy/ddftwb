@@ -1,0 +1,244 @@
+#!/bin/bash
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# ==========================================================
+#  AutoVPN-Pro - install/slipstream.sh
+#  Installs Slipstream (Mygod/slipstream-rust): a QUIC-over-DNS
+#  tunnel, ~5x faster than classic DNSTT per the upstream
+#  benchmarks. It is a THIRD DNS tunnel next to the two DNSTT
+#  ones — it does not replace or stop them.
+#
+#  What it adds (nothing existing is removed or moved):
+#    * slipstream-server (prebuilt binary, Mygod/slipstream-rust
+#      v0.1.1, arm64/amd64) on 127.0.0.1:5303, NS domain
+#      slip.<base-domain>, own TLS cert + key + reset-seed,
+#      forwarding to the Xray SOCKS inbound on 127.0.0.1:10808
+#      (localhost only, same one slowdns2 uses).
+#    * A third branch in the DNS router: *.slip.<base> goes to
+#      the slipstream server. The old (dns. -> SSH) and new
+#      (v2dns. -> V2Ray) branches are untouched; the iptables
+#      REDIRECT (UDP 53 -> 5300) is NOT changed.
+#    * Roll back with slipstream/rollback.sh (stops slipstream
+#      and removes the router branch; the old paths keep working).
+#
+#  Slipstream needs no public key: the client only needs the
+#  tunnel domain (QUIC/TLS 1.3 inside the tunnel). The server
+#  cert is self-signed — the client does not verify it against
+#  a public CA (use --cert to pin it if wanted).
+#
+#  Non-interactive by design: the NS domain defaults to
+#  slip.<base-domain> and is saved in /etc/vpn/slipstream.conf,
+#  so an update never prompts. The user only has to add the NS
+#  record at the DNS provider (printed at the end).
+#
+#  NOTE: Slipstream is a NEW upstream (Mygod/slipstream-rust),
+#  not from the old AutoscriptXRAY repo — the user approved it
+#  (2026-12-03), same as Hysteria2/AnyTLS/Juicity before it.
+# ==========================================================
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install/common.sh"
+
+step "Installing Slipstream (QUIC over DNS, third DNS tunnel)..."
+
+# ---------- preconditions: fail BEFORE touching the old paths ----------
+command -v curl >/dev/null 2>&1 || { err "curl is missing."; exit 1; }
+command -v openssl >/dev/null 2>&1 || { err "openssl is missing."; exit 1; }
+command -v jq >/dev/null 2>&1 || { err "jq is missing."; exit 1; }
+ROUTER_SRC=""
+for _r in /etc/autoscriptvpn/dnsboost/dns-router.py "$SCRIPT_DIR/dnsboost/dns-router.py"; do
+    [[ -f "$_r" ]] && { ROUTER_SRC="$_r"; break; }
+done
+[[ -n "$ROUTER_SRC" ]] || {
+    err "dns-router.py not found — install DNS Boost first (install/dnsboost.sh)."
+    exit 1
+}
+
+# ---------- domains ----------
+DOMAIN="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
+[[ -n "$DOMAIN" ]] || { err "File /root/domain not found. Run setup.sh first."; exit 1; }
+BASE_DOMAIN="$DOMAIN"
+if [[ "$DOMAIN" == *.*.* ]]; then
+    BASE_DOMAIN="${DOMAIN#*.}"
+fi
+SLIP_DOMAIN="slip.$BASE_DOMAIN"
+if [[ -s /etc/vpn/slipstream.conf ]]; then
+    SAVED=$(grep -oP '^SLIPSTREAM_NS_DOMAIN="\K[^"]+' /etc/vpn/slipstream.conf 2>/dev/null || true)
+    [[ -n "$SAVED" ]] && SLIP_DOMAIN="$SAVED"
+fi
+step "Slipstream NS domain : $SLIP_DOMAIN"
+warn "Slipstream needs an NS record at your DNS provider: $SLIP_DOMAIN NS -> $DOMAIN — without it, no client can reach the tunnel."
+
+# ---------- binary (prebuilt, arch-aware) ----------
+ARCH="$(detect_arch)"
+BIN_URL=""
+BIN_SHA_URL=""
+TARBALL=""
+case "$ARCH" in
+    arm64)
+        TARBALL="slipstream-linux-arm64.tar.gz"
+        BIN_URL="https://github.com/Mygod/slipstream-rust/releases/download/v0.1.1/slipstream-linux-arm64.tar.gz"
+        BIN_SHA_URL="https://github.com/Mygod/slipstream-rust/releases/download/v0.1.1/slipstream-linux-arm64.sha256"
+        FALLBACK_URL="https://github.com/AliRezaBeigy/slipstream-rust-deploy/releases/latest/download/slipstream-server-linux-arm64"
+        ;;
+    amd64)
+        TARBALL="slipstream-linux-x86_64.tar.gz"
+        BIN_URL="https://github.com/Mygod/slipstream-rust/releases/download/v0.1.1/slipstream-linux-x86_64.tar.gz"
+        BIN_SHA_URL="https://github.com/Mygod/slipstream-rust/releases/download/v0.1.1/slipstream-linux-x86_64.sha256"
+        FALLBACK_URL="https://github.com/AliRezaBeigy/slipstream-rust-deploy/releases/latest/download/slipstream-server-linux-amd64"
+        ;;
+    *)
+        err "Slipstream has no prebuilt binary for arch '$ARCH' (only amd64/arm64)."
+        exit 1
+        ;;
+esac
+if [[ ! -x /usr/local/bin/slipstream-server ]]; then
+    TMPD=$(mktemp -d)
+    GOT_BIN=0
+    if curl -fsSL -o "$TMPD/$TARBALL" "$BIN_URL" 2>/dev/null; then
+        if curl -fsSL -o "$TMPD/slip.sha256" "$BIN_SHA_URL" 2>/dev/null; then
+            (cd "$TMPD" && sha256sum -c slip.sha256 >/dev/null 2>&1) \
+                && step "Slipstream checksum OK." \
+                || warn "Slipstream checksum file did not verify — continuing with the download anyway."
+        fi
+        if tar -xzf "$TMPD/$TARBALL" -C "$TMPD" 2>/dev/null; then
+            BIN_SRC=$(find "$TMPD" -name "slipstream-server" -type f 2>/dev/null | head -1)
+            if [[ -n "$BIN_SRC" ]]; then
+                install -m 755 "$BIN_SRC" /usr/local/bin/slipstream-server
+                GOT_BIN=1
+            fi
+        fi
+    fi
+    if [[ "$GOT_BIN" != "1" ]]; then
+        warn "Official release download failed — trying the fallback build."
+        if curl -fsSL -o /usr/local/bin/slipstream-server "$FALLBACK_URL" 2>/dev/null; then
+            chmod 755 /usr/local/bin/slipstream-server
+            GOT_BIN=1
+        fi
+    fi
+    rm -rf "$TMPD"
+    [[ "$GOT_BIN" == "1" ]] || { err "Could not download slipstream-server for $ARCH."; exit 1; }
+fi
+/usr/local/bin/slipstream-server --help >/dev/null 2>&1 \
+    || /usr/local/bin/slipstream-server --version >/dev/null 2>&1 \
+    || warn "slipstream-server does not run — check the binary for $ARCH."
+step "slipstream-server installed: $(/usr/local/bin/slipstream-server --version 2>&1 | head -1 || echo unknown)"
+
+# ---------- TLS cert + key + reset-seed (self-signed is fine) ----------
+mkdir -p /etc/vpn/slipstream
+if [[ ! -f /etc/vpn/slipstream/cert.pem || ! -f /etc/vpn/slipstream/key.pem ]]; then
+    openssl req -x509 -newkey rsa:2048 -nodes \
+        -keyout /etc/vpn/slipstream/key.pem \
+        -out /etc/vpn/slipstream/cert.pem -days 3650 \
+        -subj "/CN=slipstream" >/dev/null 2>&1 \
+        || { err "Slipstream cert generation failed."; exit 1; }
+    chmod 600 /etc/vpn/slipstream/key.pem /etc/vpn/slipstream/cert.pem
+fi
+if [[ ! -f /etc/vpn/slipstream/reset-seed ]]; then
+    head -c 16 /dev/urandom | xxd -p -c 32 | tr -d '\n' > /etc/vpn/slipstream/reset-seed
+    chmod 600 /etc/vpn/slipstream/reset-seed
+fi
+
+# ---------- config ----------
+cat > /etc/vpn/slipstream.conf <<EOF
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+SLIPSTREAM_NS_DOMAIN="$SLIP_DOMAIN"
+SLIPSTREAM_PORT="5303"
+SLIPSTREAM_TARGET="127.0.0.1:10808"
+SLIPSTREAM_CERT="/etc/vpn/slipstream/cert.pem"
+SLIPSTREAM_KEY="/etc/vpn/slipstream/key.pem"
+SLIPSTREAM_RESET_SEED="/etc/vpn/slipstream/reset-seed"
+EOF
+chmod 600 /etc/vpn/slipstream.conf
+
+# ---------- Xray SOCKS inbound (localhost only, no auth) ----------
+# Added by DNS Boost already on most servers; if it is missing (a
+# server without DNS Boost), add it the same safe way — targeted jq
+# append, never a template overwrite (v2.32 lesson).
+if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
+    if ! jq -e '.inbounds[] | select(.tag=="dns-socks")' /etc/xray/config.json >/dev/null 2>&1; then
+        step "Adding the Xray SOCKS inbound (127.0.0.1:10808)..."
+        tmpcfg=$(mktemp --suffix=.json)
+        if jq '.inbounds += [{"listen":"127.0.0.1","port":10808,"protocol":"socks","settings":{"auth":"noauth","udp":true},"tag":"dns-socks"}]' \
+                /etc/xray/config.json > "$tmpcfg" 2>/dev/null \
+           && xray -test -config "$tmpcfg" >/dev/null 2>&1; then
+            mv -f "$tmpcfg" /etc/xray/config.json
+            chmod 644 /etc/xray/config.json
+            systemctl restart xray 2>/dev/null || warn "Xray restart failed after adding the SOCKS inbound."
+        else
+            rm -f "$tmpcfg"
+            warn "Could not add the Xray SOCKS inbound — Slipstream will not start."
+        fi
+    fi
+else
+    warn "No Xray config found — the SOCKS inbound was not added."
+fi
+
+# ---------- service ----------
+cat > /etc/systemd/system/slipstream.service <<EOF
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+[Unit]
+Description=Slipstream (QUIC over DNS) server - third DNS tunnel (V2Ray/SOCKS)
+After=network.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/slipstream-server --dns-listen-host 127.0.0.1 --dns-listen-port 5303 --target-address 127.0.0.1:10808 --domain $SLIP_DOMAIN --cert /etc/vpn/slipstream/cert.pem --key /etc/vpn/slipstream/key.pem --reset-seed /etc/vpn/slipstream/reset-seed
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 644 /etc/systemd/system/slipstream.service
+
+# ---------- add the slip branch to the DNS router ----------
+# The router unit is owned by install/dnsboost.sh; add the slip args
+# to its ExecStart (idempotent — only when they are not there yet) so
+# *.slip.<base> queries reach the new server. The old and new
+# branches are untouched.
+if [[ -f /etc/systemd/system/dns-router.service ]]; then
+    if ! grep -q -- "--slip-domain" /etc/systemd/system/dns-router.service 2>/dev/null; then
+        sed -i -E "s|(ExecStart=/usr/bin/python3 /usr/local/bin/dns-router.py.*)|\1 --slip-domain $SLIP_DOMAIN --slip-backend 127.0.0.1:5303|" \
+            /etc/systemd/system/dns-router.service
+        chmod 644 /etc/systemd/system/dns-router.service
+        step "Slipstream branch added to the DNS router ($SLIP_DOMAIN -> 127.0.0.1:5303)."
+    fi
+else
+    warn "dns-router.service not found — the router was not updated. Run install/dnsboost.sh first."
+fi
+
+# ---------- start everything (slipstream first, router last) ----------
+enable_service slipstream
+systemctl restart dns-router 2>/dev/null || warn "DNS router restart failed — check 'systemctl status dns-router'."
+
+# ---------- verify ----------
+echo ""
+step "Slipstream status:"
+SLIP_UP=0
+for _i in 1 2 3 4 5 6 7 8 9 10; do
+    if ss -uln 2>/dev/null | grep -q ":5303 "; then
+        SLIP_UP=1
+        break
+    fi
+    sleep 1
+done
+if [[ "$SLIP_UP" == "1" ]]; then
+    ok "slipstream-server is listening on UDP 127.0.0.1:5303."
+else
+    warn "Port 5303 (slipstream) is NOT listening — check 'systemctl status slipstream'."
+fi
+if ss -uln 2>/dev/null | grep -q ":5300 "; then
+    ok "DNS router is listening on UDP 5300 (old + new + slip branches)."
+else
+    warn "DNS router is NOT on 5300 — the old paths may be down. Check 'systemctl status dns-router'."
+fi
+echo ""
+ok "Slipstream installed."
+echo "  Tunnel domain: $SLIP_DOMAIN -> V2Ray SOCKS 127.0.0.1:10808 (QUIC over DNS)"
+echo "  Old tunnel   : unchanged (dns. -> SSH)"
+echo "  DNS Boost    : unchanged (v2dns. -> V2Ray)"
+echo "  Add this NS record at your DNS provider:"
+echo "    $SLIP_DOMAIN  NS  $DOMAIN"
+echo ""
+warn "The tunnel needs the NS record above before any client can reach it. Test it from a phone with the Hero app or the DNSTT-Client app (domain only, no key needed)."

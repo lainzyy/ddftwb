@@ -109,9 +109,10 @@ screen -S setup ./setup.sh
 | VMess-mKCP     | 16491 (UDP) |
 | VLESS-mKCP     | 16492 (UDP) |
 | VLESS-XHTTP-H3 | 16493 (UDP, QUIC) |
-| VLESS Reality  | 8443 (TCP, REALITY + XTLS Vision) |
+| VLESS Reality  | 8443 (TCP, REALITY, plain — no XTLS Vision flow) |
 | SlowDNS        | 53 (UDP, redirected to 5300) |
 | DNS Boost      | 53 (UDP, router on 5300: old tunnel 5302, new tunnel 5301, SOCKS 10808 localhost) |
+| Slipstream     | 53 (UDP, router on 5300: slip branch 5303, SOCKS 10808 localhost, QUIC over DNS) |
 
 ## DNS Boost — parallel DNSTT tunnels + V2Ray over DNS
 
@@ -131,6 +132,26 @@ same boxed style as the V2Ray accounts, and saves it to
 `/root/accounts/dnsboost-hiddify.json` for easy copy into Hiddify.
 `dnsboost/rollback.sh` restores the old tunnel only.
 
+## Slipstream — QUIC over DNS, third DNS tunnel (UDP 53)
+
+Slipstream (Mygod/slipstream-rust) is a third DNS tunnel next to
+SlowDNS and DNS Boost: it carries QUIC packets (TLS 1.3) inside
+DNS queries and responses instead of DNSTT's KCP+Noise, and the
+upstream benchmarks put it at ~5x the speed of classic DNSTT. It
+uses its own NS domain, `slip.<domain>`, routed by the same DNS
+router on UDP 5300 (old tunnel 5302, new tunnel 5301, Slipstream
+5303), and forwards to the same Xray SOCKS inbound on
+127.0.0.1:10808 — so the traffic inside is V2Ray, like DNS Boost.
+The old SlowDNS → SSH path and DNS Boost keep working unchanged;
+Slipstream is an extra tunnel, not a replacement. It needs no
+public key (the client only needs the tunnel domain) and no new
+firewall port (only UDP 53, already open). Menu 26 (SLIPSTREAM)
+shows the client config (slipstream-client CLI + Hero app /
+DNSTT-Client app settings) and the NS record to add
+(`slip.<domain>` NS `<main domain>`). `slipstream/rollback.sh`
+removes it. The speed gain is not tested live yet — the NS record
+has to be added first, then test from a phone.
+
 ## VLESS Reality — the strongest DPI evasion (TCP 8443)
 
 REALITY makes the server's TLS handshake indistinguishable from
@@ -138,7 +159,9 @@ a connection to a popular site (default www.google.com): no
 certificate of its own is presented, so DPI cannot tell a proxy
 is running there at all — only clients with the server's X25519
 public key get in. It runs on its own dedicated port, TCP **8443**
-(HAProxy owns 443), with XTLS Vision flow. Every VLESS user
+(HAProxy owns 443), plain Reality with no XTLS Vision flow
+(Vision breaks the handshake on this server — verified
+2026-12-03, links omit it). Every VLESS user
 automatically gets a Reality link (same UUID), and menu 25
 (REALITY) manages Reality users. Keys live in
 `/etc/vpn/reality.conf` (600) and survive reinstalls; the dest
@@ -146,8 +169,10 @@ can be set to a Facebook domain so the traffic counts against a
 Facebook-only bundle. Import the link in **Hiddify, v2rayNG,
 NekoBox or Streisand** (NOT DarkTunnel). TCP 8443 must also be
 opened in the cloud firewall (Oracle Cloud: Default Security
-List). Not yet tested from a real client — test from a phone
-first. See INSTALL.md section 7.
+List). Verified end-to-end 2026-12-03 with a real Xray client
+(HTTP 200 through the tunnel, public IP). Old links that still
+carry `flow=xtls-rprx-vision` do not connect — get a fresh link
+from menu 25. See INSTALL.md section 7.
 
 ## What changed vs AutoscriptXRAY
 

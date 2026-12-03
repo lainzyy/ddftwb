@@ -254,14 +254,20 @@ xray_check_user() {
 # clients (it is public by design); the private key is never printed.
 reality_conf() { grep -oP "^$1=\"\K[^\"]+" /etc/vpn/reality.conf 2>/dev/null || true; }
 reality_pubkey() { reality_conf REALITY_PUBLIC_KEY; }
-# reality_link USER UUID DOMAIN -> vless:// Reality link (Vision flow)
+# reality_link USER UUID DOMAIN -> vless:// Reality link (plain Reality,
+# NO XTLS Vision flow). Verified 2026-12-03: flow=xtls-rprx-vision breaks
+# the Reality handshake on this server — the client sends its ClientHello
+# and the server never answers (no server log entry, client fails in
+# ~27 ms), while the same link without the flow connects fine (HTTP 200
+# via a real Xray client). Vision is an optional optimisation, not
+# required for Reality, so links omit it.
 reality_link() {
     local user="$1" uuid="$2" domain="$3" pubkey sid sni
     pubkey=$(reality_pubkey)
     sid=$(reality_conf REALITY_SHORT_ID)
     sni=$(reality_conf REALITY_SNI)
     [[ -n "$pubkey" && -n "$sid" && -n "$sni" ]] || return 1
-    printf 'vless://%s@%s:8443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=%s&fp=chrome&pbk=%s&sid=%s&type=tcp#%s' \
+    printf 'vless://%s@%s:8443?encryption=none&security=reality&sni=%s&fp=chrome&pbk=%s&sid=%s&type=tcp#%s' \
         "$uuid" "$domain" "$sni" "$pubkey" "$sid" "$user"
 }
 
@@ -374,7 +380,7 @@ xray_show_links() {
             echo -e "Port           : 8443 (TCP)"
             echo -e "UUID           : $uuid"
             echo -e "Encryption     : none"
-            echo -e "Flow           : xtls-rprx-vision"
+            echo -e "Flow           : none (plain Reality — XTLS Vision breaks the handshake)"
             echo -e "Security       : reality"
             echo -e "SNI            : $(reality_conf REALITY_SNI)"
             echo -e "Dest           : $(reality_conf REALITY_DEST)"

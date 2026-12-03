@@ -150,6 +150,15 @@ EOF
 chmod 644 /etc/systemd/system/slowdns2.service
 
 # dns-router: owns UDP 5300, routes by queried domain name.
+# If Slipstream is installed, keep its branch in the ExecStart —
+# a dnsboost re-install must not silently drop the slip tunnel
+# (the slipstream installer adds the same args; this keeps the
+# unit correct when dnsboost is re-run on its own).
+SLIP_ARGS=""
+if [[ -s /etc/vpn/slipstream.conf ]]; then
+    SLIP_DOM=$(grep -oP '^SLIPSTREAM_NS_DOMAIN="\K[^"]+' /etc/vpn/slipstream.conf 2>/dev/null || true)
+    [[ -n "$SLIP_DOM" ]] && SLIP_ARGS=" --slip-domain $SLIP_DOM --slip-backend 127.0.0.1:5303"
+fi
 cat > /etc/systemd/system/dns-router.service <<EOF
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 [Unit]
@@ -159,7 +168,7 @@ After=network.target slowdns.service slowdns2.service
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/bin/python3 /usr/local/bin/dns-router.py --old-domain $NS_DOMAIN --new-domain $NS2_DOMAIN --listen :5300 --old-backend 127.0.0.1:5302 --new-backend 127.0.0.1:5301
+ExecStart=/usr/bin/python3 /usr/local/bin/dns-router.py --old-domain $NS_DOMAIN --new-domain $NS2_DOMAIN --listen :5300 --old-backend 127.0.0.1:5302 --new-backend 127.0.0.1:5301$SLIP_ARGS
 Restart=always
 RestartSec=3
 

@@ -21,6 +21,12 @@ is switched to another upstream and no release version or URL is changed:
   written for this project because the brief requires them; DNSTT is built
   from the Bam Software git source, the only DNSTT source this project
   has ever used.
+- NOTE (user-approved new upstreams, same pattern as Hysteria2/AnyTLS/
+  Juicity/Mieru/TUIC): Slipstream (Mygod/slipstream-rust, v2.37) is a
+  new upstream the user explicitly approved on 2026-12-03. Its
+  prebuilt server binary comes from the Mygod releases (v0.1.1),
+  fallback AliRezaBeigy/slipstream-rust-deploy. Nothing else in the
+  sourcing rule changed.
 
 ## Usage accounting (per-client GB used / limit / remaining)
 

@@ -64,7 +64,7 @@ services=(
     dropbear dropbear-ws stunnel-ws ws-dropbear ws-stunnel
     udp-custom udpgw stunnel4
     wg-quick@wg0 zivpn
-    openvpn-server@server slowdns slowdns2 dns-router
+    openvpn-server@server slowdns slowdns2 dns-router slipstream
 )
 for svc in "${services[@]}"; do
     if systemctl list-unit-files 2>/dev/null | grep -q "^${svc}"; then
@@ -88,6 +88,7 @@ rm -f /etc/systemd/system/zivpn.service
 rm -f /etc/systemd/system/slowdns.service
 rm -f /etc/systemd/system/slowdns2.service
 rm -f /etc/systemd/system/dns-router.service
+rm -f /etc/systemd/system/slipstream.service
 rm -f /etc/systemd/system/autovpn-webui.service
 rm -f /etc/systemd/system/autovpn-telegram.service
 rm -f /etc/systemd/system/acme*.service /etc/systemd/system/acme*.timer
@@ -102,8 +103,9 @@ rm -f /usr/local/bin/dropbearws /usr/local/bin/stunnelws
 rm -f /usr/local/bin/ws-dropbear.py /usr/local/bin/ws-stunnel.py
 rm -f /usr/local/bin/udp-custom /usr/local/bin/badvpn-udpgw
 rm -f /usr/local/bin/zivpn /usr/local/bin/dnstt-server
-rm -f /usr/local/bin/dns-router.py
+rm -f /usr/local/bin/dns-router.py /usr/local/bin/slipstream-server
 rm -f /etc/vpn/dnstt2.key /etc/vpn/dnstt2.pub /etc/vpn/dnsboost.conf /etc/vpn/reality.conf
+rm -rf /etc/vpn/slipstream /etc/vpn/slipstream.conf
 
 # ---------- remove iptables rules we added ----------
 info "Removing firewall rules..."
