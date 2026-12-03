@@ -113,8 +113,13 @@ NS subdomain, for example `v2dns.example.com`.
    so the total speed scales with the resolver count. Use a client that
    supports parallel DNS tunnels (Hiddify) — a single-tunnel client
    (SlowDNS / SSH Custom) uses one tunnel only and will NOT go faster
-   than the old 1-4.5 Mbps. A sample V2Ray client config is at
-   `/etc/autoscriptvpn/dnsboost/client-config-sample.json`.
+   than the old 1-4.5 Mbps. Menu 24 → Show Client Config prints the
+   ready Hiddify JSON (domain and public key filled in, `auto` resolver
+   discovery so it finds the SIM DNS by itself) in the same boxed
+   style as the V2Ray accounts — copy it into Hiddify with + >
+   Clipboard, or import the saved file
+   `/root/accounts/dnsboost-hiddify.json` with + > File. A template
+   is at `/etc/autoscriptvpn/dnsboost/client-config-sample.json`.
 6. The speed gain is **not tested live yet** — test it from a phone
    before promising a number. Menu 24 (DNS BOOST) shows the tunnel
    status, the client config and the query counters. To go back to the

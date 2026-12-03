@@ -53,28 +53,37 @@ read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
 case $opt in
 1)
     clear
-    theme_banner "DNS BOOST - CLIENT CONFIG"
-    echo ""
-    echo " New tunnel (V2Ray over DNS):"
-    echo "   NS domain  : ${NS2_DOMAIN:-not installed}"
-    echo "   Public key : ${PUBKEY2:-not generated}"
-    echo "   SOCKS      : 127.0.0.1:10808 (inside the tunnel, via Xray)"
-    echo ""
-    echo " Required DNS record (add it at your DNS provider):"
-    echo "   ${NS2_DOMAIN:-v2dns.<base-domain>}  NS  ${MAIN_DOMAIN:-<your main domain>}"
-    echo ""
-    echo " Phone setup (parallel tunnels — this is what makes it faster):"
-    echo "   1. Use a client that supports parallel DNS tunnels (Hiddify)."
-    echo "   2. Run one dnstt-client per resolver, all for the same"
-    echo "      v2dns domain: carrier DNS, 8.8.8.8, 1.1.1.1, 9.9.9.9."
-    echo "   3. Point the V2Ray client at the local dnstt SOCKS proxy"
-    echo "      and use the SOCKS outbound (sample config below)."
-    echo "   A single-tunnel client (SlowDNS / SSH Custom) uses one"
-    echo "   tunnel only and will NOT go faster than before."
-    echo ""
-    echo " Sample V2Ray client config:"
-    echo "   /etc/autoscriptvpn/dnsboost/client-config-sample.json"
-    echo "   (copy it to the phone client and fill in the resolvers)"
+    line='\033[1;38;5;135m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m'
+    echo -e "$line"
+    echo -e "\E[48;5;54;1;38;5;231m        DNS BOOST ACCOUNT        \E[0m"
+    echo -e "$line"
+    echo -e "NS Domain      : ${NS2_DOMAIN:-not installed}"
+    echo -e "Public Key     : ${PUBKEY2:-not generated}"
+    echo -e "SOCKS (server) : 127.0.0.1:10808 (inside the tunnel, via Xray)"
+    echo -e "Resolvers      : auto (finds the SIM DNS) + 8.8.8.8, 1.1.1.1, 9.9.9.9"
+    echo -e "$line"
+    echo -e "Required DNS record (add it at your DNS provider):"
+    echo -e "  ${NS2_DOMAIN:-v2dns.<base-domain>}  NS  ${MAIN_DOMAIN:-<your main domain>}"
+    echo -e "$line"
+    echo -e "Hiddify Config (copy everything between the lines):"
+    echo -e "$line"
+    if [[ -z "$NS2_DOMAIN" || -z "$PUBKEY2" ]]; then
+        echo -e "DNS Boost is not installed yet. Run the DNS Boost installer first."
+    else
+        HIDDIFY_JSON=$(printf '{"outbounds":[{"type":"dnstt","tag":"dnstt-out","domain":"%s","pubkey":"%s","resolvers":["auto","8.8.8.8:53","8.8.4.4:53","1.1.1.1:53","1.0.0.1:53","9.9.9.9:53","208.67.222.222:53","208.67.220.220:53"],"dnstt-compat":true,"smart_pool":true,"udp-workers":300,"udp-timeout":"800ms"},{"type":"socks","tag":"proxy","server":"127.0.0.1","server_port":1080,"detour":"dnstt-out"}]}' "$NS2_DOMAIN" "$PUBKEY2")
+        echo -e "$HIDDIFY_JSON"
+        mkdir -p /root/accounts
+        printf '%s\n' "$HIDDIFY_JSON" > /root/accounts/dnsboost-hiddify.json
+    fi
+    echo -e "$line"
+    echo -e "How to use it:"
+    echo -e "  1. Copy the JSON above (Hiddify: + > Clipboard, paste it)."
+    echo -e "  2. Or save it as a .json file and import it (Hiddify: + > File)."
+    echo -e "  3. Tap to connect. Hiddify finds the working resolvers itself."
+    echo -e "  A single-tunnel client (SlowDNS / SSH Custom) will NOT go faster."
+    echo -e "$line"
+    echo -e "Saved on the server: /root/accounts/dnsboost-hiddify.json"
+    echo -e "$line"
     echo ""
     pause
     exec "$0" ;;

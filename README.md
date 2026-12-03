@@ -124,7 +124,10 @@ from parallel tunnels on the phone — one dnstt-client per resolver
 each resolver rate-limits on its own. It needs a client that supports
 parallel DNS tunnels (Hiddify); a single-tunnel client will not go
 faster. The speed gain is not tested live yet — test from a phone first.
-Menu 24 (DNS BOOST) shows status, client config and query counters;
+Menu 24 (DNS BOOST) → Show Client Config prints the ready Hiddify JSON
+(domain and public key filled in, `auto` resolver discovery) in the
+same boxed style as the V2Ray accounts, and saves it to
+`/root/accounts/dnsboost-hiddify.json` for easy copy into Hiddify.
 `dnsboost/rollback.sh` restores the old tunnel only.
 
 ## What changed vs AutoscriptXRAY
