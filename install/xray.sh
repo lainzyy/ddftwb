@@ -122,6 +122,16 @@ chmod 644 /etc/xray/config.json /etc/nginx/conf.d/xray.conf
 # Regenerating xray.conf from the template wipes the /panel/ location
 # the Web UI installer added — put it back when the Web UI exists.
 ensure_panel_location
+# Regenerating xray.conf also wipes the HAProxy port move (nginx back on
+# public 80/443) — if HAProxy is the front door, put the loopback ports
+# back before nginx restarts, or HAProxy can never bind again. Found
+# live 2026-12-03: the v2.30 update re-ran this installer and HAProxy
+# went OFFLINE with "Address already in use" (nginx had grabbed 80/443).
+# During a fresh install HAProxy is not enabled yet, so this is a no-op.
+if systemctl is-enabled haproxy 2>/dev/null | grep -q '^enabled'; then
+    sed -i 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl;/listen 127.0.0.1:10443 ssl;/; s/listen \[::\]:443 ssl;/listen [::1]:10443 ssl;/' \
+        /etc/nginx/conf.d/xray.conf
+fi
 
 # ---------- Xray service ----------
 cat > /etc/systemd/system/xray.service <<'EOF'
