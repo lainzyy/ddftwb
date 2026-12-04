@@ -186,8 +186,37 @@ enable() {
         exit 1
     fi
     systemctl enable haproxy >/dev/null 2>&1 || true
-    systemctl restart haproxy 2>/dev/null || { echo "HAProxy failed to start."; exit 1; }
-    echo "HAProxy front door ENABLED (Nginx now on 127.0.0.1:10080/10443)."
+    # Start HAProxy and VERIFY it actually bound the public ports.
+    # `systemctl restart` can report success while the process dies
+    # on "Address already in use" if nginx's old workers have not
+    # fully released :80/:443 yet — and after 5 rapid failures
+    # systemd rate-limits further starts ("Start request repeated
+    # too quickly"), leaving the front door down while the install
+    # carries on. That is exactly what happened on a fresh
+    # Hostinger install (v2.43): HAProxy showed OFFLINE in the menu
+    # even though the config was valid and the ports were free
+    # moments later. So: clear any previous failure state, start,
+    # verify the listeners, and retry a few times before giving up.
+    local _attempt=0
+    while (( _attempt < 3 )); do
+        _attempt=$(( _attempt + 1 ))
+        systemctl reset-failed haproxy >/dev/null 2>&1 || true
+        systemctl stop haproxy >/dev/null 2>&1 || true
+        sleep 1
+        systemctl start haproxy >/dev/null 2>&1 || true
+        sleep 2
+        if systemctl is-active --quiet haproxy \
+            && ss -tln 2>/dev/null | grep -q ':80 ' \
+            && ss -tln 2>/dev/null | grep -q ':443 '; then
+            echo "HAProxy front door ENABLED (Nginx now on 127.0.0.1:10080/10443)."
+            return 0
+        fi
+        echo "HAProxy did not come up on :80/:443 (attempt $_attempt/3) — retrying." >&2
+    done
+    echo "HAProxy failed to start on :80/:443 after 3 attempts." >&2
+    echo "What is holding the public ports right now:" >&2
+    ss -tlnp 2>/dev/null | grep -E ':80 |:443 ' >&2 || echo "  (nothing is listening on :80/:443 — check 'journalctl -u haproxy')" >&2
+    exit 1
 }
 
 disable() {

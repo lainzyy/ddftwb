@@ -51,6 +51,10 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.44 — new in this version
+
+- **HAProxy can no longer silently stay down after a fresh install**: on the user's own solo fresh install (v2.43), HAProxy showed OFFLINE in the menu even though its config was valid and ports 80/443 were free moments later. Root cause: `enable()` ran `systemctl restart haproxy` and trusted it — but the process died on "Address already in use" because nginx's old workers had not fully released :80/:443 yet, and after 5 rapid failures systemd rate-limited further starts ("Start request repeated too quickly"), so the front door stayed down while the install carried on. Fix: `enable()` now clears any previous failure state (`systemctl reset-failed`), stops/starts HAProxy instead of a bare restart, **verifies** it is actually listening on :80 and :443, and retries up to 3 times before giving up — and if it still fails it prints exactly what is holding the ports (`ss -tlnp`) instead of a bare error. Verified live on the user's Hostinger server: HAProxy now ACTIVE on :80/:443.
+
 ## v2.43 — new in this version
 
 - **Install can no longer spin forever on a prompt**: the Web UI admin-password prompt used to loop until a non-empty password was typed — with stdin from `/dev/null` (unattended run) `read` returns EOF instantly with an empty value, so it printed "Password must not be empty" ~32,000 times a second and grew the install log to 384 MB in minutes. Now, when there is no terminal to ask on, it generates a random 16-character admin password and prints it clearly (change it after first login), and it also accepts a `WEBUI_PASS` environment variable. The same EOF fail-fast guard was added to the domain prompt (`setup_domain`) and to the Telegram token/chat-ID prompts in Tools → Telegram Settings.
