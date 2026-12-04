@@ -74,19 +74,11 @@ for rec in "$USERS_DIR"/*.json; do
                     [[ -f "$USERS_DIR/$user.locked" ]] || _lock_ssh "$user"
                     ;;
                 vmess|vless|trojan|ssws|reality)
-                    # Remove from Xray, keep the record (marked locked).
+                    # v2.48: batch — collect, remove once after the
+                    # loop (one validate + one Xray restart, not one
+                    # per locked user). Record kept, marked locked.
                     if list_users "$proto" | awk -F'|' '{print $1}' | grep -qw "$user"; then
-                        xray_backup
-                        tmp=$(mktemp --suffix=.json)
-                        if jq --arg u "$user" \
-                            --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
-                            (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) |=
-                            map(select(.email != $u))' "$XRAY_CONFIG" > "$tmp" 2>/dev/null; then
-                            xray_apply "$tmp" && touch "$USERS_DIR/$user.locked" \
-                                && echo "Locked $proto user $user (data limit reached)."
-                        else
-                            rm -f "$tmp"
-                        fi
+                        _XRAY_LOCK="${_XRAY_LOCK} $user|$proto"
                     fi
                     ;;
             esac
@@ -96,24 +88,11 @@ for rec in "$USERS_DIR"/*.json; do
                 case "$proto" in
                     ssh) _unlock_ssh "$user" ;;
                     vmess|vless|trojan|ssws|reality)
-                        # Re-add the client with its saved UUID.
+                        # v2.48: batch — collect, re-add once after
+                        # the loop (one validate + one Xray restart).
                         uuid=$(user_field "$user" uuid)
                         if [[ -n "$uuid" ]]; then
-                            field=$(xray_client_field "$proto")
-                            xray_backup
-                            tmp=$(mktemp --suffix=.json)
-                            if jq --arg uuid "$uuid" --arg u "$user" --arg field "$field" --arg proto "$proto" \
-                                --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
-                                (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) +=
-                                [ if $field == "id" then {"id": $uuid, "email": $u}
-                                  elif $proto == "ssws" then {"password": $uuid, "email": $u, "method": (.settings.method // "aes-128-gcm")}
-                                  else {"password": $uuid, "email": $u} end ]' \
-                                "$XRAY_CONFIG" > "$tmp" 2>/dev/null; then
-                                xray_apply "$tmp" && rm -f "$USERS_DIR/$user.locked" \
-                                    && echo "Unlocked $proto user $user (limit raised above usage)."
-                            else
-                                rm -f "$tmp"
-                            fi
+                            _XRAY_UNLOCK="${_XRAY_UNLOCK} $user|$proto|$uuid"
                         fi
                         ;;
                 esac
@@ -134,5 +113,38 @@ for rec in "$USERS_DIR"/*.json; do
         fi
     fi
 done
+
+# ---------- batch apply (v2.48): one Xray edit + one restart ----------
+if [[ -n "${_XRAY_LOCK:-}" || -n "${_XRAY_UNLOCK:-}" ]]; then
+    xray_backup
+    tmp=$(mktemp --suffix=.json)
+    _jq_prog="."
+    for _e in $_XRAY_LOCK; do
+        _u="${_e%%|*}"; _p="${_e##*|}"
+        _tags=$(printf '%s' "$(xray_tags_for "$_p")" | jq -R 'split(" ")')
+        _jq_prog="$_jq_prog | (.inbounds[] | select(.tag as \$t | $_tags | index(\$t)) | .settings.clients) |= map(select(.email != \"$_u\"))"
+    done
+    for _e in $_XRAY_UNLOCK; do
+        _u="${_e%%|*}"; _rest="${_e#*|}"; _p="${_rest%%|*}"; _uuid="${_rest##*|}"
+        _field=$(xray_client_field "$_p")
+        _tags=$(printf '%s' "$(xray_tags_for "$_p")" | jq -R 'split(" ")')
+        _jq_prog="$_jq_prog | (.inbounds[] | select(.tag as \$t | $_tags | index(\$t)) | .settings.clients) += [ if \"$_field\" == \"id\" then {\"id\": \"$_uuid\", \"email\": \"$_u\"} elif \"$_p\" == \"ssws\" then {\"password\": \"$_uuid\", \"email\": \"$_u\", \"method\": (.settings.method // \"aes-128-gcm\")} else {\"password\": \"$_uuid\", \"email\": \"$_u\"} end ]"
+    done
+    if jq "$_jq_prog" "$XRAY_CONFIG" > "$tmp" 2>/dev/null && xray_apply "$tmp"; then
+        for _e in $_XRAY_LOCK; do
+            _u="${_e%%|*}"; _p="${_e##*|}"
+            touch "$USERS_DIR/$_u.locked" 2>/dev/null || true
+            echo "Locked $_p user $_u (data limit reached)."
+        done
+        for _e in $_XRAY_UNLOCK; do
+            _u="${_e%%|*}"; _p="${_e#*|}"; _p="${_p%%|*}"
+            rm -f "$USERS_DIR/$_u.locked"
+            echo "Unlocked $_p user $_u (limit raised above usage)."
+        done
+    else
+        rm -f "$tmp"
+        echo "WARNING: batched Xray lock/unlock apply failed — limits were NOT enforced this run." >&2
+    fi
+fi
 
 exit 0

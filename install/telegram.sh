@@ -18,7 +18,10 @@ mkdir -p /etc/autoscriptvpn/webui /etc/vpn
 cp -rf "$SCRIPT_DIR/webui/"* /etc/autoscriptvpn/webui/ 2>/dev/null || true
 chmod 755 /etc/autoscriptvpn/webui/telegram_bot.py 2>/dev/null || true
 
-if [[ ! -f /etc/vpn/telegram.conf ]]; then
+# v2.48: also prompt when the file exists but the token is empty —
+# the old version never re-prompted, so a skipped token stayed empty
+# forever even on a re-run of this installer.
+if [[ ! -f /etc/vpn/telegram.conf ]] || ! grep -q '^BOT_TOKEN=[^[:space:]]' /etc/vpn/telegram.conf 2>/dev/null; then
     BOT_TOKEN=""
     CHAT_ID=""
     read -rp "Telegram bot token (from @BotFather, empty to skip): " BOT_TOKEN || true

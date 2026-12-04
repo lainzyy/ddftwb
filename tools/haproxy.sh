@@ -44,7 +44,8 @@ regen() {
     # www.etisalat.eg, te.eg, or any other host the user types
     # all work the same way. (An older version routed only the
     # domains listed in /etc/vpn/front-domains.conf; that file is
-    # no longer consulted for routing, but is left in place.)
+    # inert since v2.33 and is no longer created — routing is by
+    # ALPN alone, so any SNI with no ALPN reaches stunnel.)
     # AnyTLS (sing-box) on its own subdomain SNI, routed FIRST so it
     # takes precedence over the other rules. An AnyTLS client sends
     # no ALPN and only an SNI, so it cannot be told apart from raw
@@ -192,6 +193,15 @@ enable() {
         echo "Public ports 80/443 are still in use after 30s — HAProxy was NOT enabled. Nginx was restored to the public ports."
         exit 1
     fi
+    # v2.48: the wait loop above can also time out with nginx NOT
+    # listening on the loopback ports (e.g. nginx failed to bind
+    # 127.0.0.1:10080/10443). Starting HAProxy then would leave the
+    # panel/V2Ray unreachable behind it — fail instead of enabling.
+    if ! ss -tln 2>/dev/null | grep -q '127.0.0.1:10080' || ! ss -tln 2>/dev/null | grep -q '127.0.0.1:10443'; then
+        disable >/dev/null 2>&1 || true
+        echo "Nginx is not listening on 127.0.0.1:10080/10443 after 30s — HAProxy was NOT enabled. Nginx was restored to the public ports."
+        exit 1
+    fi
     systemctl enable haproxy >/dev/null 2>&1 || true
     # Start HAProxy and VERIFY it actually bound the public ports.
     # `systemctl restart` can report success while the process dies
@@ -254,3 +264,13 @@ case "${1:-routes}" in
     disable) disable ;;
     *) echo "Usage: haproxy.sh routes|regen|enable|disable"; exit 1 ;;
 esac
+
+# v2.48: when run interactively with no arguments from the Tools
+# menu (the default "routes" view), pause so the table is readable
+# before returning to the menu. Scripted callers (regen/enable/
+# disable, installers) are unaffected.
+if [[ -t 0 && $# -eq 0 ]]; then
+    echo ""
+    if command -v pause >/dev/null 2>&1; then pause; else read -n 1 -s -r -p "Press any key to continue..."; echo ""; fi
+    exec menu
+fi

@@ -16,8 +16,12 @@ echo "ZiVPN has no per-user session table. Online users below are"
 echo "users with a successful authentication in the service log"
 echo "in the last 15 minutes."
 echo ""
+# v2.48: count only words that are real usernames in
+# /etc/zivpn/users.db — the old version counted every 3-32 char
+# word in the log (timestamps, "success", hostnames...) as a user.
 count=$(journalctl -u zivpn --since "15 minutes ago" --no-pager 2>/dev/null \
-    | grep -iE 'auth|login|connect' | grep -oE '[a-zA-Z0-9_-]{3,32}' | sort -u | wc -l)
+    | grep -iE 'auth|login|connect' | grep -oE '[a-zA-Z0-9_-]{3,32}' | sort -u \
+    | while read -r _w; do grep -q "^$_w[[:space:]]" /etc/zivpn/users.db 2>/dev/null && echo "$_w"; done | wc -l)
 echo "Users with recent authentication: $count"
 echo ""
 echo "Service status: $(systemctl is-active zivpn 2>/dev/null)"

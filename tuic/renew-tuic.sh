@@ -57,7 +57,10 @@ read -rp "Type YES to confirm: " confirm
 # Update the expiry in tuic-users.db and in the shared record.
 uuid=$(awk -v u="$user" '$1 == u {print $2}' "$DB")
 pass=$(awk -v u="$user" '$1 == u {print $3}' "$DB")
-sed -i "s|^$user .*|$user $uuid $pass $new_exp|" "$DB"
+# v2.48: escape the stored password for the sed replacement
+# (a legacy password containing | & or \ would corrupt the line).
+pass_esc=$(printf '%s' "$pass" | sed -e 's/[|&\\]/\\&/g')
+sed -i "s|^$user .*|$user $uuid $pass_esc $new_exp|" "$DB"
 gb=$(user_field "$user" data_limit_gb)
 conn=$(user_field "$user" conn_limit)
 user_record "$user" "tuic" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}"

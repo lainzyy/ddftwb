@@ -37,13 +37,21 @@ DOMAIN=$(cat /etc/xray/domain 2>/dev/null || cat /root/domain 2>/dev/null || ech
 echo ""
 echo "AnyTLS needs its own subdomain (a DNS A record pointing at"
 echo "this server), so HAProxy can route it on port 443."
-read -rp "AnyTLS domain [anytls.$DOMAIN]: " ANYTLS_DOMAIN
+read -rp "AnyTLS domain [anytls.$DOMAIN]: " ANYTLS_DOMAIN || true  # v2.48: EOF on a non-TTY must not abort (set -u)
 [[ -z "$ANYTLS_DOMAIN" ]] && ANYTLS_DOMAIN="anytls.$DOMAIN"
 
 step "Installing AnyTLS (sing-box) on $ANYTLS_DOMAIN..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
 
+# v2.48: remember whether sing-box was running before stopping
+# it, so a failure further down can bring it back up instead of
+# leaving a working AnyTLS/TUIC install dark.
+_SB_WAS_ACTIVE=0
+systemctl is-active --quiet sing-box 2>/dev/null && _SB_WAS_ACTIVE=1
 systemctl stop sing-box >/dev/null 2>&1 || true
+# _sb_restore — restart sing-box if it was running before this
+# installer stopped it. Called on every failure path below.
+_sb_restore() { (( _SB_WAS_ACTIVE == 1 )) && systemctl start sing-box >/dev/null 2>&1 || true; }
 
 # --- Expand the Let's Encrypt cert to cover the subdomain ---
 if [[ -f /etc/xray/cert.crt ]] && openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$ANYTLS_DOMAIN"; then
@@ -76,17 +84,18 @@ SB_VER=$(curl -fsSL -m 20 "https://api.github.com/repos/SagerNet/sing-box/releas
 [[ -z "$SB_VER" ]] && SB_VER="1.14.6"
 SB_TGZ="/tmp/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz"
 download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" \
-    || { err "Failed to download sing-box $SB_VER."; exit 1; }
+    || { err "Failed to download sing-box $SB_VER."; _sb_restore; exit 1; }
 # sing-box tracks "latest", so no stable hash can be pinned (TODO).
-verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || exit 1
-tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; exit 1; }
+verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || { _sb_restore; exit 1; }
+tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; _sb_restore; exit 1; }
 install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/sing-box \
-    || { err "Failed to install the sing-box binary."; exit 1; }
+    || { err "Failed to install the sing-box binary."; _sb_restore; exit 1; }
 rm -rf "$SB_TGZ" "/tmp/sing-box-$SB_VER-linux-$SB_ARCH"
 SB_VER_ACTUAL=$(/usr/local/bin/sing-box version 2>/dev/null | head -n1 || echo "unknown")
 
 mkdir -p /etc/sing-box
 touch /etc/sing-box/users.db
+chmod 600 /etc/sing-box/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # Remember the subdomain so HAProxy regen() can route it.
 mkdir -p /etc/vpn
 printf 'ANYTLS_DOMAIN=%s\n' "$ANYTLS_DOMAIN" > /etc/vpn/anytls.conf
@@ -121,6 +130,12 @@ if [[ ! -f /etc/sing-box/config.json ]]; then
 }
 EOF
     chmod 600 /etc/sing-box/config.json
+    # v2.48: the fallback used to write an AnyTLS-only config, wiping
+    # the TUIC inbound on an AnyTLS re-install. If TUIC is installed,
+    # re-add its inbound via the shared builder.
+    if [[ -f /etc/vpn/tuic-installed || -s /etc/sing-box/tuic-users.db ]] && [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+        bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null || true
+    fi
 fi
 
 cat > /etc/systemd/system/sing-box.service <<'EOF'
@@ -161,11 +176,11 @@ fi
 # listener, as in tuic.sh.
 if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
     warn "Let's Encrypt cert (/etc/xray/cert.crt) is missing — AnyTLS (sing-box) cannot start without it. Fix the cert (tools/cert-renew.sh), then re-run this installer."
-    exit 1
+    _sb_restore; exit 1
 fi
 if ! openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$ANYTLS_DOMAIN"; then
     err "Certificate does not cover $ANYTLS_DOMAIN — AnyTLS would serve an SNI-mismatched cert. Fix DNS/ACME for $ANYTLS_DOMAIN, then re-run this installer."
-    exit 1
+    _sb_restore; exit 1
 fi
 if ! /usr/local/bin/sing-box check -c /etc/sing-box/config.json >/dev/null 2>&1; then
     err "sing-box config check failed for /etc/sing-box/config.json."

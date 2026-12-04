@@ -2,6 +2,8 @@
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 # AutoVPN-Pro - udp/renew-zivpn.sh — renew a ZiVPN user by days.
 DB="/etc/zivpn/users.db"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[[ -d /etc/autoscriptvpn/udp ]] && DIR=/etc/autoscriptvpn/udp
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && { source "$_t"; break; }
 done
@@ -43,7 +45,13 @@ else
 fi
 new_exp=$(date -d "$base + $days days" +%Y-%m-%d)
 sed -i "s/^$user .*/$user $new_exp/" "$DB"
-user_record "$user" "zivpn" "" "$new_exp" "0" "0"
+# v2.48: preserve the saved GB/connection limits (the old "0" "0"
+# wiped them on every renew) and rebuild the ZiVPN config so the
+# renewed expiry actually takes effect.
+gb=$(user_field "$user" data_limit_gb)
+conn=$(user_field "$user" conn_limit)
+user_record "$user" "zivpn" "" "$new_exp" "${gb:-0}" "${conn:-0}"
+bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || bash "$DIR/rebuild-config.sh" 2>/dev/null || true
 echo ""
 theme_ok "Renewed: $user now expires $new_exp."
 pause

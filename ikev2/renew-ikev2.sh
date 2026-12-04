@@ -56,7 +56,10 @@ read -rp "Type YES to confirm: " confirm
 
 # Update the expiry in users.db and in the shared record.
 pass=$(awk -v u="$user" '$1 == u {print $2}' "$DB")
-sed -i "s|^$user .*|$user $pass $new_exp|" "$DB"
+# v2.48: escape the stored password for the sed replacement
+# (a legacy password containing | & or \ would corrupt the line).
+pass_esc=$(printf '%s' "$pass" | sed -e 's/[|&\\]/\\&/g')
+sed -i "s|^$user .*|$user $pass_esc $new_exp|" "$DB"
 uuid=$(user_field "$user" uuid)
 gb=$(user_field "$user" data_limit_gb)
 conn=$(user_field "$user" conn_limit)

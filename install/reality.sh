@@ -129,7 +129,8 @@ done
 if [[ $_listening -eq 1 ]]; then
     ok "VLESS Reality is listening on TCP 8443."
 else
-    warn "TCP 8443 is NOT listening — check 'systemctl status xray' and 'xray -test -config /etc/xray/config.json'."
+    err "TCP 8443 is NOT listening after the poll — aborting. Check 'systemctl status xray' and 'xray -test -config /etc/xray/config.json'."
+    exit 1
 fi
 echo ""
 ok "VLESS Reality installed."

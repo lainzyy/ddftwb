@@ -103,6 +103,7 @@ fi
 
 mkdir -p /etc/mieru
 touch /etc/mieru/users.db
+chmod 600 /etc/mieru/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty.
 
 # Write the base config (users are filled in by rebuild-config.sh).
@@ -151,7 +152,11 @@ done
 if (( _MI_OK == 0 )); then
     warn "Mieru server is not listening on TCP 9443 after 3 attempts. mita status:"
     mita status 2>&1 | head -5 >&2 || true
-    warn "If there are no users yet, add one first (Mieru needs at least one user to listen), then run 'mita start'."
+    # NOTE (v2.48): an empty users list is valid — the proxy runs with
+    # zero users (see the config comment above); a missing :9443
+    # listener here is a real start failure, not "no users yet".
+    # Could not verify the zero-user listen live in this session (no
+    # server install was run); the listener check above is the guard.
     exit 1
 fi
 ok "Mieru installed ($MI_VER_OUT). TCP port 9443 | Users: /etc/mieru/users.db"

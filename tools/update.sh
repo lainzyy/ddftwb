@@ -65,6 +65,12 @@ echo ""
 echo "Backing up the current install to $BACKUP ..."
 cp -a /etc/autoscriptvpn "$BACKUP" 2>/dev/null \
     || { theme_err "Backup failed — update aborted, nothing changed."; rm -rf "$TMP"; exit 1; }
+# v2.48: also back up the user data (users, Xray config/certs,
+# accounts) — the old backup held scripts only, so a bad update
+# that touched data had no rollback.
+cp -a /etc/vpn "$BACKUP/vpn" 2>/dev/null || true
+cp -a /etc/xray "$BACKUP/xray" 2>/dev/null || true
+cp -a /root/accounts "$BACKUP/accounts" 2>/dev/null || true
 
 # Replace the installed scripts (same set setup.sh installs).
 # User data is NOT in /etc/autoscriptvpn, so it is untouched.
@@ -141,8 +147,12 @@ done
 # Refresh the repo checkout too, so a later manual re-install uses
 # the new code as well.
 if [[ -d /root/AutoVPN-Pro/.git ]]; then
-    git -C /root/AutoVPN-Pro fetch --depth 1 origin main 2>/dev/null \
-        && git -C /root/AutoVPN-Pro reset --hard origin/main 2>/dev/null || true
+    # v2.48: warn LOUDLY on failure instead of `|| true` — a silently
+    # stale checkout made the next manual re-install use old code.
+    if ! git -C /root/AutoVPN-Pro fetch --depth 1 origin main 2>/dev/null \
+        || ! git -C /root/AutoVPN-Pro reset --hard origin/main 2>/dev/null; then
+        theme_warn "WARNING: the repo checkout at /root/AutoVPN-Pro could NOT be refreshed to the latest version — a later manual re-install would use STALE code. Check the network / git state and re-run the update."
+    fi
 fi
 
 rm -rf "$TMP"
@@ -173,7 +183,10 @@ if [[ ! -x /usr/bin/mita ]]; then
     echo "Mieru is not installed yet — installing it..."
     bash /etc/autoscriptvpn/install/mieru.sh 2>/dev/null || theme_warn "Mieru install failed."
 fi
-if [[ ! -f /etc/sing-box/tuic-users.db ]] || ! iptables -t nat -C PREROUTING -p udp --dport 9443 -j ACCEPT 2>/dev/null; then
+# v2.48: trigger on a missing TUIC user DB or a missing sing-box
+# unit only. The old iptables ACCEPT-rule check re-installed TUIC
+# on every update where that (optional) firewall rule was absent.
+if [[ ! -f /etc/sing-box/tuic-users.db ]] || [[ ! -f /etc/systemd/system/sing-box.service ]]; then
     echo ""
     echo "TUIC is not installed yet — installing it..."
     bash /etc/autoscriptvpn/install/tuic.sh 2>/dev/null || theme_warn "TUIC install failed."
@@ -192,6 +205,20 @@ if ! grep -q "vless-reality" /etc/xray/config.json 2>/dev/null; then
     echo ""
     echo "VLESS Reality is not installed yet — installing it..."
     bash /etc/autoscriptvpn/install/reality.sh 2>/dev/null || theme_warn "VLESS Reality install failed."
+fi
+# v2.48: servers updated from a pre-panel version have no Web UI
+# or Telegram bot at all — install them now (their installers are
+# idempotent and, with no terminal, generate a random admin password
+# saved to /root/accounts/webui-admin-password.txt).
+if [[ ! -f /etc/vpn/webui.conf ]] || [[ ! -f /etc/systemd/system/autovpn-webui.service ]]; then
+    echo ""
+    echo "Web UI is not installed yet — installing it..."
+    bash /etc/autoscriptvpn/install/webui.sh 2>/dev/null || theme_warn "Web UI install failed."
+fi
+if [[ ! -f /etc/vpn/telegram.conf ]] || [[ ! -f /etc/systemd/system/autovpn-telegram.service ]]; then
+    echo ""
+    echo "Telegram bot is not installed yet — installing it..."
+    bash /etc/autoscriptvpn/install/telegram.sh 2>/dev/null || theme_warn "Telegram bot install failed."
 fi
 if [[ ! -f /etc/vpn/slipstream.conf ]]; then
     echo ""

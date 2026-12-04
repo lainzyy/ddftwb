@@ -21,7 +21,7 @@ done
 # both AnyTLS and TUIC, so it is listed once.
 NAMES=(
     "Xray" "HAProxy" "Nginx" "SSH TLS (stunnel4)" "Dropbear"
-    "SSH WS (dropbear-ws)" "WSS (stunnel-ws)" "WireGuard"
+    "SSH WS (dropbear-ws)" "WSS (stunnel-ws)" "SSH WS (ws-dropbear)" "WSS (ws-stunnel)" "UDP Gateway (udpgw)" "WireGuard"
     "OpenVPN" "ZiVPN" "UDP Custom" "SlowDNS (DNSTT)"
     "DNS Router (DNS Boost)" "SlowDNS 2" "Slipstream"
     "Hysteria2" "sing-box (AnyTLS/TUIC)" "Juicity" "Mieru"
@@ -29,7 +29,7 @@ NAMES=(
 )
 UNITS=(
     "xray" "haproxy" "nginx" "stunnel4" "dropbear"
-    "dropbear-ws" "stunnel-ws" "wg-quick@wg0"
+    "dropbear-ws" "stunnel-ws" "ws-dropbear" "ws-stunnel" "udpgw" "wg-quick@wg0"
     "openvpn-server@server" "zivpn" "udp-custom" "slowdns"
     "dns-router" "slowdns2" "slipstream"
     "hysteria-server" "sing-box" "juicity-server" "mita"
@@ -96,6 +96,10 @@ while true; do
             echo ""
             echo "Restarting $unit ..."
             if systemctl restart "$unit" 2>/dev/null; then
+                # v2.48: restarting the mita daemon wipes the "started"
+                # runtime state, so the proxy ends STOPPED with no
+                # :9443 listener — re-start it after every restart.
+                [[ "$unit" == "mita" ]] && mita start 2>/dev/null || true
                 theme_ok "$name restarted."
             else
                 theme_err "$name failed to restart."

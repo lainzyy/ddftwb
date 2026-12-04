@@ -39,6 +39,14 @@ step "Installing DNS Boost (parallel DNSTT + V2Ray over DNS)..."
     err "dnstt-server is missing — install SlowDNS first (install/slowdns.sh)."
     exit 1
 }
+# v2.48: also require the SlowDNS unit file (or a listening old
+# tunnel) before moving it behind the router — without the unit,
+# the move below has nothing to move and the router would own
+# 5300 with no backend behind it.
+if [[ ! -f /etc/systemd/system/slowdns.service ]] && ! ss -uln 2>/dev/null | grep -q ':5300 '; then
+    err "SlowDNS unit /etc/systemd/system/slowdns.service is missing and nothing listens on UDP 5300 — install SlowDNS first (install/slowdns.sh)."
+    exit 1
+fi
 ROUTER_SRC=""
 for _r in /etc/autoscriptvpn/dnsboost/dns-router.py "$SCRIPT_DIR/dnsboost/dns-router.py"; do
     [[ -f "$_r" ]] && { ROUTER_SRC="$_r"; break; }

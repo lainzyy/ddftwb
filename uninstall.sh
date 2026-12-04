@@ -231,14 +231,13 @@ awk -F: '/^trial/ {print $1}' /etc/passwd 2>/dev/null | while read -r user; do
 done
 
 # ---------- restore /root/.profile (no auto-menu) ----------
-cat > /root/.profile <<'EOF'
-if [ "$BASH" ]; then
-    if [ -f ~/.bashrc ]; then
-        . ~/.bashrc
-    fi
+# v2.48: only strip the AutoVPN-Pro auto-menu lines — the old version
+# overwrote the whole file and destroyed the user's own .profile.
+if [[ -f /root/.profile ]]; then
+    cp -f /root/.profile "/root/.profile.autovpn-backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
+    grep -v -e '^clear$' -e '^menu$' /root/.profile > /root/.profile.tmp 2>/dev/null && mv /root/.profile.tmp /root/.profile
+    chmod 644 /root/.profile
 fi
-EOF
-chmod 644 /root/.profile
 
 # ---------- clean temp ----------
 rm -rf /tmp/xray /tmp/badvpn /tmp/dnstt

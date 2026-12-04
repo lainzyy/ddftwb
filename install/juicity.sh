@@ -68,6 +68,7 @@ fi
 
 mkdir -p /etc/juicity
 touch /etc/juicity/users.db
+chmod 600 /etc/juicity/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty.
 
 # UDP buffer tuning (QUIC needs large buffers; same as Hysteria2).

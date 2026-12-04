@@ -108,6 +108,8 @@ else
         warn "acme.sh not found — cannot issue the RSA certificate. Install Xray first."
     fi
 fi
+chmod 700 /etc/ipsec.d/private 2>/dev/null || true
+chmod 600 /etc/ipsec.d/private/privkey.pem 2>/dev/null || true  # v2.48: RSA private key root-only
 # Renewal: acme.sh re-runs the stored --install-cert (whose
 # --reloadcmd is ikev2/deploy-cert.sh) on every renewal, so the
 # chain is re-split and strongSwan reloaded automatically.
@@ -172,6 +174,7 @@ EOF
 
 mkdir -p /etc/ikev2
 touch /etc/ikev2/users.db
+chmod 600 /etc/ikev2/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # Write the secrets file (users filled in by rebuild-config.sh).
 if [[ -x "$SCRIPT_DIR/ikev2/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/ikev2/rebuild-config.sh" 2>/dev/null \

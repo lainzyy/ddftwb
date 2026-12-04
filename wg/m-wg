@@ -1,6 +1,11 @@
 #!/bin/bash
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 # AutoVPN-Pro - WireGuard menu (same layout as AutoscriptXRAY).
+# NOTE (v2.48): WireGuard accounts are unlimited-only — there is
+# deliberately no Renew option here. WG peers carry no expiry in
+# wg0.conf and wg-add.sh records them as "unlimited"; adding a
+# Renew option would need an expiry mechanism WG itself does not
+# have. Delete + re-add is the way to end a WG account.
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && { source "$_t"; break; }
 done

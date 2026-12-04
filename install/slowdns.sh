@@ -120,18 +120,20 @@ netfilter-persistent save >/dev/null 2>&1 || true
 if [[ -x /usr/local/bin/dnstt-server ]]; then
     enable_service slowdns
     # Verify the listener — enable_service only checks is-active,
-    # and a service can report active while not bound. UDP 5300
-    # is the dnstt-server here (the dns-router takes 5300 over
-    # after DNS Boost moves the tunnel to 5302, so 5300 is the
-    # right check in both cases). One retry, then fail loudly.
+    # and a service can report active while not bound. v2.48: when
+    # DNS Boost is installed the old tunnel listens on 127.0.0.1:5302
+    # (the dns-router owns 5300), so checking :5300 then only proves
+    # the router is up, not the tunnel. Check :5302 in that case.
+    _LS_PORT="5300"
+    [[ -f /etc/vpn/dnsboost.conf ]] && _LS_PORT="5302"
     _LS_OK=0
     for _i in 1 2; do
-        if ss -uln 2>/dev/null | grep -q ':5300 '; then _LS_OK=1; break; fi
+        if ss -uln 2>/dev/null | grep -q ":$_LS_PORT "; then _LS_OK=1; break; fi
         sleep 2
         systemctl restart slowdns >/dev/null 2>&1 || true
     done
     if (( _LS_OK == 0 )); then
-        warn "SlowDNS is not listening on UDP 5300 after 2 attempts — check 'systemctl status slowdns'."
+        warn "SlowDNS is not listening on UDP $_LS_PORT after 2 attempts — check 'systemctl status slowdns'."
         exit 1
     fi
 else

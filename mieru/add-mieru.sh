@@ -23,6 +23,9 @@ if [[ -z "$pass" ]]; then
     pass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)
     echo "Generated password: $pass"
 fi
+# v2.48: the .db record is space-separated ("user pass expiry"), so a
+# password with a space or | & / breaks the record (and renew's sed).
+valid_password "$pass" || { theme_err "Password must be letters and digits only (no spaces or special characters)."; exit 1; }
 read -rp "Expired (days) : " days
 [[ "$days" =~ ^[0-9]+$ && "$days" -gt 0 ]] || { theme_err "Invalid days."; exit 1; }
 exp=$(date -d "$days days" +"%Y-%m-%d")

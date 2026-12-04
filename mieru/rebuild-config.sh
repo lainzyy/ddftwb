@@ -28,7 +28,13 @@ jq -n --argjson users "$USERS_JSON" '{
 }
 
 if command -v mita >/dev/null 2>&1; then
-    mita replace config "$TMPF" 2>/dev/null || echo "mita replace config failed." >&2
+    # v2.48: a failed replace must abort (old config stays live)
+    # instead of reloading/starting anyway on a broken config.
+    if ! mita replace config "$TMPF" 2>/dev/null; then
+        echo "ERROR: mita replace config failed — keeping the previous config." >&2
+        rm -f "$TMPF"
+        exit 1
+    fi
     mita reload 2>/dev/null || mita start 2>/dev/null || true
 fi
 rm -f "$TMPF"

@@ -213,7 +213,9 @@ xray_edit_uuid() {
     echo "Current UUID: $old_uuid"
     read -rp "New UUID (empty = generate one): " new_uuid
     [[ -z "$new_uuid" ]] && new_uuid=$(new_uuid)
-    if ! valid_uuid "$new_uuid"; then
+    # v2.48: Trojan/SSWS use a plain password, not a UUID — the
+    # UUID-format check rejected every password change for them.
+    if [[ "$proto" != "trojan" && "$proto" != "ssws" ]] && ! valid_uuid "$new_uuid"; then
         theme_err "Invalid UUID format. Expected: 8-4-4-4-12 hex digits."
         return 1
     fi

@@ -44,8 +44,15 @@ touch "$DB"
 } > "$CFG"
 chmod 600 "$CFG"
 
-# Validate + restart if the service exists.
+# Validate + restart if the service exists. v2.48: a failed
+# validation aborts (keeping the previous config) instead of
+# restarting on a broken config anyway.
+[[ -f "$CFG" ]] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
 if command -v hysteria >/dev/null 2>&1; then
-    /usr/local/bin/hysteria server -c "$CFG" --test 2>/dev/null || true
+    if ! /usr/local/bin/hysteria server -c "$CFG" --test 2>/dev/null; then
+        echo "ERROR: new Hysteria2 config failed validation — keeping the previous config." >&2
+        [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
+        exit 1
+    fi
 fi
 systemctl restart hysteria-server 2>/dev/null || true

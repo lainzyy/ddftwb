@@ -40,6 +40,7 @@ if [[ ! -f /etc/openvpn/server/ca.crt ]]; then
         || { err "Failed to build the OpenVPN CA."; exit 1; }
     ./easyrsa --batch build-server-full server nopass >/dev/null 2>&1 \
         || { err "Failed to build the OpenVPN server certificate."; exit 1; }
+    chmod 700 pki/private 2>/dev/null || true  # v2.48: server private key dir root-only
     ./easyrsa --batch gen-dh >/dev/null 2>&1 || warn "DH parameters generation failed."
     openvpn --genkey secret ta.key >/dev/null 2>&1 || warn "TLS-auth key generation failed."
     cp pki/ca.crt pki/issued/server.crt pki/private/server.key \

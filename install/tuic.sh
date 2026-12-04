@@ -39,7 +39,15 @@ source "$SCRIPT_DIR/install/common.sh"
 step "Installing TUIC (sing-box inbound)..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
 
+# v2.48: remember whether sing-box was running before stopping
+# it, so a failure further down can bring it back up instead of
+# leaving a working AnyTLS/TUIC install dark.
+_SB_WAS_ACTIVE=0
+systemctl is-active --quiet sing-box 2>/dev/null && _SB_WAS_ACTIVE=1
 systemctl stop sing-box >/dev/null 2>&1 || true
+# _sb_restore — restart sing-box if it was running before this
+# installer stopped it. Called on every failure path below.
+_sb_restore() { (( _SB_WAS_ACTIVE == 1 )) && systemctl start sing-box >/dev/null 2>&1 || true; }
 
 # --- sing-box binary (install only if missing) ---
 if ! command -v sing-box >/dev/null 2>&1; then
@@ -55,12 +63,12 @@ if ! command -v sing-box >/dev/null 2>&1; then
     [[ -z "$SB_VER" ]] && SB_VER="1.14.7"
     SB_TGZ="/tmp/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz"
     download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" \
-        || { err "Failed to download sing-box $SB_VER."; exit 1; }
+        || { err "Failed to download sing-box $SB_VER."; _sb_restore; exit 1; }
     # sing-box tracks "latest", so no stable hash can be pinned (TODO).
-    verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || exit 1
-    tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; exit 1; }
+    verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || { _sb_restore; exit 1; }
+    tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; _sb_restore; exit 1; }
     install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/sing-box \
-        || { err "Failed to install the sing-box binary."; exit 1; }
+        || { err "Failed to install the sing-box binary."; _sb_restore; exit 1; }
     rm -rf "$SB_TGZ" "/tmp/sing-box-$SB_VER-linux-$SB_ARCH"
     cat > /etc/systemd/system/sing-box.service <<'EOF'
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
@@ -86,8 +94,10 @@ if ss -ulnp 2>/dev/null | grep -q ":9443 "; then
     warn "Something already listens on UDP 9443 — TUIC may fail to bind."
 fi
 
-mkdir -p /etc/sing-box
+mkdir -p /etc/sing-box /etc/vpn
 touch /etc/sing-box/tuic-users.db
+touch /etc/vpn/tuic-installed  # v2.48: marker so the shared sing-box builder knows TUIC is installed
+chmod 600 /etc/sing-box/tuic-users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty.
 
 # UDP buffer tuning (QUIC needs large buffers; same as Hysteria2).
@@ -127,6 +137,7 @@ if [[ ! -f /etc/sing-box/config.json ]]; then
       "heartbeat": "10s",
       "tls": {
         "enabled": true,
+        "alpn": ["h3"],
         "certificate_path": "/etc/xray/cert.crt",
         "key_path": "/etc/xray/private.key"
       }
@@ -135,6 +146,12 @@ if [[ ! -f /etc/sing-box/config.json ]]; then
 }
 EOF
     chmod 600 /etc/sing-box/config.json
+    # v2.48: the fallback used to write a TUIC-only config, wiping
+    # the AnyTLS inbound on a TUIC re-install. If AnyTLS is
+    # installed, re-add its inbound via the shared builder.
+    if [[ -f /etc/vpn/anytls.conf ]] && [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+        bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null || true
+    fi
 fi
 
 # Protect UDP 9443 from the udp-custom catch-all DNAT: port 9443
@@ -156,7 +173,7 @@ netfilter-persistent save >/dev/null 2>&1 || true
 # UDP 9443 listener after.
 if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
     warn "Let's Encrypt cert (/etc/xray/cert.crt) is missing — TUIC (sing-box) cannot start without it. Fix the cert (tools/cert-renew.sh), then re-run this installer."
-    exit 1
+    _sb_restore; exit 1
 fi
 
 enable_service sing-box

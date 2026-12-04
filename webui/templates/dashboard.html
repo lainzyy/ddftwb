@@ -83,6 +83,19 @@
 </div>
 {% endif %}
 
+{% if slipstream.ns_domain %}
+<div class="card">
+  <h2>Slipstream (QUIC over DNS)</h2>
+  <table>
+    <tr><th>Service</th><td>{{ slipstream.status }}</td></tr>
+    <tr><th>Router</th><td>{{ slipstream.router }}</td></tr>
+    <tr><th>NS Domain</th><td>{{ slipstream.ns_domain }}</td></tr>
+    <tr><th>UDP Port</th><td>53 (redirected to 5300, router forwards slip. to 5303)</td></tr>
+  </table>
+  <p class="note">Third DNS tunnel (QUIC over DNS). The client only needs the slip NS domain — no keypair. The slip NS record must exist at your DNS provider.</p>
+</div>
+{% endif %}
+
 <div class="card">
   <h2>Service Status</h2>
   <table>

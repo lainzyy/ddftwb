@@ -31,7 +31,10 @@ client_config="/etc/wireguard/clients/$user.conf"
 server_ip=$(get_public_ip)
 [[ -z "$server_ip" || "$server_ip" == "N/A" ]] && { echo "Failed to get server IP!"; exit 1; }
 server_port=$(grep ListenPort /etc/wireguard/wg0.conf | awk '{print $3}')
-server_pubkey=$(wg show wg0 public-key)
+server_pubkey=$(wg show wg0 public-key 2>/dev/null)
+# v2.48: an empty server key (WireGuard down) used to write a broken
+# client file anyway. Abort before appending anything.
+[[ -n "$server_pubkey" ]] || { echo "WireGuard is down (no server public key) — aborting, no peer added."; exit 1; }
 
 # Client DNS comes from the server-wide choice in /etc/vpn/dns.conf
 # (set by Tools > Change Server DNS), falling back to Cloudflare
@@ -66,12 +69,12 @@ qrencode -o "/etc/wireguard/clients/${user}.png" < "$client_config" 2>/dev/null 
 wg-quick strip wg0 >/dev/null 2>&1 || { echo "Invalid WireGuard configuration!"; exit 1; }
 systemctl restart wg-quick@wg0
 sleep 2
-systemctl is-active --quiet wg-quick@wg0 || { echo "WireGuard failed to restart!"; exit 1; }
+systemctl is-active --quiet wg-quick@wg0 || { echo "WireGuard failed to restart — removing the appended peer."; sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true; rm -f "$client_config"; exit 1; }
 # Verify the peer actually loaded into the running interface.
 # (With SaveConfig = true in wg0.conf, the restart used to wipe
 # peers added to the file — the script printed "success" while
 # the peer was gone. This check catches that immediately.)
-wg show wg0 2>/dev/null | grep -q "$pub_key" || { echo "WireGuard peer did not load — check /etc/wireguard/wg0.conf."; exit 1; }
+wg show wg0 2>/dev/null | grep -q "$pub_key" || { echo "WireGuard peer did not load — removing the appended peer."; sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true; rm -f "$client_config"; systemctl restart wg-quick@wg0 2>/dev/null || true; exit 1; }
 
 user_record "$user" "wireguard" "" "unlimited" "0" "0"
 

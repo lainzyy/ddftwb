@@ -18,6 +18,10 @@ mkdir -p "$USERS_DIR" 2>/dev/null || true
 
 # ---------- validation ----------
 valid_username() { [[ "$1" =~ ^[a-zA-Z0-9_-]{3,32}$ ]]; }
+# valid_password — .db protocols store "username password expiry" as
+# space-separated lines, so a password with a space or | & / breaks
+# the record (and renew's sed). v2.48: letters/digits only.
+valid_password() { [[ "$1" =~ ^[A-Za-z0-9]{1,64}$ ]]; }
 valid_uuid() { [[ "${1,,}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; }
 new_uuid() { cat /proc/sys/kernel/random/uuid; }
 
@@ -55,7 +59,12 @@ user_field() {  # user_field USERNAME FIELD -> value (or empty)
     if command -v jq >/dev/null 2>&1; then
         jq -r --arg f "$2" '.[$f] // empty' "$USERS_DIR/$1.json" 2>/dev/null
     else
-        grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$USERS_DIR/$1.json" \
+        # v2.48: also read UNQUOTED numeric fields (data_limit_gb,
+        # conn_limit are written as bare numbers) — the old fallback
+        # only matched quoted strings and returned empty for them.
+        grep -o "\"$2\"[[:space:]]*:[[:space:]]*-\\?[0-9][0-9.]*" "$USERS_DIR/$1.json" \
+            | head -n1 | sed 's/^"[^"]*":[[:space:]]*//' \
+        || grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$USERS_DIR/$1.json" \
             | head -n1 | sed 's/^"[^"]*":[[:space:]]*"//; s/"$//'
     fi
 }
@@ -120,12 +129,31 @@ list_users() {
         awk '{print $1"|"$2"|"}' /etc/zivpn/users.db 2>/dev/null
         return 0
     fi
+    # v2.48: the six .db protocols used to fall through to the Xray
+    # branch and return nothing (their users are not in the Xray
+    # config). Read their own databases, mirroring zivpn above.
+    # Field layout: hysteria/anytls/mieru/tuic/ikev2 "user pass exp"
+    # (tuic "user uuid pass exp"); juicity "user uuid pass exp".
+    case "$proto" in
+        hysteria) awk '{print $1"|"$3"|"}' /etc/hysteria/users.db 2>/dev/null; return 0 ;;
+        anytls)   awk '{print $1"|"$3"|"}' /etc/sing-box/users.db 2>/dev/null; return 0 ;;
+        juicity)  awk '{print $1"|"$4"|"}' /etc/juicity/users.db 2>/dev/null; return 0 ;;
+        mieru)    awk '{print $1"|"$3"|"}' /etc/mieru/users.db 2>/dev/null; return 0 ;;
+        tuic)     awk '{print $1"|"$4"|"}' /etc/sing-box/tuic-users.db 2>/dev/null; return 0 ;;
+        ikev2)    awk '{print $1"|"$3"|"}' /etc/ikev2/users.db 2>/dev/null; return 0 ;;
+    esac
     [[ -f "$XRAY_CONFIG" ]] || return 0
     jq -r --arg p "$tag_prefix" '
         [.inbounds[] | select(.tag | startswith($p)) | .settings.clients[]?]
         | unique_by(.email)
         | .[] | "\(.email)"' "$XRAY_CONFIG" 2>/dev/null | while read -r u; do
         [[ -n "$u" ]] || continue
+        # v2.48: the vless-reality inbound carries every VLESS user,
+        # so without this the Reality menu counted all of them. A
+        # Reality user is one whose record protocol is "reality".
+        if [[ "$proto" == "reality" ]]; then
+            [[ "$(user_field "$u" protocol)" == "reality" ]] || continue
+        fi
         local e uuid
         e=$(user_field "$u" expiry); uuid=$(user_field "$u" uuid)
         printf '%s|%s|%s\n' "$u" "${e:-unlimited}" "${uuid:-}"

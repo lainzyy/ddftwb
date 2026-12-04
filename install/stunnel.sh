@@ -13,9 +13,11 @@
 #  stunnel on 443 for exactly this: terminate TLS and hand the
 #  raw SSH stream to Dropbear.
 #
-#  HAProxy routes by SNI on 443: the real domain (and any other
-#  SNI) goes to nginx for Xray/panel, while the front domains
-#  listed in /etc/vpn/front-domains.conf go here to stunnel.
+#  HAProxy routes by ALPN on 443 (v2.33+): any SNI with no ALPN goes
+#  here to stunnel (raw SSH over TLS). /etc/vpn/front-domains.conf
+#  is INERT since v2.33 — HAProxy no longer consults it for routing —
+#  and is no longer created by this installer; a pre-existing file
+#  is left untouched for reference only.
 #  stunnel listens only on loopback (127.0.0.1:10444) — the
 #  public port stays owned by HAProxy.
 # ==========================================================
@@ -27,15 +29,11 @@ step "Installing stunnel (raw SSH over TLS)..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
 run_with_progress "Installing stunnel4" apt install -y stunnel4 || { warn "stunnel4 install failed."; exit 1; }
 
-# ---------- front domains ----------
-# SNI values that mean "raw SSH", not Xray. One per line. The user
-# can add more any time (then: haproxy.sh regen && systemctl reload haproxy).
+# ---------- front domains (INERT since v2.33) ----------
+# /etc/vpn/front-domains.conf is no longer created and no longer
+# consulted for routing — HAProxy routes by ALPN now, so ANY SNI
+# with no ALPN reaches stunnel. A pre-existing file is left alone.
 mkdir -p /etc/vpn
-if [[ ! -s /etc/vpn/front-domains.conf ]]; then
-    printf '%s\n' "facebook.com" "www.facebook.com" > /etc/vpn/front-domains.conf
-    chmod 644 /etc/vpn/front-domains.conf
-fi
-step "SSH front domains: $(tr '\n' ' ' < /etc/vpn/front-domains.conf)"
 
 # ---------- stunnel config ----------
 # cert/key are the same files nginx uses (Let's Encrypt via webroot,

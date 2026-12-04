@@ -15,7 +15,7 @@ source "$SCRIPT_DIR/install/common.sh"
 step "Installing the Web UI..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
 run_with_progress "Installing Web UI dependencies" apt install -y python3-pip python3-flask || warn "Flask package install reported an error."
-python3 -m pip install --break-system-packages "Flask>=3.0" >/dev/null 2>&1 \
+run_with_progress "Installing Flask via pip" python3 -m pip install --break-system-packages "Flask>=3.0" \
     || python3 -c "import flask" 2>/dev/null \
     || warn "Flask is not available — the Web UI cannot start without it."
 python3 -c "import flask" 2>/dev/null || { err "Flask is not installed. Install it and re-run this script."; exit 1; }
@@ -39,7 +39,12 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
         : # env-provided password, use as-is
     elif [[ ! -t 0 ]]; then
         WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
-        step "No terminal for the Web UI password prompt — generated a random admin password: $WEBUI_PASS (change it after first login: Tools > Change Web UI password)"
+        # v2.48: NEVER print the password (it lands in the install
+        # log) — write it to a 600 file the admin can read instead.
+        mkdir -p /root/accounts
+        printf '%s\n' "$WEBUI_PASS" > /root/accounts/webui-admin-password.txt
+        chmod 600 /root/accounts/webui-admin-password.txt
+        step "No terminal for the Web UI password prompt — a random admin password was generated and saved to /root/accounts/webui-admin-password.txt (600). Change it after first login: Tools > Change Web UI password"
     else
         WEBUI_PASS=""
         while [[ -z "$WEBUI_PASS" ]]; do
@@ -48,10 +53,13 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
             [[ -z "$WEBUI_PASS" ]] && err "Password must not be empty."
         done
     fi
-    WEBUI_HASH=$(python3 -c "
+    # v2.48: pass the password via stdin, never via argv (argv is
+    # visible to every user in `ps`) and never echo it.
+    WEBUI_HASH=$(printf '%s' "$WEBUI_PASS" | python3 -c "
 from werkzeug.security import generate_password_hash
 import sys
-print(generate_password_hash(sys.argv[1]))" "$WEBUI_PASS" 2>/dev/null)
+print(generate_password_hash(sys.stdin.read()))" 2>/dev/null)
+    unset WEBUI_PASS
     [[ -n "$WEBUI_HASH" ]] || { err "Could not hash the password."; exit 1; }
     cat > /etc/vpn/webui.conf <<EOF
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.

@@ -38,3 +38,8 @@ exp=$(user_field "$user" expiry)
 [[ -n "$proto" ]] || { echo "User not found: $user"; exit 1; }
 user_record "$user" "$proto" "$uuid" "${exp:-unlimited}" "$gb" "$conn"
 echo "Limits for $user: $gb GB, max $conn connections."
+
+# v2.48: when run interactively from the Tools menu, pause so the
+# result is readable before returning to the menu (non-TTY callers
+# — panel/bot/cron — are unaffected).
+if [[ -t 0 ]]; then echo ""; pause; exec menu; fi

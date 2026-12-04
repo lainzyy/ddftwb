@@ -23,6 +23,11 @@ GOLD='\033[1;38;5;220m'
 AQUA='\033[1;38;5;51m'
 NEON='\033[1;38;5;48m'
 ROSE='\033[1;38;5;203m'
+# v2.48: GREEN/RED aliases — submenus (m-hysteria, m-anytls, ...) use
+# ${GREEN}ONLINE${NC} / ${RED}OFFLINE${NC}; without these the status
+# rendered uncoloured (empty variables).
+GREEN="$NEON"
+RED="$ROSE"
 SNOW='\033[1;38;5;231m'
 GREY='\033[0;38;5;245m'
 BG_TITLE='\033[48;5;54;1;38;5;231m'
@@ -166,19 +171,16 @@ theme_info() { printf '%b[ i ]%b %s\n' "$AQUA" "$NC" "$1"; }
 #  "(unknown)" and the menu keeps working.
 #
 #  Providers and their real response fields (verified):
-#   1. ip-api.com  GET http://ip-api.com/json/{ip}?fields=status,isp
-#      JSON: {"status":"success","isp":"<name>"}  (free tier is HTTP
-#      only, 45 requests/minute, no key)
-#   2. ipwho.is    GET https://ipwho.is/{ip}
+#   1. ipwho.is    GET https://ipwho.is/{ip}
 #      JSON: {"connection":{"isp":"<name>","org":"...","asn":...}}
 #      (free tier 10,000 requests/month, no key, HTTPS)
-#   3. ipinfo.io   GET https://ipinfo.io/{ip}/json
+#   2. ipinfo.io   GET https://ipinfo.io/{ip}/json
 #      JSON: {"org":"AS12345 <name>", ...}  (the "AS<number> " prefix
 #      is stripped; free tier 50,000 requests/month, no key)
-#   4. freeipapi.com  GET https://freeipapi.com/api/json/{ip}
+#   3. freeipapi.com  GET https://freeipapi.com/api/json/{ip}
 #      JSON: {"asnOrganization":"<name>", ...}  (no "isp" field in
 #      this API, so the ASN organisation name is used)
-#   5. ipapi.co    GET https://ipapi.co/{ip}/org/
+#   4. ipapi.co    GET https://ipapi.co/{ip}/org/
 #      Plain text: the organisation name, one line.
 # ==========================================================
 CACHE_DIR="/etc/autoscriptvpn/cache"
@@ -227,17 +229,11 @@ get_isp() {
         printf '%s' "${cached#*|}"; return
     fi
 
-    # 1. ip-api.com — JSON {"status":"success","isp":"..."}
-    body=$(curl -s --max-time 4 "http://ip-api.com/json/${ip}?fields=status,isp" 2>/dev/null)
-    if [[ "$body" == *'"status":"success"'* ]]; then
-        isp=$(_json_field "$body" "isp")
-        if _valid_line "$isp"; then
-            _cache_write "$CACHE_DIR/isp" "${ip}|${isp}"
-            printf '%s' "$isp"; return
-        fi
-    fi
+    # v2.48: ip-api.com dropped — its free tier is plain HTTP only,
+    # so keeping it as a fallback leaked the queried IP over HTTP.
+    # The remaining providers below are all HTTPS.
 
-    # 2. ipwho.is — JSON {"connection":{"isp":"..."}}
+    # 1. ipwho.is — JSON {"connection":{"isp":"..."}}
     body=$(curl -s --max-time 4 "https://ipwho.is/${ip}" 2>/dev/null)
     isp=$(_json_field "$body" "isp")
     if _valid_line "$isp"; then
@@ -245,7 +241,7 @@ get_isp() {
         printf '%s' "$isp"; return
     fi
 
-    # 3. ipinfo.io — JSON {"org":"AS12345 Name"}
+    # 2. ipinfo.io — JSON {"org":"AS12345 Name"}
     body=$(curl -s --max-time 4 "https://ipinfo.io/${ip}/json" 2>/dev/null)
     isp=$(_json_field "$body" "org")
     isp=$(printf '%s' "$isp" | sed -E 's/^AS[0-9]+[[:space:]]+//')
@@ -254,7 +250,7 @@ get_isp() {
         printf '%s' "$isp"; return
     fi
 
-    # 4. freeipapi.com — JSON {"asnOrganization":"..."}
+    # 3. freeipapi.com — JSON {"asnOrganization":"..."}
     body=$(curl -s --max-time 4 "https://freeipapi.com/api/json/${ip}" 2>/dev/null)
     isp=$(_json_field "$body" "asnOrganization")
     if _valid_line "$isp"; then
@@ -262,7 +258,7 @@ get_isp() {
         printf '%s' "$isp"; return
     fi
 
-    # 5. ipapi.co — plain text organisation name
+    # 4. ipapi.co — plain text organisation name
     isp=$(curl -s --max-time 4 "https://ipapi.co/${ip}/org/" 2>/dev/null | tr -d '\r\n')
     if _valid_line "$isp"; then
         _cache_write "$CACHE_DIR/isp" "${ip}|${isp}"

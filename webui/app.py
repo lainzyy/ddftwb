@@ -107,8 +107,13 @@ def load_webui_config():
             "Web UI config %s is incomplete: WEBUI_USER and "
             "WEBUI_PASS_HASH are required. No default password is used."
             % WEBUI_CONF)
-    cfg.setdefault("WEBUI_PORT", "8080")
-    cfg.setdefault("WEBUI_BIND", "127.0.0.1")
+    # v2.48: a blank value in webui.conf is missing, not a value —
+    # setdefault() only fills absent keys, so a blank WEBUI_PORT used
+    # to reach int() and crash the panel at startup.
+    if not str(cfg.get("WEBUI_PORT") or "").strip():
+        cfg["WEBUI_PORT"] = "8080"
+    if not str(cfg.get("WEBUI_BIND") or "").strip():
+        cfg["WEBUI_BIND"] = "127.0.0.1"
     return cfg
 
 
@@ -396,7 +401,12 @@ def usage_rows():
         rec = records[username]
         if rec.get("protocol") not in ("ssh", "vmess", "vless", "trojan", "ssws", "reality"):
             continue
-        limit_gb = int(rec.get("data_limit_gb") or 0)
+        # v2.48: a non-numeric limit in the record used to crash
+        # the whole usage page — treat it as unlimited (0).
+        try:
+            limit_gb = int(rec.get("data_limit_gb") or 0)
+        except (TypeError, ValueError):
+            limit_gb = 0
         used_gb = usage.get(username, 0) / 1073741824.0
         if limit_gb > 0:
             remaining_gb = max(0.0, limit_gb - used_gb)
@@ -486,7 +496,8 @@ def create_ssh_fallback(username, password, days):
 def delete_ssh_fallback(username):
     """Mirror ssh/delssh.sh when the CLI helper is absent: kill
     sessions, remove the VPNACCT rule (+ save), remove the system
-    user, the account file and the usage file (v2.47)."""
+    user, the account file and the usage file (v2.47). Returns True
+    only when the system user is gone (v2.48)."""
     rc, out, _ = run_cmd(["id", "-u", username])
     uid = out.strip() if rc == 0 else ""
     run_cmd(["pkill", "-u", username])
@@ -494,7 +505,13 @@ def delete_ssh_fallback(username):
         run_cmd(["iptables", "-D", "VPNACCT", "-m", "owner",
                  "--uid-owner", uid, "-j", "RETURN"])
         run_cmd(["netfilter-persistent", "save"])
+    # v2.48: check the result — report success only when the
+    # system user is actually gone (or never existed); the caller
+    # deletes the record only on success. pkill runs first (above).
     run_cmd(["userdel", "-r", username])
+    rc, _, _ = run_cmd(["id", "-u", username])
+    if rc == 0:
+        return False
     for path in ("/root/accounts/%s.txt" % username,
                  "/etc/vpn/usage/%s.json" % username,
                  "/etc/vpn/users/%s.trial" % username):
@@ -502,7 +519,7 @@ def delete_ssh_fallback(username):
             os.remove(path)
         except OSError:
             pass
-    delete_user_record(username)
+    return True
 
 
 def valid_username(username):
@@ -566,15 +583,22 @@ def online_wireguard():
     key_to_user = {}
     try:
         with open(WG_CONF, "r", encoding="utf-8") as fh:
-            current_key = None
+            # v2.48: the "# name" comment comes BEFORE its [Peer]
+            # block, so it is the NEXT PublicKey's name — the old
+            # code attached it to the PREVIOUS peer's key (off by
+            # one: every peer was reported as the one above it).
+            pending_name = None
             for line in fh:
                 line = line.strip()
                 if line.startswith("#"):
                     name = line.lstrip("#").strip()
-                    if current_key and name:
-                        key_to_user[current_key] = name
+                    if name:
+                        pending_name = name
                 elif line.startswith("PublicKey"):
-                    current_key = line.split("=", 1)[1].strip()
+                    key = line.split("=", 1)[1].strip()
+                    if pending_name and key:
+                        key_to_user[key] = pending_name
+                    pending_name = None
     except FileNotFoundError:
         pass
     users = {}
@@ -710,7 +734,7 @@ def dashboard():
         statuses=statuses, counts=counts, xray_counts=xray_counts,
         online=online, total_online=total_online,
         info=server_info(), slowdns=slowdns_info(),
-        dnsboost=dnsboost_info())
+        dnsboost=dnsboost_info(), slipstream=slipstream_info())
 
 
 # ------------------------------------------------------------------ users
@@ -832,8 +856,11 @@ def delete_user():
     if protocol == "ssh" or (rec and rec.get("protocol") == "ssh"):
         found, ok, out = run_cli_tool("del-ssh.sh", [username])
         if not found:
-            delete_ssh_fallback(username)
-            flash("SSH user %s deleted." % username, "success")
+            if delete_ssh_fallback(username):
+                delete_user_record(username)
+                flash("SSH user %s deleted." % username, "success")
+            else:
+                flash("Could not delete SSH user %s: userdel failed." % username, "error")
         elif ok:
             delete_user_record(username)
             flash("SSH user %s deleted." % username, "success")
@@ -1124,8 +1151,13 @@ def edit_telegram():
     if chat_id:
         cfg["CHAT_ID"] = chat_id
     write_kv_file(TELEGRAM_CONF, cfg)
-    service_action("autovpn-telegram", "restart")
-    flash("Telegram settings saved and the bot service restarted.", "success")
+    # v2.48: only restart the bot when a token is configured —
+    # restarting a token-less bot just crash-loops it.
+    if cfg.get("BOT_TOKEN"):
+        service_action("autovpn-telegram", "restart")
+        flash("Telegram settings saved and the bot service restarted.", "success")
+    else:
+        flash("Telegram settings saved (no bot token set — the bot was not started).", "success")
     return redirect(url_for("tools_page"))
 
 
@@ -1170,12 +1202,25 @@ def edit_domain():
     try:
         with open(DOMAIN_FILE, "w", encoding="utf-8") as fh:
             fh.write(domain + "\n")
+        # v2.48: installers read /root/domain, the panel read
+        # /etc/xray/domain — changing only one left the two out of
+        # sync and the next install re-issued for the old domain.
+        with open("/root/domain", "w", encoding="utf-8") as fh:
+            fh.write(domain + "\n")
     except OSError as exc:
         flash("Could not write the domain file: %s" % exc, "error")
         return redirect(url_for("tools_page"))
+    # v2.48: offer/trigger a certificate renewal for the new domain
+    # — without it Xray keeps serving the old domain's cert.
+    _found, _ok, _out = run_cli_tool("cert-renew.sh", [domain])
     service_action("xray", "restart")
     service_action("nginx", "restart")
-    flash("Domain changed to %s. Xray and Nginx restarted." % domain, "success")
+    if _found and _ok:
+        flash("Domain changed to %s. Certificate renewed; Xray and Nginx restarted." % domain, "success")
+    elif _found:
+        flash("Domain changed to %s, but the certificate renewal failed (%s). Run Tools > Renew Certificate." % (domain, _out.strip()), "error")
+    else:
+        flash("Domain changed to %s. Xray and Nginx restarted (cert-renew.sh not found — renew the certificate manually)." % domain, "success")
     return redirect(url_for("tools_page"))
 
 

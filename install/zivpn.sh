@@ -50,6 +50,7 @@ mkdir -p /etc/zivpn
 # v2.47: never truncate users.db — it is the SOLE user store, and
 # `: > users.db` on a re-run wiped every ZiVPN user. touch only.
 touch /etc/zivpn/users.db
+chmod 600 /etc/zivpn/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # No default test user is created (the old script added "testuser";
 # a fresh install starts with an empty user database).
 
@@ -57,10 +58,13 @@ touch /etc/zivpn/users.db
 # it is missing.
 if [[ ! -f /etc/zivpn/zivpn.crt || ! -f /etc/zivpn/zivpn.key ]]; then
     step "Generating ZiVPN certificate..."
-    openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509 \
+    if openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509 \
         -subj "/C=US/ST=State/L=City/O=AutoVPN-Pro/OU=UDP/CN=zivpn" \
-        -keyout /etc/zivpn/zivpn.key -out /etc/zivpn/zivpn.crt >/dev/null 2>&1 \
-        || warn "ZiVPN certificate generation failed."
+        -keyout /etc/zivpn/zivpn.key -out /etc/zivpn/zivpn.crt >/dev/null 2>&1; then
+        chmod 600 /etc/zivpn/zivpn.key 2>/dev/null || true  # v2.48: private key root-only
+    else
+        warn "ZiVPN certificate generation failed."
+    fi
 else
     step "Reusing existing ZiVPN certificate."
 fi

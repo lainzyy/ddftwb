@@ -13,6 +13,12 @@ theme_banner "TRIAL SSH ACCOUNT"
 echo ""
 
 user="trial$(date +%H%M%S)"
+# v2.48: loop until the generated trial name is absent — two
+# trials in the same second (date-based) or a random collision
+# used to overwrite an existing trial account.
+while [[ -f "/etc/vpn/users/$user.json" ]] || id "$user" &>/dev/null 2>&1; do
+    user="trial$(date +%H%M%S)"
+done
 pass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 10)
 # v2.47: the old EXP was today's date, so useradd -e expired the
 # account at the start of today — dead on arrival. Expiry is

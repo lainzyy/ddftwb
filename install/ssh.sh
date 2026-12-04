@@ -98,9 +98,9 @@ EOF
 step "Building Go WebSocket services..."
 command -v go >/dev/null 2>&1 || run_with_progress "Installing Go" apt install -y golang-go || true
 cd "$BASE_DIR/internal/go" || { err "internal/go not found."; exit 1; }
-go build -ldflags="-s -w" -o /usr/local/bin/dropbearws ./dropbear-ws \
+run_with_progress "Building dropbearws" go build -ldflags="-s -w" -o /usr/local/bin/dropbearws ./dropbear-ws \
     || { err "Failed to build dropbearws."; exit 1; }
-go build -ldflags="-s -w" -o /usr/local/bin/stunnelws ./stunnel-ws \
+run_with_progress "Building stunnelws" go build -ldflags="-s -w" -o /usr/local/bin/stunnelws ./stunnel-ws \
     || { err "Failed to build stunnelws."; exit 1; }
 chmod +x /usr/local/bin/dropbearws /usr/local/bin/stunnelws
 cp "$BASE_DIR/internal/go/dropbear-ws.service" /etc/systemd/system/dropbear-ws.service
@@ -135,9 +135,11 @@ else
     rm -rf /tmp/badvpn
     git clone --depth 1 https://github.com/ambrop72/badvpn.git /tmp/badvpn \
         || { err "Failed to clone BadVPN source."; exit 1; }
+    # v2.48: stream the build output instead of discarding it to
+    # /dev/null — a failed ARM build used to leave no trace at all.
     ( cd /tmp/badvpn && mkdir -p build && cd build && \
-      cmake -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 .. >/dev/null 2>&1 && \
-      make -j"$(nproc)" >/dev/null 2>&1 ) \
+      cmake -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 .. && \
+      make -j"$(nproc)" ) \
         || { err "Failed to build BadVPN UDPGW."; rm -rf /tmp/badvpn; exit 1; }
     install -m 755 /tmp/badvpn/build/udpgw/badvpn-udpgw /usr/local/bin/badvpn-udpgw \
         || { err "Failed to install BadVPN UDPGW."; rm -rf /tmp/badvpn; exit 1; }

@@ -7,7 +7,7 @@
 # live in /etc/sing-box/tuic-users.db (lines: "username
 # uuid password expiry").
 set -u
-for _r in /etc/autoscriptvpn/anytls/rebuild-config.sh; do
+for _r in /etc/autoscriptvpn/anytls/rebuild-config.sh "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/anytls/rebuild-config.sh"; do
     if [[ -x "$_r" ]]; then
         bash "$_r"
         exit $?
@@ -20,6 +20,7 @@ CFG="/etc/sing-box/config.json"
 mkdir -p /etc/sing-box
 touch "$DB"
 TUIC_USERS_JSON=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") | {name: .[0], uuid: .[1], password: .[2]}]' "$DB" 2>/dev/null || echo "[]")
+[[ -f "$CFG" ]] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
 jq -n --argjson tuic_users "$TUIC_USERS_JSON" '{
   inbounds: [
     {
@@ -46,6 +47,10 @@ jq -n --argjson tuic_users "$TUIC_USERS_JSON" '{
 }
 chmod 600 "$CFG"
 if command -v sing-box >/dev/null 2>&1; then
-    /usr/local/bin/sing-box check -c "$CFG" >/dev/null 2>&1 || true
+    if ! /usr/local/bin/sing-box check -c "$CFG" >/dev/null 2>&1; then
+        echo "ERROR: new sing-box config failed validation — keeping the previous config." >&2
+        [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
+        exit 1
+    fi
 fi
 systemctl restart sing-box 2>/dev/null || true

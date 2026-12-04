@@ -125,17 +125,17 @@ add_block_rules() {
 }
 
 # Remove every rule carrying the marker comment, from both
-# chains. Lists the live ruleset and deletes matches by
-# spec, so it removes exactly the marked rules and never
-# touches (or flushes) anything else. The spec text comes
-# from iptables itself, so eval is safe here.
+# chains. v2.48: deletes by rule NUMBER (descending, so earlier
+# numbers stay valid) instead of `eval` on the spec text — the
+# spec contains a quoted comment with spaces, so word-splitting
+# it into argv would break the comment match.
 remove_block_rules() {
-    local chain line spec
+    local chain nums n
     for chain in FORWARD OUTPUT; do
-        while IFS= read -r line; do
-            spec="${line#-A $chain }"
-            eval "iptables -D $chain $spec" 2>/dev/null || true
-        done < <(iptables -S "$chain" 2>/dev/null | grep -F -- "$MARKER" || true)
+        nums=$(iptables -L "$chain" --line-numbers -n 2>/dev/null | grep -F -- "$MARKER" | awk '{print $1}' | sort -rn || true)
+        for n in $nums; do
+            iptables -D "$chain" "$n" 2>/dev/null || true
+        done
     done
 }
 

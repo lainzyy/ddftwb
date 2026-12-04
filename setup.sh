@@ -206,7 +206,7 @@ theme_banner "DOMAIN SETUP"
 echo ""
 domain="$(cat /etc/xray/domain 2>/dev/null | tr -d '[:space:]')"
 if [[ -z "$domain" ]]; then
-    domain="$(setup_domain)"
+    domain="$(setup_domain)" || { err "No valid domain — aborting the install."; exit 1; }
 else
     step "Using saved domain: $domain"
 fi
@@ -368,6 +368,9 @@ mkdir -p /etc/vpn
 printf 'AutoVPN-Pro installed %s\n' "$(date -u +%F)" > /etc/vpn/.autovpn-installed
 
 # ---------- auto menu on root login ----------
+# v2.48: back up an existing .profile first — the old blind overwrite
+# destroyed the user's own login customisations on a re-install.
+[[ -f /root/.profile ]] && cp -f /root/.profile "/root/.profile.autovpn-backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
 cat > /root/.profile <<'EOF'
 if [ "$BASH" ]; then
     if [ -f ~/.bashrc ]; then

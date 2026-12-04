@@ -43,9 +43,10 @@ type_text() {
 }
 
 # ---------- system info ----------
-IP=$(get_public_ip)
+# v2.48: the network lookups (IP/ISP) used to run before the banner,
+# so a slow/dead API stalled the menu before anything was shown.
+# They now run here, right before the banner is printed.
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
-ISP=$(get_isp "$IP")
 UPTIME=$(uptime -p 2>/dev/null | sed 's/up //')
 TIME=$(date "+%d-%m-%Y %H:%M:%S")
 OS=$(grep PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d '"')
@@ -108,7 +109,14 @@ JUICITY_USER=$(grep -c . /etc/juicity/users.db 2>/dev/null); JUICITY_USER=${JUIC
 MIERU_USER=$(grep -c . /etc/mieru/users.db 2>/dev/null); MIERU_USER=${MIERU_USER:-0}
 TUIC_USER=$(grep -c . /etc/sing-box/tuic-users.db 2>/dev/null); TUIC_USER=${TUIC_USER:-0}
 IKEV2_USER=$(grep -c . /etc/ikev2/users.db 2>/dev/null); IKEV2_USER=${IKEV2_USER:-0}
-SSH_USER=$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd 2>/dev/null | wc -l)
+# v2.48: count only VPN SSH users — a record in /etc/vpn/users/
+# or a login shell (system users created by other software, and
+# service accounts, inflated TOTAL before).
+SSH_USER=$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd 2>/dev/null | while read -r _u; do
+    if [[ -f "/etc/vpn/users/$_u.json" ]]; then echo "$_u"; continue; fi
+    _sh=$(awk -F: -v u="$_u" '$1 == u {print $7}' /etc/passwd)
+    case "$_sh" in /bin/bash|/bin/sh|/usr/bin/bash|/usr/bin/sh) echo "$_u" ;; esac
+done | wc -l)
 TOTAL=$(( VMESS + VLESS + TROJAN + SSWS + ZIVPN_USER + HYSTERIA_USER + ANYTLS_USER + JUICITY_USER + MIERU_USER + TUIC_USER + IKEV2_USER + SSH_USER ))
 
 # ---------- REAL online users (see lib.sh for the method) ----------
@@ -132,6 +140,8 @@ sleep 1
 clear
 
 # ---------- header ----------
+IP=$(get_public_ip)
+ISP=$(get_isp "$IP")
 theme_banner_main
 
 # ---------- system info ----------
@@ -241,8 +251,8 @@ case $menu in
 10) sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null; echo "RAM cache cleared."; sleep 1; exec "$0" ;;
 11) reboot ;;
 12) bash /etc/autoscriptvpn/uninstall.sh ;;
-13) systemctl status udp-custom --no-pager ;;
-14) systemctl status openvpn-server@server --no-pager ;;
+13) systemctl status udp-custom --no-pager; echo ""; pause; exec "$0" ;;
+14) systemctl status openvpn-server@server --no-pager; echo ""; pause; exec "$0" ;;
 15) bash /etc/autoscriptvpn/tools/slowdns-info.sh ;;
 16) bash /etc/autoscriptvpn/tools/online.sh ;;
 17) bash /etc/autoscriptvpn/tools/usage.sh ;;

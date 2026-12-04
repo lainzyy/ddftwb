@@ -61,12 +61,15 @@ run_with_progress() {
     # absent on a minimal image — then the command runs unguarded,
     # exactly as before, instead of failing outright.
     if command -v timeout >/dev/null 2>&1; then
-        case "${1:-}" in apt|apt-get) cmd_timeout="$AUTOVPN_APT_TIMEOUT" ;; esac
+        # v2.48: dpkg gets the same bound as apt — a direct dpkg -i
+        # (Mieru, SSH) could stall forever on a broken package the
+        # same way apt used to.
+        case "${1:-}" in apt|apt-get|dpkg) cmd_timeout="$AUTOVPN_APT_TIMEOUT" ;; esac
     fi
     # Never let a package prompt hang the install: iptables-persistent
     # (and others) ask via debconf, and with the output hidden the
     # user could neither see nor answer the question.
-    case "${1:-}" in apt|apt-get) export DEBIAN_FRONTEND=noninteractive ;; esac
+    case "${1:-}" in apt|apt-get|dpkg) export DEBIAN_FRONTEND=noninteractive ;; esac
     step "$label..."
     if [[ -t 2 ]]; then
         # Interactive: stream the command's real output live and tee
@@ -129,7 +132,7 @@ detect_arch() {
         x86_64|amd64)   echo "amd64" ;;
         aarch64|arm64)  echo "arm64" ;;
         armv7l|armv7*)  echo "armv7" ;;
-        *)              echo "amd64" ;;
+        *)              err "Unsupported architecture: $(uname -m) — AutoVPN-Pro needs x86_64, aarch64 or armv7." >&2; exit 1 ;;
     esac
 }
 
@@ -175,6 +178,12 @@ print_ports_warning() {
 }
 
 # ---------- domain ----------
+# valid_domain DOMAIN -> 0 when it is a plausible FQDN (same shape as
+# the Web UI regex in webui/app.py edit_domain()). v2.48.
+valid_domain() {
+    [[ "$1" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]
+}
+
 # setup_domain -> prints ONLY the domain on stdout; all logs to stderr.
 # Reads /root/domain if present, otherwise asks the user.
 setup_domain() {
@@ -193,6 +202,10 @@ setup_domain() {
         domain=$(printf '%s' "$domain" | tr -d '[:space:]')
         [[ -z "$domain" ]] && err "Domain must not be empty."
     done
+    if ! valid_domain "$domain"; then
+        err "Invalid domain name: '$domain'. Use a fully-qualified domain name (e.g. vpn.example.com)."
+        return 1
+    fi
     mkdir -p /etc/xray /etc/v2ray
     printf '%s\n' "$domain" > /root/domain
     printf '%s\n' "$domain" > /etc/xray/domain
@@ -441,6 +454,22 @@ for block in parts[1:]:
     is_tls = bool(re.search(r"listen\s+(127\.0\.0\.1:10443|443)\b", full))
     has_panel = "location /panel/" in full
     if is_tls:
+        # v2.48: check per-block — a previous buggy run could have
+        # inserted the location twice in one block; drop the extras
+        # and keep exactly one copy.
+        _n = full.count("location /panel/ {")
+        if _n > 1:
+            _first = full.find("location /panel/ {")
+            _head, _rest = full[:_first], full[_first:]
+            _rest = re.sub(r"    location /panel/ \{.*?\n    \}\n", "", _rest, count=_n - 1, flags=re.S)
+            # also drop the duplicated comment lines left behind
+            _rest = re.sub(r"( *# AutoVPN-Pro Web UI[^\n]*\n)(?= *# AutoVPN-Pro Web UI)", "", _rest)
+            # drop an orphaned comment left where a duplicate was removed
+            _rest = re.sub(r" *# AutoVPN-Pro Web UI[^\n]*\n(?!\s*location /panel/ \{)", "", _rest)
+            full = _head + _rest
+            has_panel = True
+            changed = True
+            print("Duplicate /panel/ locations removed from a TLS block.")
         if not has_panel:
             idx = full.rfind("}")
             full = full[:idx] + snippet + full[idx:]

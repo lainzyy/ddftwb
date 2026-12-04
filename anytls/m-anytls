@@ -4,6 +4,11 @@
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && { source "$_t"; break; }
 done
+# v2.48: pause() lives in lib.sh, not theme.sh — without this the
+# "Check Log" option called an undefined function.
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+    [[ -f "$_l" ]] && { source "$_l"; break; }
+done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -d /etc/autoscriptvpn/anytls ]] && DIR=/etc/autoscriptvpn/anytls
 

@@ -36,21 +36,18 @@ ANYTLS_USERS_JSON=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") 
 # Build the TUIC users array with jq (username uuid password expiry).
 TUIC_USERS_JSON=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") | {name: .[0], uuid: .[1], password: .[2]}]' "$TUIC_DB" 2>/dev/null || echo "[]")
 
-jq -n --argjson anytls_users "$ANYTLS_USERS_JSON" --argjson tuic_users "$TUIC_USERS_JSON" '{
-  inbounds: [
-    {
-      type: "anytls",
-      tag: "anytls-in",
-      listen: "127.0.0.1",
-      listen_port: 14443,
-      users: $anytls_users,
-      tls: {
-        enabled: true,
-        certificate_path: "/etc/xray/cert.crt",
-        key_path: "/etc/xray/private.key"
-      }
-    },
-    {
+# v2.48: keep the previous good config so a failed validation can
+# restore it instead of leaving a broken file in place.
+[[ -f "$CFG" ]] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
+# v2.48: include the TUIC inbound only when TUIC is installed
+# (marker left by install/tuic.sh, or a non-empty TUIC user DB
+# from an older install). On an AnyTLS-only server the old code
+# always wrote a TUIC inbound bound to UDP 9443 for nobody.
+_TUIC_INSTALLED=0
+[[ -f /etc/vpn/tuic-installed ]] && _TUIC_INSTALLED=1
+[[ -s "$TUIC_DB" ]] && _TUIC_INSTALLED=1
+if (( _TUIC_INSTALLED == 1 )); then
+    TUIC_INBOUND_JSON=$(jq -n --argjson tuic_users "$TUIC_USERS_JSON" '{
       type: "tuic",
       tag: "tuic-in",
       listen: "0.0.0.0",
@@ -66,16 +63,39 @@ jq -n --argjson anytls_users "$ANYTLS_USERS_JSON" --argjson tuic_users "$TUIC_US
         certificate_path: "/etc/xray/cert.crt",
         key_path: "/etc/xray/private.key"
       }
+    }')
+else
+    TUIC_INBOUND_JSON="null"
+fi
+jq -n --argjson anytls_users "$ANYTLS_USERS_JSON" --argjson tuic_inbound "$TUIC_INBOUND_JSON" '{
+  inbounds: ([
+    {
+      type: "anytls",
+      tag: "anytls-in",
+      listen: "127.0.0.1",
+      listen_port: 14443,
+      users: $anytls_users,
+      tls: {
+        enabled: true,
+        certificate_path: "/etc/xray/cert.crt",
+        key_path: "/etc/xray/private.key"
+      }
     }
-  ]
+  ] + (if $tuic_inbound == null then [] else [$tuic_inbound] end))
 }' > "$CFG" 2>/dev/null || {
     echo "Failed to write $CFG (jq missing or bad input)." >&2
     exit 1
 }
 chmod 600 "$CFG"
 
-# Validate + restart if sing-box exists.
+# Validate + restart if sing-box exists. v2.48: a failed validation
+# now aborts (restoring the previous config) instead of restarting
+# sing-box on a broken config anyway.
 if command -v sing-box >/dev/null 2>&1; then
-    /usr/local/bin/sing-box check -c "$CFG" >/dev/null 2>&1 || true
+    if ! /usr/local/bin/sing-box check -c "$CFG" >/dev/null 2>&1; then
+        echo "ERROR: new sing-box config failed validation — keeping the previous config." >&2
+        [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
+        exit 1
+    fi
 fi
 systemctl restart sing-box 2>/dev/null || true

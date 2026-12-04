@@ -39,7 +39,8 @@ UUID_RE = re.compile(
     re.IGNORECASE)
 
 SERVICES = [
-    "xray", "nginx", "ssh", "dropbear", "ws-dropbear", "ws-stunnel",
+    "xray", "nginx", "ssh", "dropbear", "dropbear-ws", "stunnel-ws",
+    "ws-dropbear", "ws-stunnel",
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
     "hysteria-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
@@ -319,7 +320,12 @@ def delete_ssh_fallback(username):
         run_cmd(["iptables", "-D", "VPNACCT", "-m", "owner",
                  "--uid-owner", uid, "-j", "RETURN"])
         run_cmd(["netfilter-persistent", "save"])
+    # v2.48: check the result — True only when the system user
+    # is actually gone; the caller deletes the record on success.
     run_cmd(["userdel", "-r", username])
+    rc, _, _ = run_cmd(["id", "-u", username])
+    if rc == 0:
+        return False
     for path in ("/root/accounts/%s.txt" % username,
                  "/etc/vpn/usage/%s.json" % username,
                  "/etc/vpn/users/%s.trial" % username):
@@ -327,7 +333,7 @@ def delete_ssh_fallback(username):
             os.remove(path)
         except OSError:
             pass
-    delete_user_record(username)
+    return True
 
 
 def find_cli_tool(name):
@@ -390,15 +396,21 @@ def online_wireguard():
     key_to_user = {}
     try:
         with open(WG_CONF, "r", encoding="utf-8") as fh:
-            current_key = None
+            # v2.48: the "# name" comment comes BEFORE its [Peer]
+            # block, so it is the NEXT PublicKey's name (same
+            # off-by-one fix as webui/app.py).
+            pending_name = None
             for line in fh:
                 line = line.strip()
                 if line.startswith("#"):
                     name = line.lstrip("#").strip()
-                    if current_key and name:
-                        key_to_user[current_key] = name
+                    if name:
+                        pending_name = name
                 elif line.startswith("PublicKey"):
-                    current_key = line.split("=", 1)[1].strip()
+                    key = line.split("=", 1)[1].strip()
+                    if pending_name and key:
+                        key_to_user[key] = pending_name
+                    pending_name = None
     except FileNotFoundError:
         pass
     users = {}
@@ -739,9 +751,18 @@ def handle_create_step(chat_id, message_id, text):
             show_error(chat_id, message_id, "User not found.", "menu:main")
             STATES.pop(chat_id, None)
             return True
-        rec["expiry"] = expiry_from_days(days) if rec.get("expiry") == "unlimited" else \
-            (max(datetime.strptime(rec["expiry"], "%Y-%m-%d").date(), date.today())
-             + timedelta(days=days)).isoformat()
+        if rec.get("expiry") == "unlimited":
+            rec["expiry"] = expiry_from_days(days)
+        else:
+            # v2.48: a malformed expiry in the record used to crash
+            # the renew flow (strptime ValueError) — fall back to
+            # today, exactly like the panel's renew_user().
+            try:
+                base = datetime.strptime(rec["expiry"], "%Y-%m-%d").date()
+            except (ValueError, TypeError):
+                base = date.today()
+            rec["expiry"] = (max(base, date.today())
+                             + timedelta(days=days)).isoformat()
         save_user_record(rec)
         STATES.pop(chat_id, None)
         edit_message(chat_id, message_id,
@@ -761,17 +782,27 @@ def handle_create_step(chat_id, message_id, text):
         try:
             with open(DOMAIN_FILE, "w", encoding="utf-8") as fh:
                 fh.write(domain + "\n")
+            # v2.48: keep /root/domain in sync (installers read it)
+            with open("/root/domain", "w", encoding="utf-8") as fh:
+                fh.write(domain + "\n")
         except OSError as exc:
             show_error(chat_id, message_id, "Could not write the domain file: %s" % exc,
                        "menu:tools")
             STATES.pop(chat_id, None)
             return True
+        # v2.48: trigger a certificate renewal for the new domain.
+        _found, _ok, _out = run_cli_tool("cert-renew.sh", [domain])
         service_action("xray", "restart")
         service_action("nginx", "restart")
         STATES.pop(chat_id, None)
-        edit_message(chat_id, message_id,
-                     "Domain changed to %s. Xray and Nginx restarted."
-                     % esc(domain), BACK_KEYBOARD)
+        if _found and _ok:
+            note = "Domain changed to %s. Certificate renewed; Xray and Nginx restarted."
+        elif _found:
+            note = ("Domain changed to %s, but the certificate renewal failed. "
+                    "Run Tools > Renew Certificate.")
+        else:
+            note = "Domain changed to %s. Xray and Nginx restarted (cert-renew.sh not found)."
+        edit_message(chat_id, message_id, note % esc(domain), BACK_KEYBOARD)
         return True
 
     return False
@@ -888,7 +919,11 @@ def delete_user(chat_id, message_id, username):
                        "menu:ssh")
             return
         if not found:
-            delete_ssh_fallback(username)
+            if not delete_ssh_fallback(username):
+                show_error(chat_id, message_id,
+                           "Could not delete SSH user %s: userdel failed." % username,
+                           "menu:ssh")
+                return
         delete_user_record(username)
         edit_message(chat_id, message_id, "SSH user %s deleted." % esc(username),
                      BACK_KEYBOARD)
@@ -967,6 +1002,14 @@ def finish_uuid_edit(chat_id, message_id):
 
 def do_backup(chat_id, message_id):
     working(chat_id, message_id)
+    # v2.48: verify the source dirs first, like the panel's backup()
+    # does — the old version zipped silently past a missing dir.
+    for target in ("/etc/xray", "/etc/vpn", "/etc/wireguard"):
+        if not os.path.exists(target):
+            show_error(chat_id, message_id,
+                       "Backup failed: %s does not exist." % target,
+                       "menu:tools")
+            return
     try:
         import zipfile
         if os.path.exists(BACKUP_ZIP):
@@ -1154,6 +1197,9 @@ def handle_message(message):
     chat_id = str(message["chat"]["id"])
     text = (message.get("text") or "").strip()
     if text == "/start":
+        # v2.48: clear any stale conversation state — a half-finished
+        # create/renew flow used to swallow the next message.
+        STATES.pop(chat_id, None)
         send_message(chat_id,
                      "<b>Welcome to %s</b>\n\n%s"
                      % (esc(PRODUCT), esc(COPYRIGHT)), MAIN_KEYBOARD)

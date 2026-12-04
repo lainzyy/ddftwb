@@ -58,8 +58,9 @@ fi
 # Xray is downloaded from "latest", so no stable hash can be pinned
 # (TODO in install/checksums.sha256): verify warns and continues.
 verify_sha256 /tmp/xray.zip "xray-$ARCH" || exit 1
-unzip -o /tmp/xray.zip -d /tmp/xray >/dev/null 2>&1
-install -m 755 /tmp/xray/xray /usr/local/bin/xray
+unzip -o /tmp/xray.zip -d /tmp/xray >/dev/null 2>&1 || { err "Failed to extract the Xray archive."; exit 1; }
+[[ -x /tmp/xray/xray ]] || { err "Xray binary missing from the downloaded archive."; exit 1; }
+install -m 755 /tmp/xray/xray /usr/local/bin/xray || { err "Failed to install the Xray binary."; exit 1; }
 rm -rf /tmp/xray /tmp/xray.zip
 
 # ---------- domain ----------
@@ -124,19 +125,21 @@ fi
 if (( _NEED_CERT == 1 )); then
     ~/.acme.sh/acme.sh --issue -d "$domain" --webroot /var/www/html \
         --keylength ec-256 --force >/dev/null 2>&1 \
-        || warn "Certificate issue failed — Xray will start without TLS; run tools/cert-renew.sh later."
+        || { err "Certificate issue failed for $domain — aborting the Xray module (TLS is required). Check DNS points at this server, then re-run."; exit 1; }
 fi
 if [[ -f ~/.acme.sh/${domain}_ecc/fullchain.cer ]]; then
     ~/.acme.sh/acme.sh --install-cert -d "$domain" --ecc \
         --key-file /etc/xray/private.key \
         --fullchain-file /etc/xray/cert.crt \
         --reloadcmd "systemctl reload nginx" >/dev/null 2>&1 \
-        || warn "Certificate install failed."
+        || { err "Certificate install failed for $domain — aborting the Xray module."; exit 1; }
     # Mirror to the standard paths other modules expect (cert_paths()
     # checks /etc/ssl/certs/vpn.crt first).
     mkdir -p /etc/ssl/private
     cp -f /etc/xray/cert.crt /etc/ssl/certs/vpn.crt 2>/dev/null || true
     cp -f /etc/xray/private.key /etc/ssl/private/vpn.key 2>/dev/null || true
+    chmod 700 /etc/ssl/private 2>/dev/null || true
+    chmod 600 /etc/ssl/private/vpn.key 2>/dev/null || true
 fi
 chmod 600 /etc/xray/private.key 2>/dev/null || true
 chmod 644 /etc/xray/cert.crt 2>/dev/null || true
@@ -193,6 +196,7 @@ if [[ -z "${REALITY_PRIVKEY:-}" ]]; then
     cat > /etc/vpn/reality.conf <<EOF
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 REALITY_PRIVATE_KEY="$REALITY_PRIVKEY"
+[[ -n "${REALITY_PUBKEY:-}" ]] || { err "Could not derive the VLESS Reality public key — aborting (a Reality inbound with an empty public key would break every client)."; exit 1; }
 REALITY_PUBLIC_KEY="$REALITY_PUBKEY"
 REALITY_SHORT_ID="$REALITY_SHORTID"
 REALITY_DEST="$REALITY_DEST"

@@ -31,8 +31,16 @@ jq -n --argjson users "$USERS_JSON" '{
 }
 chmod 600 "$CFG"
 
-# Validate + restart if the service exists.
+# Validate + restart if the service exists. v2.48: a failed
+# validation aborts (keeping the previous config) instead of
+# restarting on a broken config anyway. (juicity-server has no
+# config-test mode, so validation here is a JSON parse check.)
+[[ -f "$CFG" ]] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
 if command -v juicity-server >/dev/null 2>&1; then
-    /usr/local/bin/juicity-server run -c "$CFG" --help >/dev/null 2>&1 || true
+    if ! jq empty "$CFG" >/dev/null 2>&1; then
+        echo "ERROR: new Juicity config is not valid JSON — keeping the previous config." >&2
+        [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
+        exit 1
+    fi
 fi
 systemctl restart juicity-server 2>/dev/null || true

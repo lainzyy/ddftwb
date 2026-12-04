@@ -110,7 +110,10 @@ else
     useradd -e "$EXP" -m -s /bin/bash "$user" 2>/dev/null || { theme_err "Failed to create user."; exit 1; }
 fi
 
-echo "$user:$pass" | chpasswd || { theme_err "Failed to set password."; exit 1; }
+# v2.48: trap/rollback — if anything after useradd fails, remove
+# the orphan system user instead of leaving a half-created account.
+trap 'userdel -f "$user" 2>/dev/null || true' ERR
+echo "$user:$pass" | chpasswd || { theme_err "Failed to set password."; userdel -f "$user" 2>/dev/null || true; exit 1; }
 
 # Save the record (shared with the web UI and Telegram bot).
 user_record "$user" "ssh" "" "$EXP" "$gb" "$conn"
@@ -283,7 +286,9 @@ echo "$ACCOUNT_FILE"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 if [[ "$NONINTERACTIVE" == "1" ]]; then
+    trap - ERR  # account fully created — stop the rollback trap
     exit 0
 fi
 pause
+trap - ERR
 exec menu

@@ -51,6 +51,21 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.48 — new in this version
+
+- **All remaining MEDIUM (47) and LOW (40) audit findings fixed** (74 files), all portable (x86_64/Hostinger and ARM64/Oracle):
+  - **Permissions**: `users.db` files and private keys (VPN key, IPsec key, ZiVPN key, Easy-RSA server key) are now `chmod 600` at creation, with `chmod 700` on private dirs.
+  - **Domain validation**: the installer now validates the domain (and AnyTLS subdomain) with the same regex the Web UI uses, and `setup.sh` exits 1 if `setup_domain()` fails — no more empty-domain installs that break every module downstream.
+  - **User counting & menus**: WireGuard list parses only real peer blocks (no more `Copyright`/`NOTE:` phantom users); menu TOTAL counts only VPN users; `GREEN`/`RED` defined in theme.sh so ONLINE/OFFLINE is coloured in all submenus; missing `pause` calls added so tool output is not wiped by `clear`; six submenus now source `lib.sh` (their "Check Log" no longer errors); menu options 13/14 now pause and return to the menu.
+  - **Slipstream in the panel**: `slipstream_info()` is now passed to the dashboard and shown as a card (was defined but never displayed).
+  - **Update backup**: now covers `/etc/vpn`, `/etc/xray`, and `/root/accounts` (was scripts-only); TUIC reinstall trigger is no longer over-eager; repo-checkout refresh warns loudly instead of swallowing failure.
+  - **Config**: nginx `:80` block now has `/trojan-ws`; `ensure_panel_location` checks per-block; stale front-domains/HAProxy comments updated; Reality aborts on an empty public key; SlowDNS listener check uses :5302 when DNS Boost is installed.
+  - **Install hardening**: `go build`/`cmake`/`pip` steps now run through `run_with_progress` (bounded, visible); `/root/.profile` is backed up before overwrite; telegram setup re-prompts when the token is empty; `detect_arch()` fails loudly on unknown CPUs instead of silently falling back to amd64; `run_with_progress` timeout now covers `dpkg` too.
+  - **User management**: trial usernames are checked for duplicates; `edit-uuid` no longer rejects Trojan/SSWS passwords; SSH `useradd` failures roll back (no orphan users); `wg-add` aborts on an empty server public key and removes the orphan peer on restart failure; `.db` passwords with spaces/special chars are validated at add time; ZiVPN renew preserves limits and rebuilds config; stale VPNACCT iptables rules are removed on delete/expire.
+  - **Web UI / bot**: SSH delete checks the `userdel` return code and kills sessions first; `usage_rows()` no longer crashes on a non-numeric limit; bot `/start` clears stale multi-step state; bot backup verifies source dirs first; blank `WEBUI_PORT`/`WEBUI_BIND` in the example config are treated as missing (no more dead panel on 8080).
+  - **Uninstall**: `.profile` is no longer wiped (only the auto-menu lines are stripped); torrent `eval` replaced with an argv array.
+  - **Still open (need a decision)**: OpenVPN has no add-client flow (menu option 14 is status-only); panel/bot still run as root (no dedicated service user yet); GB limits remain SSH/Xray-only (documented, not implemented for .db protocols).
+
 ## v2.47 — new in this version
 
 - **Fixes the v2.46 update.sh false-fails**: `udpgw` is now checked on TCP (it listens on TCP 127.0.0.1:7300, not UDP); the Telegram bot check/restart is skipped when no token is set; SlowDNS is checked on :5300 without DNS Boost and :5302 with it; `stunnel4` is now restarted and checked; the nginx check requires 127.0.0.1:10443 (HAProxy's own :443 can no longer mask a dead nginx); deliberately disabled services are no longer restarted.

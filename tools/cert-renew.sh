@@ -52,3 +52,12 @@ chmod 644 /etc/xray/cert.crt 2>/dev/null || true
 systemctl reload nginx 2>/dev/null || true
 echo "Certificate renewed for $domain."
 openssl x509 -in /etc/xray/cert.crt -noout -dates 2>/dev/null || true
+
+# v2.48: when run interactively from the Tools menu, pause so the
+# result is readable before returning to the menu. Non-TTY callers
+# (panel, tools/domain.sh, cron) just exit normally.
+if [[ -t 0 ]]; then
+    echo ""
+    if command -v pause >/dev/null 2>&1; then pause; else read -n 1 -s -r -p "Press any key to continue..."; echo ""; fi
+    exec menu
+fi
