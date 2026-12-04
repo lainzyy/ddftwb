@@ -59,7 +59,10 @@ if [[ -f "$SCRIPT_DIR/tools/haproxy.sh" ]]; then
     if bash "$SCRIPT_DIR/tools/haproxy.sh" enable; then
         ok "HAProxy front door ENABLED (Nginx now on 127.0.0.1:10080/10443)."
     else
-        warn "HAProxy could not be enabled automatically — nginx still serves 80/443. Enable it later from Tools > HAProxy."
+        # v2.47: an enable failure must fail the module (recorded
+        # FAILED, not DONE) instead of warning and exiting 0.
+        err "HAProxy could not be enabled — nginx still serves 80/443 and HAProxy is OFFLINE. Fix the cause, then enable it from Tools > HAProxy."
+        exit 1
     fi
 else
     warn "tools/haproxy.sh not found — HAProxy was installed but not enabled."

@@ -56,6 +56,8 @@ if ! command -v sing-box >/dev/null 2>&1; then
     SB_TGZ="/tmp/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz"
     download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" \
         || { err "Failed to download sing-box $SB_VER."; exit 1; }
+    # sing-box tracks "latest", so no stable hash can be pinned (TODO).
+    verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || exit 1
     tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; exit 1; }
     install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/sing-box \
         || { err "Failed to install the sing-box binary."; exit 1; }

@@ -235,10 +235,32 @@ fi
 # Restart the services so the new scripts take effect.
 echo ""
 echo "Restarting services ..."
-systemctl restart xray nginx dropbear dropbear-ws stunnel-ws haproxy \
+# Only restart a unit that is active or enabled: a service the admin
+# deliberately disabled must stay down, and restarting a unit that
+# was never installed is noise (v2.47).
+_TELEGRAM_HAS_TOKEN=0
+if [[ -s /etc/vpn/telegram.conf ]]; then
+    _tok=$(grep '^BOT_TOKEN=' /etc/vpn/telegram.conf 2>/dev/null | cut -d= -f2- | tr -d '"' | tr -d '[:space:]')
+    [[ -n "$_tok" ]] && _TELEGRAM_HAS_TOKEN=1
+fi
+for _svc in xray nginx dropbear dropbear-ws stunnel-ws stunnel4 haproxy \
     wg-quick@wg0 openvpn-server@server zivpn udp-custom udpgw slowdns slowdns2 dns-router slipstream \
-    autovpn-webui autovpn-telegram hysteria-server sing-box juicity-server \
-    mita strongswan-starter 2>/dev/null || true
+    autovpn-webui hysteria-server sing-box juicity-server \
+    mita strongswan-starter; do
+    if systemctl is-active --quiet "$_svc" 2>/dev/null \
+        || [[ "$(systemctl is-enabled "$_svc" 2>/dev/null)" == "enabled" ]]; then
+        systemctl restart "$_svc" 2>/dev/null || true
+    fi
+done
+# The Telegram bot is skipped entirely when no BOT_TOKEN is
+# configured — its unit can never start without one and would only
+# crash-loop (v2.47).
+if (( _TELEGRAM_HAS_TOKEN == 1 )); then
+    if systemctl is-active --quiet autovpn-telegram 2>/dev/null \
+        || [[ "$(systemctl is-enabled autovpn-telegram 2>/dev/null)" == "enabled" ]]; then
+        systemctl restart autovpn-telegram 2>/dev/null || true
+    fi
+fi
 
 # Verify the services actually came back up. A bare `systemctl
 # restart ... || true` reports success even when a service dies
@@ -264,7 +286,7 @@ check_svc() { # $1=unit $2=ss pattern (empty = active state only) $3=ss flags (d
     return 0
 }
 check_svc xray '127.0.0.1:(23456|14016)' -tln
-check_svc nginx '10443|:443 ' -tln
+check_svc nginx '127.0.0.1:10443' -tln  # loopback only: HAProxy's own :443 must not satisfy this
 check_svc dropbear ':109 ' -tln
 check_svc dropbear-ws '127.0.0.1:2082' -tln
 check_svc stunnel-ws '127.0.0.1:2096' -tln
@@ -274,13 +296,22 @@ check_svc wg-quick@wg0 ':51820 ' -uln
 check_svc openvpn-server@server ':1194 ' -uln
 check_svc zivpn ':5667 ' -uln
 check_svc udp-custom ':36712 ' -uln
-check_svc udpgw ':7300 ' -uln
-check_svc slowdns ':5302 ' -uln
+check_svc udpgw ':7300 ' -tln  # BadVPN-udpgw listens on TCP 127.0.0.1:7300, not UDP
+# Without DNS Boost SlowDNS listens on :5300; with it the old
+# tunnel moves to :5302 behind the dns-router (v2.47).
+if [[ -f /etc/vpn/dnsboost.conf ]]; then
+    check_svc slowdns ':5302 ' -uln
+else
+    check_svc slowdns ':5300 ' -uln
+fi
 check_svc slowdns2 ':5301 ' -uln
 check_svc dns-router ':5300 ' -uln
 check_svc slipstream ':5303 ' -uln
 check_svc autovpn-webui '127.0.0.1:18080' -tln
-check_svc autovpn-telegram ''
+check_svc stunnel4 '127.0.0.1:10444' -tln
+if (( _TELEGRAM_HAS_TOKEN == 1 )); then
+    check_svc autovpn-telegram ''
+fi
 check_svc hysteria-server ':443 ' -uln
 if [[ -f /etc/vpn/anytls.conf ]]; then
     check_svc sing-box ':14443 ' -tln

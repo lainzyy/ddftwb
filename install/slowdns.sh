@@ -54,6 +54,9 @@ if ! command -v dnstt-server >/dev/null 2>&1 && [[ ! -x /usr/local/bin/dnstt-ser
         warn "Could not clone the DNSTT git source — SlowDNS will not start."
     fi
 fi
+# v2.47: a failed build must not be recorded DONE (poisoning resume).
+# Fail loudly when the binary is still absent after the build attempt.
+[[ -x /usr/local/bin/dnstt-server ]] || { err "DNSTT build failed — /usr/local/bin/dnstt-server is missing after the build attempt."; exit 1; }
 
 # ---------- keypair ----------
 if [[ ! -f /etc/vpn/dnstt.key ]]; then
@@ -132,6 +135,7 @@ if [[ -x /usr/local/bin/dnstt-server ]]; then
         exit 1
     fi
 else
-    warn "dnstt-server binary is missing — SlowDNS was not started."
+    err "dnstt-server binary is missing — SlowDNS was not started."
+    exit 1
 fi
 ok "SlowDNS installed. NS domain: $NS_DOMAIN | UDP 53 -> 5300 | Public key: /etc/vpn/dnstt.pub"

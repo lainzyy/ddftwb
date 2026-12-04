@@ -43,7 +43,7 @@ for rec in "$USERS_DIR"/*.json; do
         ssh)
             pkill -u "$user" 2>/dev/null || true
             userdel -f -r "$user" >/dev/null 2>&1 || userdel -f "$user" >/dev/null 2>&1 || true
-            rm -f "/root/accounts/$user.txt"
+            rm -f "/root/accounts/$user.txt" "/etc/vpn/users/$user.trial"
             echo "Expired: removed SSH user $user (expired $exp)."
             ;;
         # Xray protocols: remove the client (by email = username) from

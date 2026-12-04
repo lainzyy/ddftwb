@@ -14,14 +14,22 @@ echo ""
 
 user="trial$(date +%H%M%S)"
 pass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 10)
-EXP=$(date -d "1 hour" +%Y-%m-%d)
-# Trial accounts expire by the daily cleanup: record them with a
-# 1-day expiry and a marker so expire-accounts.sh removes them
-# after the trial window (see tools/expire-accounts.sh).
-useradd -e "$EXP" -m -s /bin/false "$user" 2>/dev/null \
+# v2.47: the old EXP was today's date, so useradd -e expired the
+# account at the start of today — dead on arrival. Expiry is
+# tomorrow (the account must survive the day); the 1-hour window is
+# enforced at login by /etc/profile.d/vpn-limit.sh from the .trial
+# marker below, and the daily expire-accounts sweep removes the
+# account the next day.
+EXP=$(date -d "tomorrow" +%Y-%m-%d)
+# /bin/bash, like addssh.sh: /bin/false is not in /etc/shells, so
+# Dropbear refuses the login.
+useradd -e "$EXP" -m -s /bin/bash "$user" 2>/dev/null \
     || { theme_err "Failed to create the trial user."; exit 1; }
 echo "$user:$pass" | chpasswd || { theme_err "Failed to set the password."; exit 1; }
 user_record "$user" "ssh" "" "$EXP" "1" "1"
+# 1-hour trial marker (creation epoch) for the login guard.
+printf '%s\n' "$(date +%s)" > "/etc/vpn/users/$user.trial" 2>/dev/null || true
+chmod 600 "/etc/vpn/users/$user.trial" 2>/dev/null || true
 
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || get_public_ip)
 echo "Username       : $user"

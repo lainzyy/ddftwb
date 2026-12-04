@@ -267,6 +267,69 @@ def expiry_from_days(days):
     return (date.today() + timedelta(days=days)).isoformat()
 
 
+def _ssh_expiry_args(days):
+    """useradd -e args for a bot SSH account (mirrors addssh.sh)."""
+    expiry = expiry_from_days(days)
+    return ["-e", expiry] if expiry != "unlimited" else []
+
+
+def create_ssh_fallback(username, password, days):
+    """Create the system SSH account directly (bot fallback when the
+    CLI helper is absent). Mirrors ssh/addssh.sh: /bin/bash shell
+    (/bin/false is not in /etc/shells, so Dropbear refuses the login),
+    useradd -e expiry, and the VPNACCT iptables accounting rule so
+    usage is actually measured (v2.47). Returns (ok, error)."""
+    rc, _, err = run_cmd(["useradd", "-m", "-s", "/bin/bash"]
+                         + _ssh_expiry_args(days) + [username])
+    if rc != 0:
+        return False, err.strip()
+    proc = subprocess.run(["chpasswd"], input="%s:%s" % (username, password),
+                          capture_output=True, text=True)
+    if proc.returncode != 0:
+        return False, "password could not be set"
+    rc, out, _ = run_cmd(["id", "-u", username])
+    if rc == 0 and out.strip().isdigit():
+        uid = out.strip()
+        rc, _, _ = run_cmd(["iptables", "-C", "OUTPUT", "-j", "VPNACCT"])
+        if rc != 0:
+            run_cmd(["iptables", "-A", "OUTPUT", "-j", "VPNACCT"])
+        rc, _, _ = run_cmd(["iptables", "-C", "VPNACCT", "-m", "owner",
+                            "--uid-owner", uid, "-j", "RETURN"])
+        if rc != 0:
+            run_cmd(["iptables", "-A", "VPNACCT", "-m", "owner",
+                     "--uid-owner", uid, "-j", "RETURN"])
+        run_cmd(["netfilter-persistent", "save"])
+    try:
+        os.makedirs("/root/accounts", exist_ok=True)
+        with open("/root/accounts/%s.txt" % username, "w", encoding="utf-8") as fh:
+            fh.write("SSH ACCOUNT\nUsername: %s\nExpired: %s\n" % (username, expiry_from_days(days)))
+    except OSError:
+        pass
+    return True, ""
+
+
+def delete_ssh_fallback(username):
+    """Mirror ssh/delssh.sh when the CLI helper is absent: kill
+    sessions, remove the VPNACCT rule (+ save), remove the system
+    user, the account file and the usage file (v2.47)."""
+    rc, out, _ = run_cmd(["id", "-u", username])
+    uid = out.strip() if rc == 0 else ""
+    run_cmd(["pkill", "-u", username])
+    if uid.isdigit():
+        run_cmd(["iptables", "-D", "VPNACCT", "-m", "owner",
+                 "--uid-owner", uid, "-j", "RETURN"])
+        run_cmd(["netfilter-persistent", "save"])
+    run_cmd(["userdel", "-r", username])
+    for path in ("/root/accounts/%s.txt" % username,
+                 "/etc/vpn/usage/%s.json" % username,
+                 "/etc/vpn/users/%s.trial" % username):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    delete_user_record(username)
+
+
 def find_cli_tool(name):
     for base in ("/etc/autoscriptvpn/ssh", "/etc/autoscriptvpn/tools",
                  "/etc/autoscriptvpn/xray", "/etc/autoscriptvpn/wg",
@@ -726,6 +789,14 @@ def finish_create(chat_id, message_id):
     data_gb = data.get("data_gb", 0)
     conn_limit = data.get("conn_limit", 0)
 
+    # One username, one protocol (v2.47): refuse a name already used
+    # by another protocol's record.
+    _records = load_user_records()
+    if username in _records and _records[username].get("protocol") not in (None, data.get("protocol", data["kind"])):
+        show_error(chat_id, message_id,
+                   "User %s already exists as a %s user." % (username, _records[username].get("protocol")),
+                   "menu:main")
+        return
     if data["kind"] == "ssh":
         password = str(uuid.uuid4())[:12]
         found, ok, out = run_cli_tool("add-ssh.sh",
@@ -736,18 +807,10 @@ def finish_create(chat_id, message_id):
                        "menu:ssh")
             return
         if not found:
-            rc, _o, err = run_cmd(["useradd", "-m", "-s", "/bin/false", username])
-            if rc != 0:
+            ok, err = create_ssh_fallback(username, password, days)
+            if not ok:
                 show_error(chat_id, message_id,
-                           "Could not create SSH user %s: %s" % (username, err.strip()),
-                           "menu:ssh")
-                return
-            proc = subprocess.run(["chpasswd"],
-                                  input="%s:%s" % (username, password),
-                                  capture_output=True, text=True)
-            if proc.returncode != 0:
-                show_error(chat_id, message_id,
-                           "User created but the password could not be set.",
+                           "Could not create SSH user %s: %s" % (username, err),
                            "menu:ssh")
                 return
         save_user_record({
@@ -825,7 +888,7 @@ def delete_user(chat_id, message_id, username):
                        "menu:ssh")
             return
         if not found:
-            run_cmd(["userdel", "-r", username])
+            delete_ssh_fallback(username)
         delete_user_record(username)
         edit_message(chat_id, message_id, "SSH user %s deleted." % esc(username),
                      BACK_KEYBOARD)

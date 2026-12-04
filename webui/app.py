@@ -31,7 +31,6 @@ XRAY_CONFIG_BAK = "/etc/xray/config.json.bak"
 DOMAIN_FILE = "/etc/xray/domain"
 USERS_DIR = "/etc/vpn/users"
 USAGE_DIR = "/etc/vpn/usage"
-PORTS_CONF = "/etc/vpn/ports.conf"
 BANNER_FILE = "/etc/issue.net"
 XRAY_ACCESS_LOG = "/var/log/xray/access.log"
 WG_CONF = "/etc/wireguard/wg0.conf"
@@ -70,18 +69,6 @@ XRAY_PROTOCOLS = {
     "trojan": ["trojan-ws-tls", "trojan-grpc"],
     "ssws": ["ssws-ws-tls", "ssws-ws-nontls", "ssws-grpc"],
 }
-
-# Ports file keys and the services restarted when a port changes.
-PORT_SERVICE_MAP = {
-    "SSH_PORT": ["ssh"],
-    "DROPBEAR_PORT": ["dropbear"],
-    "XRAY_VMESS_TLS": ["xray"],
-    "XRAY_VLESS_TLS": ["xray"],
-    "WG_PORT": ["wg-quick@wg0"],
-    "OPENVPN_PORT": ["openvpn-server@server"],
-    "HAPROXY_PORT": ["haproxy"],
-}
-
 
 def read_kv_file(path):
     """Read a KEY=VALUE file into a dict. Missing file -> empty dict."""
@@ -143,6 +130,51 @@ WEBUI_CFG = load_webui_config()
 
 app = Flask(__name__)
 app.secret_key = load_secret_key()
+
+# v2.47: the panel is served over HTTPS only (see config/xray.conf),
+# so the session cookie can — and must — be Secure + HttpOnly +
+# SameSite. Without these the cookie was sent over plain HTTP and
+# readable to page JavaScript.
+app.config["SESSION_COOKIE_SECURE"] = True
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+# Login rate limiting (v2.47): per-IP failed attempts, no new
+# dependency. After LOGIN_MAX_ATTEMPTS failures inside
+# LOGIN_WINDOW_SECONDS the IP is locked out for
+# LOGIN_LOCKOUT_SECONDS. Failed logins are logged.
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_WINDOW_SECONDS = 900
+LOGIN_LOCKOUT_SECONDS = 900
+_FAILED_LOGINS = {}  # ip -> [first_attempt_epoch, count, locked_until_epoch]
+
+
+def _login_allowed(ip):
+    entry = _FAILED_LOGINS.get(ip)
+    if not entry:
+        return True
+    if entry[2] and time.time() < entry[2]:
+        return False
+    if time.time() - entry[0] > LOGIN_WINDOW_SECONDS:
+        _FAILED_LOGINS.pop(ip, None)
+        return True
+    return True
+
+
+def _login_failed(ip):
+    now = time.time()
+    entry = _FAILED_LOGINS.get(ip)
+    if not entry or now - entry[0] > LOGIN_WINDOW_SECONDS:
+        entry = [now, 0, 0]
+    entry[1] += 1
+    if entry[1] >= LOGIN_MAX_ATTEMPTS:
+        entry[2] = now + LOGIN_LOCKOUT_SECONDS
+        app.logger.warning("Panel login locked out for %s after %d failed attempts.", ip, entry[1])
+    _FAILED_LOGINS[ip] = entry
+
+
+def _login_succeeded(ip):
+    _FAILED_LOGINS.pop(ip, None)
 
 # The panel is served behind nginx under /panel/ (the proxy strips the
 # prefix before the request reaches Flask). ProxyFix reads the
@@ -410,6 +442,69 @@ def run_cli_tool(name, args, timeout=60):
     return True, rc == 0, (out + err).strip()
 
 
+def _ssh_expiry_args(days):
+    """useradd -e args for a panel/bot SSH account (mirrors addssh.sh)."""
+    expiry = expiry_from_days(days)
+    return ["-e", expiry] if expiry != "unlimited" else []
+
+
+def create_ssh_fallback(username, password, days):
+    """Create the system SSH account directly (panel fallback when the
+    CLI helper is absent). Mirrors ssh/addssh.sh: /bin/bash shell
+    (/bin/false is not in /etc/shells, so Dropbear refuses the login),
+    useradd -e expiry, and the VPNACCT iptables accounting rule so
+    usage is actually measured (v2.47). Returns (ok, error)."""
+    rc, _, err = run_cmd(["useradd", "-m", "-s", "/bin/bash"]
+                         + _ssh_expiry_args(days) + [username])
+    if rc != 0:
+        return False, err.strip()
+    proc = subprocess.run(["chpasswd"], input="%s:%s" % (username, password),
+                          capture_output=True, text=True)
+    if proc.returncode != 0:
+        return False, "password could not be set"
+    rc, out, _ = run_cmd(["id", "-u", username])
+    if rc == 0 and out.strip().isdigit():
+        uid = out.strip()
+        rc, _, _ = run_cmd(["iptables", "-C", "OUTPUT", "-j", "VPNACCT"])
+        if rc != 0:
+            run_cmd(["iptables", "-A", "OUTPUT", "-j", "VPNACCT"])
+        rc, _, _ = run_cmd(["iptables", "-C", "VPNACCT", "-m", "owner",
+                            "--uid-owner", uid, "-j", "RETURN"])
+        if rc != 0:
+            run_cmd(["iptables", "-A", "VPNACCT", "-m", "owner",
+                     "--uid-owner", uid, "-j", "RETURN"])
+        run_cmd(["netfilter-persistent", "save"])
+    try:
+        os.makedirs("/root/accounts", exist_ok=True)
+        with open("/root/accounts/%s.txt" % username, "w", encoding="utf-8") as fh:
+            fh.write("SSH ACCOUNT\nUsername: %s\nExpired: %s\n" % (username, expiry_from_days(days)))
+    except OSError:
+        pass
+    return True, ""
+
+
+def delete_ssh_fallback(username):
+    """Mirror ssh/delssh.sh when the CLI helper is absent: kill
+    sessions, remove the VPNACCT rule (+ save), remove the system
+    user, the account file and the usage file (v2.47)."""
+    rc, out, _ = run_cmd(["id", "-u", username])
+    uid = out.strip() if rc == 0 else ""
+    run_cmd(["pkill", "-u", username])
+    if uid.isdigit():
+        run_cmd(["iptables", "-D", "VPNACCT", "-m", "owner",
+                 "--uid-owner", uid, "-j", "RETURN"])
+        run_cmd(["netfilter-persistent", "save"])
+    run_cmd(["userdel", "-r", username])
+    for path in ("/root/accounts/%s.txt" % username,
+                 "/etc/vpn/usage/%s.json" % username,
+                 "/etc/vpn/users/%s.trial" % username):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    delete_user_record(username)
+
+
 def valid_username(username):
     return bool(USERNAME_RE.match(username or ""))
 
@@ -568,14 +663,22 @@ def login_required(view):
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
+        client_ip = request.remote_addr or "unknown"
+        if not _login_allowed(client_ip):
+            app.logger.warning("Blocked panel login attempt from locked-out IP %s.", client_ip)
+            flash("Too many failed login attempts. Try again later.", "error")
+            return render_template("login.html")
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         if (username == WEBUI_CFG["WEBUI_USER"]
                 and check_password_hash(WEBUI_CFG["WEBUI_PASS_HASH"], password)):
+            _login_succeeded(client_ip)
             session["logged_in"] = True
             session["username"] = username
             flash("Welcome, %s." % username, "success")
             return redirect(url_for("dashboard"))
+        _login_failed(client_ip)
+        app.logger.warning("Failed panel login for user %s from %s.", username, client_ip)
         flash("Invalid username or password.", "error")
     return render_template("login.html")
 
@@ -630,7 +733,10 @@ def users_page():
 def usage_page():
     """Dedicated Usage / Consumption Monitoring section: per client,
     for SSH and V2Ray accounts — GB limit, GB used, GB remaining —
-    with GB-limit mode (set/edit the limit per user)."""
+    with GB-limit mode (set/edit the limit per user). GB limits are
+    enforced for SSH + Xray users only; the .db protocols
+    (hysteria/anytls/juicity/mieru/tuic/ikev2) have no usage
+    collection, so no GB limit is enforced for them (v2.47)."""
     return render_template("usage.html", rows=usage_rows())
 
 
@@ -726,8 +832,7 @@ def delete_user():
     if protocol == "ssh" or (rec and rec.get("protocol") == "ssh"):
         found, ok, out = run_cli_tool("del-ssh.sh", [username])
         if not found:
-            run_cmd(["userdel", "-r", username])
-            delete_user_record(username)
+            delete_ssh_fallback(username)
             flash("SSH user %s deleted." % username, "success")
         elif ok:
             delete_user_record(username)
@@ -867,23 +972,19 @@ def create_ssh_user():
         elif found:
             flash("Could not create SSH user %s: %s" % (username, out), "error")
         else:
-            # No CLI tool present: create the system account directly.
-            rc, _, err = run_cmd(["useradd", "-m", "-s", "/bin/false", username])
-            if rc != 0:
-                flash("Could not create SSH user %s: %s" % (username, err.strip()), "error")
+            # No CLI tool present: create the system account directly
+            # (mirrors ssh/addssh.sh — see create_ssh_fallback).
+            ok, err = create_ssh_fallback(username, password, days)
+            if not ok:
+                flash("Could not create SSH user %s: %s" % (username, err), "error")
             else:
-                proc = subprocess.run(["chpasswd"], input="%s:%s" % (username, password),
-                                      capture_output=True, text=True)
-                if proc.returncode != 0:
-                    flash("User created but the password could not be set.", "error")
-                else:
-                    save_user_record({
-                        "username": username, "protocol": "ssh", "uuid": "",
-                        "expiry": expiry_from_days(days),
-                        "data_limit_gb": data_gb, "conn_limit": conn_limit,
-                        "created": date.today().isoformat(),
-                    })
-                    flash("SSH user %s created." % username, "success")
+                save_user_record({
+                    "username": username, "protocol": "ssh", "uuid": "",
+                    "expiry": expiry_from_days(days),
+                    "data_limit_gb": data_gb, "conn_limit": conn_limit,
+                    "created": date.today().isoformat(),
+                })
+                flash("SSH user %s created." % username, "success")
     return redirect(url_for("users_page"))
 
 
@@ -921,7 +1022,6 @@ def online_page():
 @app.route("/tools")
 @login_required
 def tools_page():
-    ports = read_kv_file(PORTS_CONF)
     banner = ""
     try:
         with open(BANNER_FILE, "r", encoding="utf-8") as fh:
@@ -937,39 +1037,16 @@ def tools_page():
     telegram = read_kv_file(TELEGRAM_CONF)
     speedtest_available = shutil.which("speedtest") is not None
     return render_template(
-        "tools.html", ports=ports, banner=banner, domain=domain,
+        "tools.html", banner=banner, domain=domain,
         telegram_configured=bool(telegram.get("BOT_TOKEN")),
         speedtest_available=speedtest_available)
 
 
-@app.route("/tools/ports", methods=["POST"])
-@login_required
-def edit_ports():
-    ports = read_kv_file(PORTS_CONF)
-    changed = []
-    for key in list(ports.keys()) + list(PORT_SERVICE_MAP.keys()):
-        value = request.form.get("port_" + key)
-        if value is None:
-            continue
-        port = parse_int(value, None)
-        if port is None or port < 1 or port > 65535:
-            flash("Invalid port for %s: %s" % (key, value), "error")
-            return redirect(url_for("tools_page"))
-        if str(ports.get(key)) != str(port):
-            ports[key] = str(port)
-            changed.append(key)
-    write_kv_file(PORTS_CONF, ports)
-    restarted = set()
-    for key in changed:
-        for unit in PORT_SERVICE_MAP.get(key, []):
-            if unit not in restarted:
-                service_action(unit, "restart")
-                restarted.add(unit)
-    if changed:
-        flash("Ports updated: %s. Affected services restarted." % ", ".join(changed), "success")
-    else:
-        flash("No port changes.", "success")
-    return redirect(url_for("tools_page"))
+# NOTE (v2.47): the old Tools -> Edit Ports form was a placebo — it
+# only rewrote /etc/vpn/ports.conf, which no service reads
+# (DROPBEAR_PORT is hardcoded in install/ssh.sh, Xray ports live in
+# /etc/xray/config.json). It was removed instead of pretending to
+# change ports. Change ports in the service configs directly.
 
 
 @app.route("/tools/cert", methods=["POST"])
@@ -1139,7 +1216,25 @@ def restore():
     tmp_path = "/tmp/autovpn-restore.zip"
     try:
         uploaded.save(tmp_path)
-        shutil.unpack_archive(tmp_path, "/")
+        # v2.47: no shutil.unpack_archive to "/" — a crafted zip could
+        # write anywhere (Zip Slip). Validate every member: relative
+        # path, no "..", inside etc/xray | etc/vpn | etc/wireguard,
+        # and no symlinks.
+        import zipfile
+        allowed = ("etc/xray/", "etc/vpn/", "etc/wireguard/")
+        with zipfile.ZipFile(tmp_path) as zf:
+            for member in zf.infolist():
+                name = member.filename
+                if os.path.isabs(name) or ".." in name.split("/"):
+                    raise ValueError("Unsafe member in backup: %s" % name)
+                if not name.startswith(allowed):
+                    raise ValueError("Backup member outside allowed paths: %s" % name)
+                if (member.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise ValueError("Symlink member in backup: %s" % name)
+                target = os.path.abspath(os.path.join("/", name))
+                if os.path.commonpath([target, "/"]) != "/":
+                    raise ValueError("Unsafe member in backup: %s" % name)
+            zf.extractall("/")
     except Exception as exc:  # noqa: BLE001 - report any restore failure
         flash("Restore failed: %s" % exc, "error")
         return redirect(url_for("tools_page"))

@@ -37,6 +37,7 @@ else
 fi
 download "$ZIVPN_URL" /usr/local/bin/zivpn \
     || { err "Failed to download the ZiVPN binary."; exit 1; }
+verify_sha256 /usr/local/bin/zivpn "zivpn-$ARCH" || exit 1
 chmod +x /usr/local/bin/zivpn
 [[ -f /usr/local/bin/zivpn ]] || { err "ZiVPN binary missing after download."; exit 1; }
 
@@ -46,18 +47,32 @@ if ss -lunp 2>/dev/null | grep -q ":5667"; then
 fi
 
 mkdir -p /etc/zivpn
+# v2.47: never truncate users.db — it is the SOLE user store, and
+# `: > users.db` on a re-run wiped every ZiVPN user. touch only.
 touch /etc/zivpn/users.db
 # No default test user is created (the old script added "testuser";
 # a fresh install starts with an empty user database).
-: > /etc/zivpn/users.db
 
-step "Generating ZiVPN certificate..."
-openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509 \
-    -subj "/C=US/ST=State/L=City/O=AutoVPN-Pro/OU=UDP/CN=zivpn" \
-    -keyout /etc/zivpn/zivpn.key -out /etc/zivpn/zivpn.crt >/dev/null 2>&1 \
-    || warn "ZiVPN certificate generation failed."
+# v2.47: never regenerate the 4096-bit cert on a re-run — only when
+# it is missing.
+if [[ ! -f /etc/zivpn/zivpn.crt || ! -f /etc/zivpn/zivpn.key ]]; then
+    step "Generating ZiVPN certificate..."
+    openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509 \
+        -subj "/C=US/ST=State/L=City/O=AutoVPN-Pro/OU=UDP/CN=zivpn" \
+        -keyout /etc/zivpn/zivpn.key -out /etc/zivpn/zivpn.crt >/dev/null 2>&1 \
+        || warn "ZiVPN certificate generation failed."
+else
+    step "Reusing existing ZiVPN certificate."
+fi
 
-cat > /etc/zivpn/config.json <<'EOF'
+# v2.47: rebuild config.json from the existing users.db (never an
+# empty auth list on a re-run).
+if [[ -x "$SCRIPT_DIR/udp/rebuild-config.sh" ]]; then
+    bash "$SCRIPT_DIR/udp/rebuild-config.sh" 2>/dev/null \
+        || warn "ZiVPN config rebuild failed."
+else
+    USERS=$(awk '{print "\"" $1 "\""}' /etc/zivpn/users.db | paste -sd "," -)
+    cat > /etc/zivpn/config.json <<EOF
 {
   "listen": ":5667",
   "cert": "/etc/zivpn/zivpn.crt",
@@ -65,11 +80,12 @@ cat > /etc/zivpn/config.json <<'EOF'
   "obfs": "zivpn",
   "auth": {
     "mode": "passwords",
-    "config": []
+    "config": [ $USERS ]
   }
 }
 EOF
-chmod 644 /etc/zivpn/config.json
+    chmod 644 /etc/zivpn/config.json
+fi
 
 sysctl -w net.core.rmem_max=16777216 >/dev/null 2>&1 || true
 sysctl -w net.core.wmem_max=16777216 >/dev/null 2>&1 || true

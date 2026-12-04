@@ -26,6 +26,16 @@ new_uuid() { cat /proc/sys/kernel/random/uuid; }
 user_record() {
     local user="$1" proto="$2" uuid="$3" exp="$4" gb="$5" conn="$6"
     mkdir -p "$USERS_DIR"
+    # One username, one protocol (v2.47): the same name in two
+    # protocols used to silently overwrite the other record.
+    if [[ -f "$USERS_DIR/$user.json" ]]; then
+        local _old_proto
+        _old_proto=$(user_field "$user" protocol)
+        if [[ -n "$_old_proto" && "$_old_proto" != "$proto" ]]; then
+            echo "ERROR: User $user already exists as a $_old_proto user — refusing to overwrite it with a $proto record." >&2
+            return 1
+        fi
+    fi
     cat > "$USERS_DIR/$user.json" <<EOF
 {
   "username": "$user",
@@ -95,7 +105,11 @@ list_users() {
         return 0
     fi
     if [[ "$proto" == "wireguard" ]]; then
-        grep "^# " /etc/wireguard/wg0.conf 2>/dev/null | awk '{print $2}' | while read -r u; do
+        # Parse only real peer blocks: a peer's comment is the line
+        # directly before its [Peer] header. The file header holds
+        # "# Copyright ..." and "# NOTE: ..." lines, which the old
+        # `grep ^# ` listed as phantom users (v2.47).
+        awk '/^# /{ name=$2 } /^\[Peer\]/{ if (name != "") print name; name="" }' /etc/wireguard/wg0.conf 2>/dev/null | while read -r u; do
             local e
             e=$(user_field "$u" expiry)
             printf '%s|%s|\n' "$u" "${e:-unlimited}"

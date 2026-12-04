@@ -53,6 +53,8 @@ JU_URL="https://github.com/juicity/juicity/releases/download/v${JU_VER}/${JU_ZIP
 TMPD="$(mktemp -d)"
 download "$JU_URL" "$TMPD/juicity.zip" \
     || { err "Failed to download the Juicity binary."; rm -rf "$TMPD"; exit 1; }
+verify_sha256 "$TMPD/juicity.zip" "juicity-$ARCH" \
+    || { err "Juicity binary failed SHA-256 verification."; rm -rf "$TMPD"; exit 1; }
 ( cd "$TMPD" && unzip -o -q juicity.zip juicity-server ) \
     || { err "Failed to extract the Juicity binary."; rm -rf "$TMPD"; exit 1; }
 install -m 755 "$TMPD/juicity-server" /usr/local/bin/juicity-server
@@ -131,5 +133,24 @@ iptables -t nat -C PREROUTING -p udp --dport 8443 -j ACCEPT 2>/dev/null || \
 iptables -t nat -I PREROUTING 1 -p udp --dport 8443 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
-enable_service juicity-server
+# Juicity needs the Let's Encrypt cert (the config references
+# /etc/xray/cert.crt + /etc/xray/private.key). Verify the cert exists
+# before starting, and the UDP 8443 listener after — same pattern as
+# hysteria.sh (v2.47). The old code ignored enable_service's rc and
+# printed ok unconditionally.
+if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
+    warn "Let's Encrypt cert (/etc/xray/cert.crt) is missing — Juicity cannot start without it. Fix the cert (tools/cert-renew.sh), then re-run this installer."
+    exit 1
+fi
+enable_service juicity-server || { err "Juicity service failed to start."; exit 1; }
+_JU_OK=0
+for _i in 1 2 3; do
+    if ss -uln 2>/dev/null | grep -q ':8443 '; then _JU_OK=1; break; fi
+    sleep 2
+    systemctl restart juicity-server >/dev/null 2>&1 || true
+done
+if (( _JU_OK == 0 )); then
+    err "Juicity is not listening on UDP 8443 after 3 attempts — check 'systemctl status juicity-server'."
+    exit 1
+fi
 ok "Juicity installed ($JU_VER_OUT). UDP port 8443 | Config: /etc/juicity/server.json | Users: /etc/juicity/users.db"

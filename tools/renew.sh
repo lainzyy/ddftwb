@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 # AutoVPN-Pro - tools/renew.sh — renew any user by days.
 # Usage: renew.sh <protocol> <username> <days>
-# Protocol: vmess|vless|trojan|ssws|ssh|zivpn
+# Protocol: vmess|vless|trojan|ssws|reality|ssh|zivpn|wireguard|hysteria|anytls|juicity|mieru|tuic|ikev2
 # Rule: new expiry = current expiry + days; if already expired
 # or unlimited, new expiry = today + days.
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
@@ -31,7 +31,10 @@ case "$proto" in
     zivpn)
         sed -i "s/^$user .*/$user $new_exp/" /etc/zivpn/users.db 2>/dev/null || true
         ;;
-    vmess|vless|trojan|ssws|wireguard)
+    vmess|vless|trojan|ssws|reality|wireguard|hysteria|anytls|juicity|mieru|tuic|ikev2)
+        # Expiry lives in the record only for these protocols (v2.47).
+        # For the .db protocols the users.db expiry line is updated by
+        # that protocol's own renew-*.sh; this tool updates the record.
         : # expiry lives in the record only for these protocols
         ;;
     *) echo "Unknown protocol: $proto"; exit 1 ;;

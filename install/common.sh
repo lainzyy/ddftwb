@@ -362,6 +362,45 @@ download() {
     fi
 }
 
+# ---------- SHA-256 verification (v2.47 supply-chain) ----------
+# CHECKSUMS_FILE — install/checksums.sha256 in the repo (installed to
+# /etc/autoscriptvpn/install/ by setup.sh / update.sh). Lines:
+#   <sha256>  <key>        (pinned, verified against the upstream bytes)
+#   TODO <key>             (hash not yet verified — warn only, see below)
+# verify_sha256 FILE KEY — 0 when the file matches its pinned hash,
+# 1 on mismatch (fail loudly: never install a binary whose hash does
+# not match). When the key is TODO or absent from the file there is
+# nothing to check against, so it warns and returns 0 — the install
+# must not break for a binary whose hash the repo has not pinned yet,
+# but the warning names the key so it gets pinned before the next
+# release. Callers must check the return code and exit 1 on failure.
+CHECKSUMS_FILE=""
+for _cf in "${SCRIPT_DIR:-}/install/checksums.sha256" "/etc/autoscriptvpn/install/checksums.sha256" "/root/AutoVPN-Pro/install/checksums.sha256"; do
+    [[ -f "$_cf" ]] && { CHECKSUMS_FILE="$_cf"; break; }
+done
+verify_sha256() {
+    local file="$1" key="$2" want="" got=""
+    [[ -f "$file" ]] || { err "Cannot verify $key: file $file is missing."; return 1; }
+    if [[ -n "$CHECKSUMS_FILE" ]]; then
+        if grep -qE "^TODO[[:space:]]+$key([[:space:]]|$)" "$CHECKSUMS_FILE" 2>/dev/null; then
+            warn "No verified SHA-256 pinned for $key yet (TODO in install/checksums.sha256) — installing unverified. Pin the hash before the next release."
+            return 0
+        fi
+        want=$(awk -v k="$key" '$2 == k && $1 != "TODO" { print $1 }' "$CHECKSUMS_FILE" 2>/dev/null | head -n1)
+    fi
+    if [[ -z "$want" ]]; then
+        warn "No SHA-256 pinned for $key (not in install/checksums.sha256) — installing unverified."
+        return 0
+    fi
+    got=$(sha256sum "$file" 2>/dev/null | awk '{print $1}')
+    if [[ "$got" == "$want" ]]; then
+        step "SHA-256 verified for $key."
+        return 0
+    fi
+    err "SHA-256 MISMATCH for $key: expected $want, got ${got:-?}. Refusing to install an unverified binary."
+    return 1
+}
+
 # ---------- Web UI /panel/ location ----------
 # ensure_panel_location — insert the /panel/ proxy location into every
 # server block of /etc/nginx/conf.d/xray.conf (idempotent). The location
@@ -371,11 +410,15 @@ download() {
 # xray.conf from the template and would otherwise wipe the location).
 ensure_panel_location() {
     [[ -f /etc/nginx/conf.d/xray.conf ]] || return 0
-    # Already correct: every /panel/ location sends the prefix header.
-    grep -q "X-Forwarded-Prefix /panel" /etc/nginx/conf.d/xray.conf && return 0
     python3 - <<'PYEOF'
+# /panel/ belongs ONLY in the 443 (TLS) server block (v2.47): the old
+# version inserted it into EVERY server block, so the panel was served
+# over plain HTTP on port 80 too. A stale /panel/ location in the
+# port-80 block is removed. The ACME challenge location on :80 is
+# untouched.
+import re
 path = "/etc/nginx/conf.d/xray.conf"
-snippet = """    # AutoVPN-Pro Web UI
+snippet = """    # AutoVPN-Pro Web UI (HTTPS only — never on port 80)
     location /panel/ {
         proxy_pass http://127.0.0.1:18080/;
         proxy_set_header Host $host;
@@ -390,31 +433,37 @@ snippet = """    # AutoVPN-Pro Web UI
 """
 with open(path) as f:
     text = f.read()
-if "location /panel/" not in text:
-    parts = text.split("server {")
-    out = [parts[0]]
-    for block in parts[1:]:
-        idx = block.rfind("}")
-        out.append("server {" + block[:idx] + snippet + block[idx:])
-    text = "".join(out)
-    print("Web UI location added to the Nginx site.")
-else:
-    # Locations exist from an older install: add the missing header to
-    # each /panel/ block, right after its X-Forwarded-Proto line.
-    lines = text.splitlines(keepends=True)
-    out = []
-    in_panel = False
-    for line in lines:
-        out.append(line)
-        if "location /panel/" in line:
-            in_panel = True
-        elif in_panel and "proxy_set_header X-Forwarded-Proto" in line:
-            out.append("        proxy_set_header X-Forwarded-Prefix /panel;\n")
-            in_panel = False
-    text = "".join(out)
-    print("Web UI location updated with the /panel prefix header.")
-with open(path, "w") as f:
-    f.write(text)
+parts = text.split("server {")
+out = [parts[0]]
+changed = False
+for block in parts[1:]:
+    full = "server {" + block
+    is_tls = bool(re.search(r"listen\s+(127\.0\.0\.1:10443|443)\b", full))
+    has_panel = "location /panel/" in full
+    if is_tls:
+        if not has_panel:
+            idx = full.rfind("}")
+            full = full[:idx] + snippet + full[idx:]
+            changed = True
+            print("Web UI location added to the Nginx site (443 block).")
+        elif "X-Forwarded-Prefix /panel" not in full:
+            full = full.replace(
+                "proxy_set_header X-Forwarded-Proto $scheme;",
+                "proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Forwarded-Prefix /panel;",
+                1)
+            changed = True
+            print("Web UI location updated with the /panel prefix header.")
+    elif has_panel:
+        # Port-80 block: strip the /panel/ location entirely (with or
+        # without its comment line above it).
+        full = re.sub(r" *# AutoVPN-Pro Web UI[^\n]*\n", "", full)
+        full = re.sub(r"    location /panel/ \{.*?\n    \}\n", "", full, flags=re.S)
+        changed = True
+        print("Web UI location removed from the port-80 block (HTTPS only).")
+    out.append(full)
+if changed:
+    with open(path, "w") as f:
+        f.write("".join(out))
 PYEOF
     nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null \
         || warn "Nginx reload failed after adding /panel/."

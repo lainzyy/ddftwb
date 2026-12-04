@@ -8,6 +8,29 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done
 
+# Non-interactive (panel/bot) mode: delssh.sh USER deletes without
+# prompts, pause or `exec m-ssh` (v2.47).
+if [[ $# -ge 1 && -n "${1:-}" ]]; then
+    user="$1"
+    uid=$(id -u "$user" 2>/dev/null || true)
+    [[ -n "$uid" ]] || { echo "User $user does not exist."; exit 1; }
+    pkill -u "$user" 2>/dev/null || true
+    sleep 1
+    userdel -f -r "$user" >/dev/null 2>&1 || userdel -f "$user" >/dev/null 2>&1 || true
+    user_delete_record "$user"
+    rm -f "/root/accounts/$user.txt" "/etc/vpn/usage/$user.json" "/etc/vpn/users/$user.trial"
+    if [[ -n "$uid" ]]; then
+        iptables -D VPNACCT -m owner --uid-owner "$uid" -j RETURN 2>/dev/null || true
+        netfilter-persistent save >/dev/null 2>&1 || true
+    fi
+    echo "Deleted SSH user $user."
+    if id "$user" &>/dev/null; then
+        echo "Verified: $user STILL exists — delete it manually."
+        exit 1
+    fi
+    exit 0
+fi
+
 clear
 theme_banner "DELETE SSH USER"
 echo ""
@@ -49,7 +72,9 @@ user_delete_record "$user"
 rm -f "/root/accounts/$user.txt" "/etc/vpn/usage/$user.json"
 if [[ -n "$uid" ]]; then
     iptables -D VPNACCT -m owner --uid-owner "$uid" -j RETURN 2>/dev/null || true
+    netfilter-persistent save >/dev/null 2>&1 || true
 fi
+rm -f "/etc/vpn/users/$user.trial"
 
 echo ""
 echo "Deleted SSH user $user (sessions killed, system user removed, record removed)."

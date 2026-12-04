@@ -30,24 +30,53 @@ USERS_DIR="/etc/vpn/users"
 XRAY_CONFIG="/etc/xray/config.json"
 mkdir -p "$USAGE_DIR" 2>/dev/null || true
 
+# _save_usage USER USED_BYTES [KEY VALUE]... — write the usage file,
+# preserving EVERY existing last_* counter except the keys being
+# updated. The old _add_bytes / _store_counter rewrote the file with
+# only used_bytes (or only the one last_* they were called with), so
+# each run destroyed the other direction's last_* and the next run's
+# delta became the FULL cumulative counter — users were falsely
+# GB-locked (v2.47).
+_save_usage() {
+    local user="$1" used="$2" file="$USAGE_DIR/$1.json"
+    shift 2
+    local pairs=("$@") updated=" " i k v
+    for (( i=0; i+1 < ${#pairs[@]}; i+=2 )); do updated="$updated${pairs[$i]} "; done
+    {
+        printf '{\n  "username": "%s",\n  "used_bytes": %s,\n  "updated": "%s"' \
+            "$user" "$used" "$(date '+%Y-%m-%d %H:%M')"
+        for (( i=0; i+1 < ${#pairs[@]}; i+=2 )); do
+            printf ',\n  "last_%s": %s' "${pairs[$i]}" "${pairs[$i+1]}"
+        done
+        if [[ -f "$file" ]]; then
+            grep -o '"last_[a-z_]*"[[:space:]]*:[[:space:]]*[0-9]*' "$file" 2>/dev/null | while IFS= read -r _line; do
+                k=$(printf '%s' "$_line" | sed -n 's/^"last_\([a-z_]*\)".*/\1/p')
+                v=$(printf '%s' "$_line" | grep -o '[0-9]*$')
+                case "$updated" in *" $k "*) ;; *) printf ',\n  "last_%s": %s' "$k" "$v" ;; esac
+            done
+        fi
+        printf '\n}\n'
+    } > "$file.tmp"
+    mv "$file.tmp" "$file" 2>/dev/null || true
+    chmod 600 "$file" 2>/dev/null || true
+}
+
 # _add_bytes USER DELTA — add DELTA bytes to the persistent total
 _add_bytes() {
-    local user="$1" delta="$2" file="$USAGE_DIR/$user.json" used=0 last=0
+    local user="$1" delta="$2" used=0
+    # NOTE: do NOT fold the file path into the same `local` line as
+    # user= — bash expands every RHS before any assignment, so
+    # file="$USAGE_DIR/$user.json" there expands with an empty $user
+    # (the original bug: totals were written to usage/.json and the
+    # real file never accumulated).
+    local file="$USAGE_DIR/$user.json"
     [[ "$delta" -le 0 ]] && return 0
     if [[ -f "$file" ]]; then
         used=$(grep -o '"used_bytes"[[:space:]]*:[[:space:]]*[0-9]*' "$file" | grep -o '[0-9]*$' || echo 0)
         [[ -z "$used" ]] && used=0
     fi
     used=$(( used + delta ))
-    cat > "$file.tmp" <<EOF
-{
-  "username": "$user",
-  "used_bytes": $used,
-  "updated": "$(date '+%Y-%m-%d %H:%M')"
-}
-EOF
-    mv "$file.tmp" "$file" 2>/dev/null || true
-    chmod 600 "$file" 2>/dev/null || true
+    _save_usage "$user" "$used"
 }
 
 # _last_counter USER KIND — read the stored last counter value
@@ -67,16 +96,7 @@ _store_counter() {
         used=$(grep -o '"used_bytes"[[:space:]]*:[[:space:]]*[0-9]*' "$file" | grep -o '[0-9]*$' || echo 0)
         [[ -z "$used" ]] && used=0
     fi
-    cat > "$file.tmp" <<EOF
-{
-  "username": "$1",
-  "used_bytes": $used,
-  "last_$2": $3,
-  "updated": "$(date '+%Y-%m-%d %H:%M')"
-}
-EOF
-    mv "$file.tmp" "$file" 2>/dev/null || true
-    chmod 600 "$file" 2>/dev/null || true
+    _save_usage "$1" "$used" "$2" "$3"
 }
 
 # ---------- V2Ray: Xray statistics API ----------

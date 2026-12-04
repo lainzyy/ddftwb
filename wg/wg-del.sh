@@ -5,7 +5,10 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh;
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done
 
-mapfile -t users < <(grep "^# " /etc/wireguard/wg0.conf 2>/dev/null | awk '{print $2}')
+# Only real peer blocks: the comment directly before a [Peer] header.
+# The file header's "# Copyright ..." / "# NOTE: ..." lines are not
+# users (v2.47).
+mapfile -t users < <(awk '/^# /{ name=$2 } /^\[Peer\]/{ if (name != "") print name; name="" }' /etc/wireguard/wg0.conf 2>/dev/null)
 if [[ ${#users[@]} -eq 0 ]]; then
     echo "No WireGuard users found."
     pause
@@ -23,10 +26,10 @@ user="${users[$((num-1))]}"
 read -rp "Delete WireGuard account: $user ? Type YES to confirm: " confirm
 [[ "$confirm" == "YES" ]] || { echo "Cancelled."; pause; exec m-wg; }
 
-pubkey=$(grep -A 3 "# $user" /etc/wireguard/wg0.conf | grep PublicKey | awk '{print $3}')
+pubkey=$(grep -A 3 "^# $user$" /etc/wireguard/wg0.conf | grep PublicKey | awk '{print $3}')
 [[ -z "$pubkey" ]] && { echo "User not found!"; exit 1; }
 
-sed -i "/# $user/,+4d" /etc/wireguard/wg0.conf
+sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf
 rm -f "/etc/wireguard/clients/$user.conf" "/etc/wireguard/clients/$user.png"
 user_delete_record "$user"
 rm -f "/etc/vpn/usage/$user.json"

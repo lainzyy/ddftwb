@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# AutoVPN-Pro - install/checksums.sha256
+# Pinned SHA-256 hashes for downloaded binaries, verified 2026-12-04
+# against the upstream release bytes (Slipstream hashes cross-checked
+# against the upstream-published .sha256 files). install/common.sh
+# verify_sha256() checks a download against its key here and FAILS
+# LOUDLY on a mismatch — never install a binary whose hash does not
+# match. A "TODO" line means the hash is not pinned yet (the download
+# URL floats, e.g. "latest", so no stable hash exists): those installs
+# warn and continue. Pin a hash before the next release.
+# Format: "<sha256>  <key>" or "TODO <key>".
+# Keys: <binary>-<arch>, arch is amd64 | arm64 | armv7 (detect_arch()).
+c0c11e8691e6a16b42de7c7a02d83a616fef79e574a88cc3765045c0b91b1e66  juicity-amd64
+8f9689dc6a2bcf82a817879ec4d4c0a546b7e77b49866c3ff64af17751103dc6  juicity-arm64
+a5b1f35d6310c937f2a62d52f82c5efd532a59a02f521d3f88ca473cbd3eca33  juicity-armv7
+4de66f6e8617a92fe5a873bb29ef792cb43a0bc729ecec179b955d135645dabb  mieru-amd64
+07838f0e89049343eb9ab8f30d882be0ba240c696342036b52f140d3c5fa059e  mieru-arm64
+5572d407d685a4a87e4de5a7121566d48ac719068e50ad69705793dc6d9ff682  slipstream-amd64
+4220db98c49617c8453514afe6ea7455ccc6f31aad14f206643e9d81cd9b7e31  slipstream-arm64
+df6658c195882ff2f6cefb44050e8cb2b6e3fbefb931698f4f0519cb  zivpn-amd64
+1bc3f0a46db2b4a4771dd08e68e2134c55d7c48874334ed7bba512d983bfa83a  zivpn-arm64
+45671cdf1ee995a33273128f8c953747c003da7cdc228b9b34e68e080eb6a123  zivpn-armv7
+e886b8f5788fbed5214e6a71898103f073070a77f2e165961fe678af10fdd934  dropbear-bin-amd64
+1eb69ddeac0199bc1aadb52ce36bd9278163a5cfbbcfa10ec794ac7d25fc0eb9  dropbear-all
+737ebc49a47070c24d92b3cd07ac302fb6b5ac5da24b9c1c92032395bc76130a  badvpn-udpgw
+2a1b5584c7947feb5a02e847e09795751024f63ce7137a353c2b9c2a4282d636  udp-custom-amd64
+36141eda96304e6d5268cd6a5aad87a0bea49ded631ff6ac8771d3ca5e9f8289  udp-custom-arm64
+TODO xray-amd64
+TODO xray-arm64
+TODO xray-armv7
+TODO hysteria-amd64
+TODO hysteria-arm64
+TODO hysteria-armv7
+TODO sing-box-amd64
+TODO sing-box-arm64
+TODO sing-box-armv7

@@ -19,7 +19,16 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done
 
-clear
+# Non-interactive (panel/bot) mode: addssh.sh USER PASS DAYS GB CONN.
+# The panel and Telegram bot call this as a subprocess, so in this
+# mode there are no prompts, no pause and no `exec menu` (v2.47).
+NONINTERACTIVE=0
+if [[ $# -ge 5 ]]; then
+    NONINTERACTIVE=1
+    user="$1"; pass="$2"; days="$3"; gb="$4"; conn="$5"
+fi
+
+[[ "$NONINTERACTIVE" == "1" ]] || clear
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || true)
 IP=$(get_public_ip)
 [[ -z "$DOMAIN" ]] && DOMAIN="$IP"
@@ -37,6 +46,20 @@ echo "      CREATE SSH ACCOUNT"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 
+if [[ "$NONINTERACTIVE" == "1" ]]; then
+    valid_username "$user" || { theme_err "Invalid username (3-32 letters, digits, _ or -)."; exit 1; }
+    if id "$user" &>/dev/null; then
+        theme_err "User already exists!"
+        exit 1
+    fi
+    if [[ -z "$pass" ]]; then
+        pass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 12)
+        echo "Generated password: $pass"
+    fi
+    [[ "$days" =~ ^[0-9]+$ ]] || { theme_err "Invalid expiry days."; exit 1; }
+    [[ "$gb" =~ ^[0-9]+$ ]] || { theme_err "Invalid data limit."; exit 1; }
+    [[ "$conn" =~ ^[0-9]+$ ]] || { theme_err "Invalid connection limit."; exit 1; }
+else
 read -rp "Username      : " user
 if ! valid_username "$user"; then
     echo ""
@@ -63,6 +86,17 @@ read -rp "Data limit (GB, 0 = Unlimited): " gb
 
 read -rp "Max connections (0 = Unlimited): " conn
 [[ "$conn" =~ ^[0-9]+$ ]] || { theme_err "Invalid connection limit."; exit 1; }
+fi
+
+# One username, one protocol (v2.47): refuse to take over a record
+# that belongs to another protocol.
+if [[ -f "$USERS_DIR/$user.json" ]]; then
+    _rp=$(user_field "$user" protocol)
+    if [[ -n "$_rp" && "$_rp" != "ssh" ]]; then
+        theme_err "User $user already exists as a $_rp user."
+        exit 1
+    fi
+fi
 
 if [[ "$days" == "0" ]]; then
     EXP="unlimited"
@@ -248,5 +282,8 @@ echo "Saved To:"
 echo "$ACCOUNT_FILE"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
+if [[ "$NONINTERACTIVE" == "1" ]]; then
+    exit 0
+fi
 pause
 exec menu

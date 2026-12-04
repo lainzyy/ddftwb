@@ -50,6 +50,8 @@ if [[ "$ARCH" == "amd64" ]]; then
         || { err "Failed to download dropbear-bin."; exit 1; }
     download "${RELEASE_URL}/dropbear_2019.78-2build1_all.deb" dropbear.deb \
         || { err "Failed to download dropbear."; exit 1; }
+    verify_sha256 dropbear-bin.deb "dropbear-bin-amd64" || exit 1
+    verify_sha256 dropbear.deb "dropbear-all" || exit 1
     run_with_progress "Installing Dropbear (amd64 .deb)" dpkg -i dropbear-bin.deb dropbear.deb \
         || warn "dpkg reported an error for Dropbear."
     DROPBEAR_VER=$(dropbear -V 2>&1 || true)
@@ -123,6 +125,7 @@ step "Installing BadVPN UDPGW..."
 if [[ "$ARCH" == "amd64" ]]; then
     download "${RELEASE_URL}/badvpn-udpgw" /usr/local/bin/badvpn-udpgw \
         || { err "Failed to download BadVPN UDPGW."; exit 1; }
+    verify_sha256 /usr/local/bin/badvpn-udpgw "badvpn-udpgw" || exit 1
     chmod +x /usr/local/bin/badvpn-udpgw
     cp "$BASE_DIR/sshws/udpgw.service" /etc/systemd/system/udpgw.service
 else
@@ -153,6 +156,7 @@ step "Installing UDP Custom..."
 if [[ "$ARCH" == "amd64" ]]; then
     download "${RELEASE_URL}/udp-custom-linux-amd64" /usr/local/bin/udp-custom \
         || { err "Failed to download UDP Custom."; exit 1; }
+    verify_sha256 /usr/local/bin/udp-custom "udp-custom-amd64" || exit 1
     chmod +x /usr/local/bin/udp-custom
     mkdir -p /etc/udp-custom
     cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json
@@ -162,6 +166,7 @@ else
     warn "UDP Custom has no official $ARCH build — using third-party arm64 build (powermx/udp-custom-arm64, unverified)..."
     download "https://raw.githubusercontent.com/powermx/udp-custom-arm64/main/udp-custom-linux-arm64" /usr/local/bin/udp-custom \
         || { err "Failed to download UDP Custom (arm64)."; exit 1; }
+    verify_sha256 /usr/local/bin/udp-custom "udp-custom-arm64" || exit 1
     chmod +x /usr/local/bin/udp-custom
     mkdir -p /etc/udp-custom
     cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json
@@ -189,6 +194,19 @@ cat > /etc/profile.d/vpn-limit.sh <<'EOF'
 [[ "$USER" == "root" ]] && return
 LIMIT_FILE="/etc/vpn/users/$USER.json"
 [[ -f "$LIMIT_FILE" ]] || return
+# Trial accounts (ssh/trialssh.sh) live for 1 hour only: a
+# /etc/vpn/users/<user>.trial marker holds the creation epoch (v2.47).
+TRIAL_FILE="/etc/vpn/users/$USER.trial"
+if [[ -f "$TRIAL_FILE" ]]; then
+    TRIAL_START=$(tr -d '[:space:]' < "$TRIAL_FILE" 2>/dev/null)
+    if [[ "$TRIAL_START" =~ ^[0-9]+$ ]] && (( $(date +%s) - TRIAL_START > 3600 )); then
+        echo ""
+        echo "Trial account $USER expired (1-hour trial)."
+        echo ""
+        sleep 2
+        exit 1
+    fi
+fi
 LIMIT=$(grep -o '"conn_limit"[[:space:]]*:[[:space:]]*[0-9]*' "$LIMIT_FILE" | grep -o '[0-9]*$')
 [[ -z "$LIMIT" || "$LIMIT" == "0" ]] && return
 COUNT=$(who 2>/dev/null | awk -v u="$USER" '$1 == u' | wc -l)

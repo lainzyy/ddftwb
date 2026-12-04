@@ -14,6 +14,12 @@
 #     re-adds them — see tools/limits.sh unlock).
 #     A locked account is UNLOCKED automatically by the next
 #     run once its limit is raised above usage.
+#   - GB / connection limits are enforced for SSH + Xray users
+#     ONLY (vmess/vless/trojan/ssws/reality). The .db protocols
+#     (hysteria/anytls/juicity/mieru/tuic/ikev2) have no usage
+#     collection (no per-user counter source), so no GB limit is
+#     enforced for them — documented here, not silently assumed
+#     (v2.47).
 #   - Connections: for SSH users, `who` counts live sessions.
 #     Sessions beyond the limit are killed (newest first).
 #     Xray has no persistent session table, so no connection
@@ -67,7 +73,7 @@ for rec in "$USERS_DIR"/*.json; do
                 ssh)
                     [[ -f "$USERS_DIR/$user.locked" ]] || _lock_ssh "$user"
                     ;;
-                vmess|vless|trojan|ssws)
+                vmess|vless|trojan|ssws|reality)
                     # Remove from Xray, keep the record (marked locked).
                     if list_users "$proto" | awk -F'|' '{print $1}' | grep -qw "$user"; then
                         xray_backup
@@ -89,17 +95,18 @@ for rec in "$USERS_DIR"/*.json; do
             if [[ -f "$USERS_DIR/$user.locked" ]]; then
                 case "$proto" in
                     ssh) _unlock_ssh "$user" ;;
-                    vmess|vless|trojan|ssws)
+                    vmess|vless|trojan|ssws|reality)
                         # Re-add the client with its saved UUID.
                         uuid=$(user_field "$user" uuid)
                         if [[ -n "$uuid" ]]; then
                             field=$(xray_client_field "$proto")
                             xray_backup
                             tmp=$(mktemp --suffix=.json)
-                            if jq --arg uuid "$uuid" --arg u "$user" --arg field "$field" \
+                            if jq --arg uuid "$uuid" --arg u "$user" --arg field "$field" --arg proto "$proto" \
                                 --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
                                 (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) +=
                                 [ if $field == "id" then {"id": $uuid, "email": $u}
+                                  elif $proto == "ssws" then {"password": $uuid, "email": $u, "method": (.settings.method // "aes-128-gcm")}
                                   else {"password": $uuid, "email": $u} end ]' \
                                 "$XRAY_CONFIG" > "$tmp" 2>/dev/null; then
                                 xray_apply "$tmp" && rm -f "$USERS_DIR/$user.locked" \

@@ -77,6 +77,8 @@ SB_VER=$(curl -fsSL -m 20 "https://api.github.com/repos/SagerNet/sing-box/releas
 SB_TGZ="/tmp/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz"
 download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" \
     || { err "Failed to download sing-box $SB_VER."; exit 1; }
+# sing-box tracks "latest", so no stable hash can be pinned (TODO).
+verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || exit 1
 tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; exit 1; }
 install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/sing-box \
     || { err "Failed to install the sing-box binary."; exit 1; }
@@ -151,5 +153,33 @@ if systemctl is-active --quiet haproxy 2>/dev/null; then
     systemctl restart haproxy 2>/dev/null || true
 fi
 
-enable_service sing-box
+# AnyTLS needs the Let's Encrypt cert covering the AnyTLS subdomain
+# (sing-box certificate_path / key_path point at /etc/xray/cert.crt +
+# /etc/xray/private.key). A cert-expansion failure must be FATAL
+# (v2.47): falling back to the main-domain cert is an SNI mismatch
+# for the AnyTLS subdomain. Verify cert + config + the 127.0.0.1:14443
+# listener, as in tuic.sh.
+if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
+    warn "Let's Encrypt cert (/etc/xray/cert.crt) is missing — AnyTLS (sing-box) cannot start without it. Fix the cert (tools/cert-renew.sh), then re-run this installer."
+    exit 1
+fi
+if ! openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$ANYTLS_DOMAIN"; then
+    err "Certificate does not cover $ANYTLS_DOMAIN — AnyTLS would serve an SNI-mismatched cert. Fix DNS/ACME for $ANYTLS_DOMAIN, then re-run this installer."
+    exit 1
+fi
+if ! /usr/local/bin/sing-box check -c /etc/sing-box/config.json >/dev/null 2>&1; then
+    err "sing-box config check failed for /etc/sing-box/config.json."
+    exit 1
+fi
+enable_service sing-box || { err "sing-box (AnyTLS) failed to start."; exit 1; }
+_AT_OK=0
+for _i in 1 2 3; do
+    if ss -tln 2>/dev/null | grep -q '127.0.0.1:14443'; then _AT_OK=1; break; fi
+    sleep 2
+    systemctl restart sing-box >/dev/null 2>&1 || true
+done
+if (( _AT_OK == 0 )); then
+    err "sing-box (AnyTLS) is not listening on 127.0.0.1:14443 after 3 attempts — check 'systemctl status sing-box' and 'sing-box check -c /etc/sing-box/config.json'."
+    exit 1
+fi
 ok "AnyTLS installed ($SB_VER_ACTUAL). SNI: $ANYTLS_DOMAIN | Port: 443 (via HAProxy) | Config: /etc/sing-box/config.json | Users: /etc/sing-box/users.db"

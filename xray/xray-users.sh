@@ -110,6 +110,15 @@ xray_add_user() {
     [[ -n "$domain" ]] || { theme_err "Domain is not set."; return 1; }
     read -rp "Username : " user
     valid_username "$user" || { theme_err "Invalid username (3-32 letters, digits, _ or -)."; return 1; }
+    # One username, one protocol (v2.47): refuse a name already used
+    # by another protocol's record, not just this protocol's clients.
+    if [[ -f "$USERS_DIR/$user.json" ]]; then
+        _rp=$(user_field "$user" protocol)
+        if [[ -n "$_rp" && "$_rp" != "$proto" ]]; then
+            theme_err "User $user already exists as a $_rp user."
+            return 1
+        fi
+    fi
     if list_users "$proto" | awk -F'|' '{print $1}' | grep -qw "$user"; then
         theme_err "User already exists!"
         return 1

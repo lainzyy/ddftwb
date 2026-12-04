@@ -17,12 +17,23 @@ run_with_progress "Installing WireGuard" apt install -y wireguard wireguard-tool
 mkdir -p /etc/wireguard
 cd /etc/wireguard || exit 1
 
-privkey=$(wg genkey)
-pubkey=$(printf '%s' "$privkey" | wg pubkey)
-printf '%s\n' "$privkey" > private.key
-printf '%s\n' "$pubkey" > public.key
-chmod 600 private.key
-chmod 644 public.key
+# v2.47: a re-run must NOT rotate the server key or wipe peers. Reuse
+# the existing private key when present; only generate on first install.
+if [[ -s private.key ]]; then
+    privkey=$(cat private.key)
+    pubkey=$(printf '%s' "$privkey" | wg pubkey)
+    printf '%s\n' "$pubkey" > public.key
+    chmod 600 private.key
+    chmod 644 public.key
+    step "Reusing existing WireGuard private key (re-run keeps peers and server key)."
+else
+    privkey=$(wg genkey)
+    pubkey=$(printf '%s' "$privkey" | wg pubkey)
+    printf '%s\n' "$privkey" > private.key
+    printf '%s\n' "$pubkey" > public.key
+    chmod 600 private.key
+    chmod 644 public.key
+fi
 
 interface=$(ip route 2>/dev/null | grep default | awk '{print $5}' | head -n1)
 if [[ -z "$interface" ]]; then
@@ -30,6 +41,11 @@ if [[ -z "$interface" ]]; then
     exit 1
 fi
 
+# v2.47: never overwrite an existing wg0.conf — it holds every peer.
+# Only write the [Interface] section on first install.
+if [[ -f wg0.conf ]] && grep -q '^\[Interface\]' wg0.conf; then
+    step "Reusing existing wg0.conf (peers preserved)."
+else
 cat > wg0.conf <<EOF
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 [Interface]
@@ -46,6 +62,7 @@ PostDown = iptables -D FORWARD -i wg0 -j ACCEPT; iptables -D FORWARD -o wg0 -j A
 # the source of truth; the scripts manage it, not wg-quick.
 EOF
 chmod 600 wg0.conf
+fi
 
 cat > /etc/sysctl.d/30-wg.conf <<'EOF'
 net.ipv4.ip_forward=1

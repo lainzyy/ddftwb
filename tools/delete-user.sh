@@ -18,10 +18,11 @@ case "$proto" in
         uid=$(id -u "$user" 2>/dev/null || true)
         pkill -u "$user" 2>/dev/null || true
         userdel -f -r "$user" >/dev/null 2>&1 || userdel -f "$user" >/dev/null 2>&1 || true
-        rm -f "/root/accounts/$user.txt"
+        rm -f "/root/accounts/$user.txt" "/etc/vpn/users/$user.trial"
         [[ -n "$uid" ]] && iptables -D VPNACCT -m owner --uid-owner "$uid" -j RETURN 2>/dev/null || true
+        netfilter-persistent save >/dev/null 2>&1 || true
         ;;
-    vmess|vless|trojan|ssws)
+    vmess|vless|trojan|ssws|reality)
         xray_backup
         tmp=$(mktemp --suffix=.json)
         if jq --arg u "$user" \
@@ -34,11 +35,31 @@ case "$proto" in
         fi
         ;;
     zivpn)
-        sed -i "/^$user /d" /etc/zivpn/users.db 2>/dev/null || true
-        bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || true
+        sed -i "/^$user[[:space:]]/d" /etc/zivpn/users.db 2>/dev/null || true
+        bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || bash ./udp/rebuild-config.sh 2>/dev/null || true
+        ;;
+    hysteria|anytls|juicity|mieru|tuic|ikev2)
+        # .db protocols (v2.47): remove the user line from the
+        # protocol's users.db and rebuild its config. GB limits are
+        # not enforced for these protocols (see check-limits.sh).
+        _db=""; _rebuild=""
+        case "$proto" in
+            hysteria) _db=/etc/hysteria/users.db; _rebuild=hysteria/rebuild-config.sh ;;
+            anytls)   _db=/etc/sing-box/users.db; _rebuild=anytls/rebuild-config.sh ;;
+            juicity)  _db=/etc/juicity/users.db; _rebuild=juicity/rebuild-config.sh ;;
+            mieru)    _db=/etc/mieru/users.db; _rebuild=mieru/rebuild-config.sh ;;
+            tuic)     _db=/etc/sing-box/tuic-users.db; _rebuild=tuic/rebuild-config.sh ;;
+            ikev2)    _db=/etc/ikev2/users.db; _rebuild=ikev2/rebuild-config.sh ;;
+        esac
+        if [[ -n "$_db" && -f "$_db" ]]; then
+            sed -i "/^$user[[:space:]]/d" "$_db" 2>/dev/null || true
+        fi
+        if [[ -n "$_rebuild" ]]; then
+            bash "/etc/autoscriptvpn/$_rebuild" 2>/dev/null || bash "./$_rebuild" 2>/dev/null || true
+        fi
         ;;
     wireguard)
-        sed -i "/# $user/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true
+        sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true
         rm -f "/etc/wireguard/clients/$user.conf" "/etc/wireguard/clients/$user.png"
         systemctl restart wg-quick@wg0 2>/dev/null || true
         ;;

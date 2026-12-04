@@ -139,11 +139,13 @@ if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
             fi
         else
             rm -f "$tmpcfg"
-            warn "Could not add the Xray SOCKS inbound — DNS Boost will not start."
+            err "Could not add the Xray SOCKS inbound — DNS Boost cannot start without it."
+            exit 1
         fi
     fi
 else
-    warn "No Xray config found — the SOCKS inbound was not added."
+    err "No Xray config found — the SOCKS inbound was not added."
+    exit 1
 fi
 
 # ---------- services ----------

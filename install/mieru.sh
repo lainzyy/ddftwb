@@ -42,8 +42,10 @@ source "$SCRIPT_DIR/install/common.sh"
 
 ARCH="$(detect_arch)"
 if [[ "$ARCH" != "amd64" && "$ARCH" != "arm64" ]]; then
-    warn "Mieru has no official build for $ARCH — skipping Mieru install."
-    exit 0
+    # v2.47: exit non-zero with a clear message — the old warn + exit 0
+    # recorded the module DONE even though Mieru was never installed.
+    err "Mieru has no official build for $ARCH — Mieru cannot be installed on this server."
+    exit 1
 fi
 
 step "Installing Mieru..."
@@ -87,6 +89,8 @@ MI_URL="https://github.com/enfein/mieru/releases/download/v${MI_VER}/${MI_DEB}"
 TMPD="$(mktemp -d)"
 download "$MI_URL" "$TMPD/$MI_DEB" \
     || { err "Failed to download the Mieru binary."; rm -rf "$TMPD"; exit 1; }
+verify_sha256 "$TMPD/$MI_DEB" "mieru-$ARCH" \
+    || { err "Mieru package failed SHA-256 verification."; rm -rf "$TMPD"; exit 1; }
 run_with_progress "Installing Mieru (mita) package" dpkg -i "$TMPD/$MI_DEB" \
     || run_with_progress "Fixing Mieru dependencies" apt-get install -f -y || true
 rm -rf "$TMPD"

@@ -55,6 +55,9 @@ if ! download "https://github.com/XTLS/Xray-core/releases/latest/download/${XRAY
     err "Failed to download Xray Core."
     exit 1
 fi
+# Xray is downloaded from "latest", so no stable hash can be pinned
+# (TODO in install/checksums.sha256): verify warns and continues.
+verify_sha256 /tmp/xray.zip "xray-$ARCH" || exit 1
 unzip -o /tmp/xray.zip -d /tmp/xray >/dev/null 2>&1
 install -m 755 /tmp/xray/xray /usr/local/bin/xray
 rm -rf /tmp/xray /tmp/xray.zip
@@ -69,10 +72,34 @@ systemctl enable cron >/dev/null 2>&1 || true
 systemctl restart cron >/dev/null 2>&1 || true
 
 if [[ ! -f ~/.acme.sh/acme.sh ]]; then
-    step "Installing acme.sh..."
-    # No output redirect here: the install is visible, not a silent wait.
-    curl -s https://get.acme.sh | sh -s email="admin@$domain" \
-        || warn "acme.sh install reported an error."
+    step "Installing acme.sh (pinned v3.1.1)..."
+    # v2.47: NO `curl | sh`. Download the pinned source archive,
+    # verify it is non-empty and contains the acme.sh marker, then
+    # run its own installer from disk. A failed download or marker
+    # check aborts instead of executing unknown bytes.
+    ACME_VER="3.1.1"
+    ACME_TGZ="/tmp/acme.sh-${ACME_VER}.tar.gz"
+    if download "https://github.com/acmesh-official/acme.sh/archive/refs/tags/${ACME_VER}.tar.gz" "$ACME_TGZ" \
+        && [[ -s "$ACME_TGZ" ]] \
+        && tar -tzf "$ACME_TGZ" 2>/dev/null | grep -q "acme.sh-${ACME_VER}/acme.sh"; then
+        rm -rf "/tmp/acme.sh-${ACME_VER}"
+        tar -xzf "$ACME_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract the acme.sh archive."; exit 1; }
+        if grep -q 'PROJECT_NAME="acme.sh"' "/tmp/acme.sh-${ACME_VER}/acme.sh" 2>/dev/null; then
+            (cd "/tmp/acme.sh-${ACME_VER}" && sh acme.sh --install >/dev/null 2>&1) \
+                || warn "acme.sh install reported an error."
+            # Marker so uninstall.sh only removes an acme.sh this
+            # project installed (v2.47).
+            [[ -f ~/.acme.sh/acme.sh ]] && touch /etc/vpn/acme-project-installed 2>/dev/null || true
+        else
+            err "Downloaded acme.sh archive failed the marker check — refusing to run it."
+            rm -rf "$ACME_TGZ" "/tmp/acme.sh-${ACME_VER}"
+            exit 1
+        fi
+        rm -rf "$ACME_TGZ" "/tmp/acme.sh-${ACME_VER}"
+    else
+        err "Failed to download the pinned acme.sh ${ACME_VER} archive."
+        exit 1
+    fi
 fi
 chmod +x ~/.acme.sh/acme.sh 2>/dev/null || true
 ~/.acme.sh/acme.sh --set-default-ca --server letsencrypt >/dev/null 2>&1 || true
@@ -83,7 +110,18 @@ step "Issuing SSL certificate for $domain (Let's Encrypt, webroot)..."
 mkdir -p /var/www/html
 systemctl stop nginx 2>/dev/null || true
 systemctl start nginx 2>/dev/null || true
+# Re-issue when the cert is missing, expired, or does not cover the
+# domain (v2.47): the old `[[ ! -f cert.crt ]]` skip kept a stale /
+# wrong-domain cert forever and Xray served it.
+_NEED_CERT=0
 if [[ ! -f /etc/xray/cert.crt ]]; then
+    _NEED_CERT=1
+elif ! openssl x509 -in /etc/xray/cert.crt -noout -checkend 0 2>/dev/null; then
+    _NEED_CERT=1
+elif ! openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$domain"; then
+    _NEED_CERT=1
+fi
+if (( _NEED_CERT == 1 )); then
     ~/.acme.sh/acme.sh --issue -d "$domain" --webroot /var/www/html \
         --keylength ec-256 --force >/dev/null 2>&1 \
         || warn "Certificate issue failed — Xray will start without TLS; run tools/cert-renew.sh later."
@@ -185,6 +223,16 @@ if [[ -n "${REALITY_PRIVKEY:-}" ]]; then
             printf 'REALITY_PORT="8443"\n'
         } > /etc/vpn/reality.conf
         chmod 600 /etc/vpn/reality.conf
+    fi
+fi
+# Back up the live config before the template overwrites it (v2.47),
+# and refuse to continue if the live config is unparsable — the
+# client-merge below would otherwise silently drop every user.
+if [[ -f /etc/xray/config.json ]]; then
+    cp -f /etc/xray/config.json /etc/xray/config.json.bak
+    if command -v jq >/dev/null 2>&1 && ! jq empty /etc/xray/config.json 2>/dev/null; then
+        err "Existing /etc/xray/config.json is unparsable — refusing to overwrite it (backup at /etc/xray/config.json.bak). Fix or remove it and re-run."
+        exit 1
     fi
 fi
 # Save the current Xray clients BEFORE the template overwrites them —

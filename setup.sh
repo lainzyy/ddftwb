@@ -62,6 +62,9 @@ case "${1:-}" in
     --force|--reinstall)
         INSTALL_FORCE=1
         INSTALL_RESUME=0
+        # v2.47: --force never reset the install-state file, so a
+        # "fresh" run still skipped DONE modules. Remove it.
+        rm -f "$INSTALL_STATE_FILE" 2>/dev/null || true
         ;;
     --help|-h)
         echo "Usage: ./setup.sh [--force|--reinstall]"
@@ -231,6 +234,20 @@ read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || t
 # Repo checkouts lose the exec bit: make every module executable first,
 # otherwise run_module() would skip them all as "not found" (this left a
 # real install with a menu but zero services installed).
+# v2.47: --force on a live HAProxy-enabled server cascades — HAProxy
+# holds public 80/443 while nginx.sh recreates default.conf on :80
+# and xray.sh needs nginx on :80 for the ACME webroot. Stop and
+# disable the front door first and move nginx back to the public
+# ports; the HAProxy module at the end of the list re-enables it.
+if [[ "$INSTALL_FORCE" == "1" ]]; then
+    systemctl stop haproxy 2>/dev/null || true
+    systemctl disable haproxy 2>/dev/null || true
+    if [[ -f /etc/nginx/conf.d/xray.conf ]]; then
+        sed -i 's/listen 127.0.0.1:10080;/listen 80;/; s/listen \[::1\]:10080;/listen [::]:80;/; s/listen 127.0.0.1:10443 ssl http2;/listen 443 ssl http2;/; s/listen \[::1\]:10443 ssl http2;/listen [::]:443 ssl http2;/' /etc/nginx/conf.d/xray.conf
+        nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null || true
+    fi
+fi
+
 chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 # Total module count for the numbered progress headers. Web UI and
 # Telegram are optional, so count only the ones actually enabled.

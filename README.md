@@ -51,6 +51,17 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.47 — new in this version
+
+- **Fixes the v2.46 update.sh false-fails**: `udpgw` is now checked on TCP (it listens on TCP 127.0.0.1:7300, not UDP); the Telegram bot check/restart is skipped when no token is set; SlowDNS is checked on :5300 without DNS Boost and :5302 with it; `stunnel4` is now restarted and checked; the nginx check requires 127.0.0.1:10443 (HAProxy's own :443 can no longer mask a dead nginx); deliberately disabled services are no longer restarted.
+- **Usage counting fixed**: `usage-collect.sh` now preserves all `last_*` counters on every write (it used to drop them, so each run counted the full cumulative counter again and GB limits falsely locked users). Also fixed a latent bug where totals were written to `usage/.json` instead of the user's file.
+- **Panel/bot SSH creation fixed**: `addssh.sh`/`delssh.sh` are now argv-driven (no prompts), the panel/bot call the real scripts, and the fallback uses `/bin/bash` (not `/bin/false`), adds the VPNACCT iptables rule, and removes sessions/rules/files on delete. SSWS users locked by a limit can now be unlocked (the unlock restores the `method`).
+- **Supply-chain verification**: new `install/checksums.sha256` + `verify_sha256()` — pinned SHA-256 hashes are verified before installing Xray/Hysteria/Juicity/ZiVPN/Mieru/Dropbear/BadVPN/UDP-Custom/sing-box binaries (14 hashes pinned and verified; 11 `latest`-URL entries are TODO/warn-only). Slipstream checksum failure is now fatal. `curl | sh` for acme.sh is gone — the pinned v3.1.1 archive is downloaded, verified, and installed from disk.
+- **Panel security**: `/panel/` is served only over HTTPS (443); session cookies now have Secure/HttpOnly/SameSite=Lax; login rate-limiting (5 failures / 15 min → 15-min per-IP lockout); backup restore Zip Slip fixed (member validation, restricted to etc/xray|etc/vpn|etc/wireguard). The placebo Edit Ports form was removed.
+- **Re-run safety**: WireGuard and ZiVPN re-runs no longer wipe users/peers (existing keys/configs reused); SlowDNS build failure, HAProxy enable failure, and DNS Boost/Slipstream SOCKS failures are now fatal instead of silently DONE; Xray backs up config.json and re-issues expired/wrong-domain certs; `--force` resets install-state and stops HAProxy first.
+- **Juicity + AnyTLS verification**: cert check before start, listener verify after (UDP 8443 / 127.0.0.1:14443 + `sing-box check`); AnyTLS no longer silently falls back to the main-domain cert on expansion failure.
+- **IKEv2 on Oracle fixed**: NAT rules now use the detected default interface (Oracle uses `ens3`, not `eth0`); RSA-cert reuse checks expiry; verify checks the CA chain and key match. SSH trial accounts now use `/bin/bash` with expiry tomorrow. WireGuard list/delete no longer shows phantom users or deletes the wrong peer. Uninstall now removes all five newer services (hysteria, sing-box, juicity, mita, strongswan), their binaries/configs, leftover firewall rules, and the notify cron.
+
 ## v2.46 — new in this version
 
 - **Every service is now verified listening after install/update, not just "active"**: the full-script review found 8 more cases of the same failure class (a service assumed running but never verified). All fixed portably (same pattern on x86_64/Hostinger and ARM64/Oracle):

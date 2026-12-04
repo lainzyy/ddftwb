@@ -48,6 +48,8 @@ else
 fi
 download "$HY_URL" /usr/local/bin/hysteria \
     || { err "Failed to download the Hysteria2 binary."; exit 1; }
+# "latest" URL: no stable hash can be pinned (TODO in checksums).
+verify_sha256 /usr/local/bin/hysteria "hysteria-$ARCH" || exit 1
 chmod +x /usr/local/bin/hysteria
 [[ -f /usr/local/bin/hysteria ]] || { err "Hysteria2 binary missing after download."; exit 1; }
 HY_VER=$(/usr/local/bin/hysteria version 2>/dev/null | head -n1 || echo "unknown")

@@ -86,6 +86,7 @@ mkdir -p /etc/autoscriptvpn/ikev2
 cp -f "$SCRIPT_DIR/ikev2/deploy-cert.sh" /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
 chmod +x /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
 if [[ -f /etc/ipsec.d/certs/fullchain.pem ]] && \
+   openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null && \
    openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -text 2>/dev/null | grep -q "DNS:$DOMAIN"; then
     echo "RSA certificate already covers $DOMAIN."
     # Make sure the chain is split even when the cert already exists.
@@ -194,13 +195,30 @@ for _p in 500 4500; do
 done
 # NAT for the client pool 10.10.10.0/24 + TCPMSS clamp (prevents
 # sites failing to load through the tunnel).
-iptables -t nat -C POSTROUTING -s 10.10.10.0/24 -o eth0 -j MASQUERADE 2>/dev/null || \
-iptables -t nat -A POSTROUTING -s 10.10.10.0/24 -o eth0 -j MASQUERADE 2>/dev/null || true
+# v2.47: detect the default interface like wg.sh/openvpn.sh do —
+# Oracle Ampere uses ens3, Hostinger eth0; never hardcode either.
+# The old `-o eth0` rules never matched on Oracle, so the IKEv2
+# client pool got no NAT at all.
+IKEV2_IFACE=$(ip route 2>/dev/null | grep default | awk '{print $5}' | head -n1)
+if [[ -z "$IKEV2_IFACE" ]]; then
+    err "Failed to detect the default network interface."
+    exit 1
+fi
+# Drop stale rules bound to a hardcoded interface from older installs.
+for _old_iface in eth0 ens3; do
+    [[ "$_old_iface" == "$IKEV2_IFACE" ]] && continue
+    iptables -t nat -D POSTROUTING -s 10.10.10.0/24 -o "$_old_iface" -j MASQUERADE 2>/dev/null || true
+    iptables -t mangle -D FORWARD --match policy --pol ipsec --dir in \
+        -s 10.10.10.0/24 -o "$_old_iface" -p tcp -m tcp --tcp-flags SYN,RST SYN \
+        -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null || true
+done
+iptables -t nat -C POSTROUTING -s 10.10.10.0/24 -o "$IKEV2_IFACE" -j MASQUERADE 2>/dev/null || \
+iptables -t nat -A POSTROUTING -s 10.10.10.0/24 -o "$IKEV2_IFACE" -j MASQUERADE 2>/dev/null || true
 iptables -t mangle -C FORWARD --match policy --pol ipsec --dir in \
-    -s 10.10.10.0/24 -o eth0 -p tcp -m tcp --tcp-flags SYN,RST SYN \
+    -s 10.10.10.0/24 -o "$IKEV2_IFACE" -p tcp -m tcp --tcp-flags SYN,RST SYN \
     -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null || \
 iptables -t mangle -A FORWARD --match policy --pol ipsec --dir in \
-    -s 10.10.10.0/24 -o eth0 -p tcp -m tcp --tcp-flags SYN,RST SYN \
+    -s 10.10.10.0/24 -o "$IKEV2_IFACE" -p tcp -m tcp --tcp-flags SYN,RST SYN \
     -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null || true
 iptables -C FORWARD --match policy --pol ipsec --dir in --proto esp -s 10.10.10.0/24 -j ACCEPT 2>/dev/null || \
 iptables -A FORWARD --match policy --pol ipsec --dir in --proto esp -s 10.10.10.0/24 -j ACCEPT 2>/dev/null || true
@@ -215,10 +233,15 @@ netfilter-persistent save >/dev/null 2>&1 || true
 # authenticate, while the module printed ok. Verify the cert
 # exists, is non-empty, is not expired, covers $DOMAIN, and that
 # the private key exists — before starting the daemon.
+# v2.47: also verify the CA chain was actually split (cacerts must
+# be non-empty) and the cert matches its private key (modulus check).
 if [[ ! -s /etc/ipsec.d/certs/fullchain.pem ]] \
     || ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null \
     || ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -text 2>/dev/null | grep -q "DNS:$DOMAIN" \
-    || [[ ! -s /etc/ipsec.d/private/privkey.pem ]]; then
+    || [[ ! -s /etc/ipsec.d/private/privkey.pem ]] \
+    || ! ls /etc/ipsec.d/cacerts/*.pem >/dev/null 2>&1 \
+    || [[ "$(openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -modulus 2>/dev/null | md5sum | awk '{print $1}')" \
+        != "$(openssl rsa -in /etc/ipsec.d/private/privkey.pem -noout -modulus 2>/dev/null | md5sum | awk '{print $1}')" ]]; then
     warn "IKEv2 RSA certificate is missing, expired, or does not cover $DOMAIN — strongSwan cannot authenticate clients. Re-issue it with: ~/.acme.sh/acme.sh --issue -d $DOMAIN --webroot /var/www/html --keylength 2048 && bash /etc/autoscriptvpn/ikev2/deploy-cert.sh, then run 'systemctl start strongswan-starter'."
     exit 1
 fi
