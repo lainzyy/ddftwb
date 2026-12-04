@@ -240,6 +240,65 @@ systemctl restart xray nginx dropbear dropbear-ws stunnel-ws haproxy \
     autovpn-webui autovpn-telegram hysteria-server sing-box juicity-server \
     mita strongswan-starter 2>/dev/null || true
 
+# Verify the services actually came back up. A bare `systemctl
+# restart ... || true` reports success even when a service dies
+# on start (bad config, missing cert), leaving the server half
+# dead while the update claims success. Check each restarted
+# service's active state plus its key listener where one exists;
+# units that are not installed on this server are skipped.
+# TCP and UDP 9443 are different services (Mieru TCP, TUIC UDP),
+# so the listener check uses TCP-only / UDP-only ss flags there.
+_FAILED=""
+_check_failed() { # append a unit once
+    case " $_FAILED " in *" $1 "*) ;; *) _FAILED="$_FAILED $1";; esac
+}
+check_svc() { # $1=unit $2=ss pattern (empty = active state only) $3=ss flags (default -tuln)
+    local _unit="$1" _pat="$2" _flags="${3:--tuln}"
+    systemctl cat "$_unit" >/dev/null 2>&1 || return 0
+    if ! systemctl is-active --quiet "$_unit" 2>/dev/null; then
+        _check_failed "$_unit"; return 1
+    fi
+    if [[ -n "$_pat" ]] && ! ss "$_flags" 2>/dev/null | grep -qE "$_pat"; then
+        _check_failed "$_unit"; return 1
+    fi
+    return 0
+}
+check_svc xray '127.0.0.1:(23456|14016)' -tln
+check_svc nginx '10443|:443 ' -tln
+check_svc dropbear ':109 ' -tln
+check_svc dropbear-ws '127.0.0.1:2082' -tln
+check_svc stunnel-ws '127.0.0.1:2096' -tln
+check_svc haproxy ':80 ' -tln
+check_svc haproxy ':443 ' -tln
+check_svc wg-quick@wg0 ':51820 ' -uln
+check_svc openvpn-server@server ':1194 ' -uln
+check_svc zivpn ':5667 ' -uln
+check_svc udp-custom ':36712 ' -uln
+check_svc udpgw ':7300 ' -uln
+check_svc slowdns ':5302 ' -uln
+check_svc slowdns2 ':5301 ' -uln
+check_svc dns-router ':5300 ' -uln
+check_svc slipstream ':5303 ' -uln
+check_svc autovpn-webui '127.0.0.1:18080' -tln
+check_svc autovpn-telegram ''
+check_svc hysteria-server ':443 ' -uln
+if [[ -f /etc/vpn/anytls.conf ]]; then
+    check_svc sing-box ':14443 ' -tln
+else
+    check_svc sing-box ':9443 ' -uln
+fi
+check_svc juicity-server ':8443 ' -uln
+check_svc mita ':9443 ' -tln
+check_svc strongswan-starter ':500 ' -uln
+if [[ -n "$_FAILED" ]]; then
+    echo ""
+    theme_warn "Update finished, but these services FAILED to restart:${_FAILED}"
+    echo "  Check them with: systemctl status <service>"
+    echo ""
+    pause
+    exit 1
+fi
+
 echo ""
 theme_ok "Updated $CUR -> $NEW."
 echo "  Backup of the old install: $BACKUP"

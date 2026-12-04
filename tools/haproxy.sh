@@ -167,7 +167,7 @@ enable() {
     # keep HAProxy from ever binding the public port — move it aside.
     # (Found live 2026-11-30: the first enable failed exactly on this.)
     [ -f /etc/nginx/conf.d/default.conf ] && mv /etc/nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf.disabled
-    nginx -t >/dev/null 2>&1 || { echo "Nginx config test failed — HAProxy was NOT enabled."; exit 1; }
+    nginx -t >/dev/null 2>&1 || { disable >/dev/null 2>&1 || true; echo "Nginx config test failed — HAProxy was NOT enabled. Nginx was restored to the public ports."; exit 1; }
     systemctl restart nginx 2>/dev/null || true
     # Stop HAProxy first if it is already running — otherwise it
     # holds :80/:443 itself and the wait loop below can never see
@@ -188,7 +188,8 @@ enable() {
         sleep 1
     done
     if ss -tln 2>/dev/null | grep -qE ':80 |:443 '; then
-        echo "Public ports 80/443 are still in use after 30s — HAProxy was NOT enabled."
+        disable >/dev/null 2>&1 || true
+        echo "Public ports 80/443 are still in use after 30s — HAProxy was NOT enabled. Nginx was restored to the public ports."
         exit 1
     fi
     systemctl enable haproxy >/dev/null 2>&1 || true
@@ -222,6 +223,13 @@ enable() {
     echo "HAProxy failed to start on :80/:443 after 3 attempts." >&2
     echo "What is holding the public ports right now:" >&2
     ss -tlnp 2>/dev/null | grep -E ':80 |:443 ' >&2 || echo "  (nothing is listening on :80/:443 — check 'journalctl -u haproxy')" >&2
+    # Restore nginx to the public ports: enable() already moved it
+    # to 127.0.0.1:10080/10443, so leaving it there with HAProxy
+    # off would take public 80/443 dark. disable() is the exact
+    # reverse (restore default.conf, reverse the listen sed,
+    # restart nginx). Then fail loudly, not silently.
+    disable >/dev/null 2>&1 || true
+    echo "Nginx was restored to the public ports 80/443." >&2
     exit 1
 }
 

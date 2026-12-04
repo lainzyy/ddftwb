@@ -116,6 +116,21 @@ netfilter-persistent save >/dev/null 2>&1 || true
 
 if [[ -x /usr/local/bin/dnstt-server ]]; then
     enable_service slowdns
+    # Verify the listener — enable_service only checks is-active,
+    # and a service can report active while not bound. UDP 5300
+    # is the dnstt-server here (the dns-router takes 5300 over
+    # after DNS Boost moves the tunnel to 5302, so 5300 is the
+    # right check in both cases). One retry, then fail loudly.
+    _LS_OK=0
+    for _i in 1 2; do
+        if ss -uln 2>/dev/null | grep -q ':5300 '; then _LS_OK=1; break; fi
+        sleep 2
+        systemctl restart slowdns >/dev/null 2>&1 || true
+    done
+    if (( _LS_OK == 0 )); then
+        warn "SlowDNS is not listening on UDP 5300 after 2 attempts — check 'systemctl status slowdns'."
+        exit 1
+    fi
 else
     warn "dnstt-server binary is missing — SlowDNS was not started."
 fi

@@ -117,9 +117,26 @@ if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
         if jq '.inbounds += [{"listen":"127.0.0.1","port":10808,"protocol":"socks","settings":{"auth":"noauth","udp":true},"tag":"dns-socks"}]' \
                 /etc/xray/config.json > "$tmpcfg" 2>/dev/null \
            && xray -test -config "$tmpcfg" >/dev/null 2>&1; then
+            cp -f /etc/xray/config.json /etc/xray/config.json.bak 2>/dev/null || true
             mv -f "$tmpcfg" /etc/xray/config.json
             chmod 644 /etc/xray/config.json
             systemctl restart xray 2>/dev/null || warn "Xray restart failed after adding the SOCKS inbound."
+            # Verify Xray came back with the SOCKS inbound up — a
+            # bad config (or a port conflict) can leave Xray down
+            # while the install carries on. Same pattern as
+            # reality.sh: restore the backup and fail loudly.
+            _XR_OK=0
+            for _i in 1 2 3 4 5; do
+                if systemctl is-active --quiet xray 2>/dev/null \
+                    && ss -tln 2>/dev/null | grep -q '127.0.0.1:10808'; then _XR_OK=1; break; fi
+                sleep 1
+            done
+            if (( _XR_OK == 0 )); then
+                err "Xray failed to start after adding the SOCKS inbound — restoring backup."
+                cp -f /etc/xray/config.json.bak /etc/xray/config.json
+                systemctl restart xray 2>/dev/null || true
+                exit 1
+            fi
         else
             rm -f "$tmpcfg"
             warn "Could not add the Xray SOCKS inbound — DNS Boost will not start."

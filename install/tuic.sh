@@ -146,6 +146,31 @@ iptables -t nat -C PREROUTING -p udp --dport 9443 -j ACCEPT 2>/dev/null || \
 iptables -t nat -I PREROUTING 1 -p udp --dport 9443 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
+# TUIC needs the Let's Encrypt cert (sing-box certificate_path /
+# key_path point at /etc/xray/cert.crt + /etc/xray/private.key).
+# If LE issuance failed, sing-box would fail to start while the
+# module printed ok — same class as the stunnel bug (v2.45).
+# Verify the cert exists before starting, and the config +
+# UDP 9443 listener after.
+if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
+    warn "Let's Encrypt cert (/etc/xray/cert.crt) is missing — TUIC (sing-box) cannot start without it. Fix the cert (tools/cert-renew.sh), then re-run this installer."
+    exit 1
+fi
+
 enable_service sing-box
+# Verify the config is valid and the TUIC inbound is listening
+# on UDP 9443. Retry a few times, then fail loudly instead of
+# printing ok for a dead service.
+_TU_OK=0
+for _i in 1 2 3; do
+    if /usr/local/bin/sing-box check -c /etc/sing-box/config.json >/dev/null 2>&1 \
+        && ss -uln 2>/dev/null | grep -q ':9443 '; then _TU_OK=1; break; fi
+    sleep 2
+    systemctl restart sing-box >/dev/null 2>&1 || true
+done
+if (( _TU_OK == 0 )); then
+    warn "TUIC (sing-box) is not listening on UDP 9443 after 3 attempts — check 'systemctl status sing-box' and 'sing-box check -c /etc/sing-box/config.json'."
+    exit 1
+fi
 SB_VER_ACTUAL=$(/usr/local/bin/sing-box version 2>/dev/null | head -n1 || echo "unknown")
 ok "TUIC installed ($SB_VER_ACTUAL). UDP port 9443 | Config: /etc/sing-box/config.json | Users: /etc/sing-box/tuic-users.db"

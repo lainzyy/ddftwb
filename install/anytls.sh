@@ -143,7 +143,13 @@ chmod 644 /etc/systemd/system/sing-box.service
 # Regenerate the HAProxy config so the new SNI rule takes effect.
 bash /etc/autoscriptvpn/tools/haproxy.sh regen 2>/dev/null \
     || bash "$SCRIPT_DIR/tools/haproxy.sh" regen 2>/dev/null || true
-systemctl restart haproxy 2>/dev/null || true
+# HAProxy is installed later (module ~20) — on a fresh install it
+# is not up yet, so an unconditional restart is a silent no-op.
+# Only restart it when it is actually running (e.g. an AnyTLS
+# re-install on a live server).
+if systemctl is-active --quiet haproxy 2>/dev/null; then
+    systemctl restart haproxy 2>/dev/null || true
+fi
 
 enable_service sing-box
 ok "AnyTLS installed ($SB_VER_ACTUAL). SNI: $ANYTLS_DOMAIN | Port: 443 (via HAProxy) | Config: /etc/sing-box/config.json | Users: /etc/sing-box/users.db"

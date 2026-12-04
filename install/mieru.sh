@@ -50,7 +50,10 @@ step "Installing Mieru..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
 
 # Clock sync is critical for Mieru (keys are time-derived).
-apt-get install -y systemd-timesyncd >/dev/null 2>&1 || true
+# Routed through run_with_progress (stdin /dev/null + timeout +
+# DEBIAN_FRONTEND=noninteractive) — a bare apt-get can hang on a
+# debconf prompt nobody can see (v2.41/v2.42 lesson).
+run_with_progress "Installing systemd-timesyncd" apt-get install -y systemd-timesyncd || true
 timedatectl set-ntp true 2>/dev/null || true
 systemctl enable --now systemd-timesyncd 2>/dev/null || true
 
@@ -84,7 +87,8 @@ MI_URL="https://github.com/enfein/mieru/releases/download/v${MI_VER}/${MI_DEB}"
 TMPD="$(mktemp -d)"
 download "$MI_URL" "$TMPD/$MI_DEB" \
     || { err "Failed to download the Mieru binary."; rm -rf "$TMPD"; exit 1; }
-dpkg -i "$TMPD/$MI_DEB" 2>/dev/null || apt-get install -f -y >/dev/null 2>&1 || true
+run_with_progress "Installing Mieru (mita) package" dpkg -i "$TMPD/$MI_DEB" \
+    || run_with_progress "Fixing Mieru dependencies" apt-get install -f -y || true
 rm -rf "$TMPD"
 command -v mita >/dev/null 2>&1 || { err "Mieru (mita) binary missing after install."; exit 1; }
 MI_VER_OUT=$(mita --version 2>/dev/null | head -n1 || echo "unknown")

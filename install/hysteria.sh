@@ -129,5 +129,29 @@ iptables -t nat -C PREROUTING -p udp --dport 443 -j ACCEPT 2>/dev/null || \
 iptables -t nat -I PREROUTING 1 -p udp --dport 443 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
+# Hysteria2 needs the Let's Encrypt cert (the config references
+# /etc/xray/cert.crt + /etc/xray/private.key). If LE issuance
+# failed, the service would fail to start while the module
+# printed ok — same class as the stunnel bug (v2.45). Verify
+# the cert exists before starting, and the UDP 443 listener
+# after.
+if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
+    warn "Let's Encrypt cert (/etc/xray/cert.crt) is missing — Hysteria2 cannot start without it. Fix the cert (tools/cert-renew.sh), then re-run this installer."
+    exit 1
+fi
+
 enable_service hysteria-server
+# Verify the listener — the service can report active while not
+# bound (missing cert, bind failure). Retry a few times, then
+# fail loudly instead of printing ok for a dead service.
+_HY_OK=0
+for _i in 1 2 3; do
+    if ss -uln 2>/dev/null | grep -q ':443 '; then _HY_OK=1; break; fi
+    sleep 2
+    systemctl restart hysteria-server >/dev/null 2>&1 || true
+done
+if (( _HY_OK == 0 )); then
+    warn "Hysteria2 is not listening on UDP 443 after 3 attempts — check 'systemctl status hysteria-server'."
+    exit 1
+fi
 ok "Hysteria2 installed ($HY_VER). UDP port 443 | Config: /etc/hysteria/config.yaml | Users: /etc/hysteria/users.db"

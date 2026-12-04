@@ -19,8 +19,9 @@
 #  fresh install leaves every service reachable (tunnel apps,
 #  panel, V2Ray) instead of showing HAProxy OFFLINE. The enable
 #  step is safe: it tests the nginx config and waits for the
-#  ports to free first, and if it fails it leaves nginx on the
-#  public ports and HAProxy off, with a clear warning.
+#  ports to free first, and if it fails at any point it restores
+#  nginx to the public ports (enable() calls disable() on failure)
+#  and leaves HAProxy off, with a clear warning.
 #  The config generator in tools/haproxy.sh must always write
 #  "mode http" on backends used by the HTTP frontend, or
 #  `haproxy -c` rejects the config ("incompatible tcp backend").

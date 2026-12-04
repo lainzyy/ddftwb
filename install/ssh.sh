@@ -50,7 +50,8 @@ if [[ "$ARCH" == "amd64" ]]; then
         || { err "Failed to download dropbear-bin."; exit 1; }
     download "${RELEASE_URL}/dropbear_2019.78-2build1_all.deb" dropbear.deb \
         || { err "Failed to download dropbear."; exit 1; }
-    dpkg -i dropbear-bin.deb dropbear.deb >/dev/null 2>&1 || warn "dpkg reported an error for Dropbear."
+    run_with_progress "Installing Dropbear (amd64 .deb)" dpkg -i dropbear-bin.deb dropbear.deb \
+        || warn "dpkg reported an error for Dropbear."
     DROPBEAR_VER=$(dropbear -V 2>&1 || true)
     echo "$DROPBEAR_VER" | grep -q "2019.78" || warn "Unexpected Dropbear version: $DROPBEAR_VER"
 else
@@ -216,6 +217,29 @@ sleep 2
 for svc in "${SSH_SERVICES[@]}"; do
     systemctl is-active --quiet "$svc" || warn "Service $svc is not active."
 done
+# Verify the listeners — a service can report active while not
+# bound (bind failure, missing dep). One retry per service, then
+# fail loudly instead of printing ok for a dead SSH path.
+# Ports: ssh 22, dropbear 109, dropbear-ws (Go) 2082,
+# stunnel-ws (Go) 2096, udpgw 7300, udp-custom 36712.
+_SSH_FAILED=""
+_chk_listen() { # $1=unit $2=ss flags $3=pattern
+    systemctl cat "$1" >/dev/null 2>&1 || return 0
+    ss "$2" 2>/dev/null | grep -qE "$3" && return 0
+    systemctl restart "$1" >/dev/null 2>&1 || true
+    sleep 2
+    ss "$2" 2>/dev/null | grep -qE "$3" || _SSH_FAILED="$_SSH_FAILED $1"
+}
+_chk_listen ssh -tln ':22 '
+_chk_listen dropbear -tln ':109 '
+_chk_listen dropbear-ws -tln '127.0.0.1:2082'
+_chk_listen stunnel-ws -tln '127.0.0.1:2096'
+_chk_listen udpgw -uln ':7300 '
+_chk_listen udp-custom -uln ':36712 '
+if [[ -n "$_SSH_FAILED" ]]; then
+    warn "These SSH services are not listening after a restart:${_SSH_FAILED} — check 'systemctl status <service>'."
+    exit 1
+fi
 
 apt-mark hold dropbear dropbear-bin >/dev/null 2>&1 || true
 

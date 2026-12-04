@@ -65,6 +65,19 @@ iptables -t nat -I PREROUTING 1 -p udp --dport 51820 -j ACCEPT 2>/dev/null || tr
 netfilter-persistent save >/dev/null 2>&1 || true
 
 enable_service wg-quick@wg0
+# Verify the listener — enable_service only checks is-active,
+# and a service can report active while not bound. One retry,
+# then fail loudly instead of printing ok for a dead service.
+_WG_OK=0
+for _i in 1 2; do
+    if ss -uln 2>/dev/null | grep -q ':51820 '; then _WG_OK=1; break; fi
+    sleep 2
+    systemctl restart wg-quick@wg0 >/dev/null 2>&1 || true
+done
+if (( _WG_OK == 0 )); then
+    warn "WireGuard is not listening on UDP 51820 after 2 attempts — check 'systemctl status wg-quick@wg0'."
+    exit 1
+fi
 
 touch /root/log-install.txt
 grep -q "WireGuard" /root/log-install.txt 2>/dev/null || \

@@ -118,4 +118,17 @@ iptables -t nat -I PREROUTING 1 -p udp --dport 5667 -j ACCEPT 2>/dev/null || tru
 netfilter-persistent save >/dev/null 2>&1 || true
 
 enable_service zivpn
+# Verify the listener — enable_service only checks is-active,
+# and a service can report active while not bound. One retry,
+# then fail loudly instead of printing ok for a dead service.
+_ZI_OK=0
+for _i in 1 2; do
+    if ss -uln 2>/dev/null | grep -q ':5667 '; then _ZI_OK=1; break; fi
+    sleep 2
+    systemctl restart zivpn >/dev/null 2>&1 || true
+done
+if (( _ZI_OK == 0 )); then
+    warn "ZiVPN is not listening on UDP 5667 after 2 attempts — check 'systemctl status zivpn'."
+    exit 1
+fi
 ok "ZiVPN installed. UDP port 5667 | Config: /etc/zivpn/config.json | Users: /etc/zivpn/users.db"

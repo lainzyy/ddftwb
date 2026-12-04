@@ -51,6 +51,18 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.46 — new in this version
+
+- **Every service is now verified listening after install/update, not just "active"**: the full-script review found 8 more cases of the same failure class (a service assumed running but never verified). All fixed portably (same pattern on x86_64/Hostinger and ARM64/Oracle):
+  - **IKEv2**: the RSA certificate is now verified (exists, not expired, covers the domain) before strongSwan starts — a failed cert issue no longer leaves clients unable to authenticate while the install reports success.
+  - **update.sh**: after restarting ~20 services it now checks each one's state + listener and reports exactly which ones failed, instead of printing "Updated" with a service down.
+  - **HAProxy**: if `enable()` fails after nginx was moved to loopback, it now restores nginx to the public ports before exiting — public 80/443 no longer go dark on a failed enable.
+  - **Hysteria2 + TUIC**: both verify the Let's Encrypt cert exists before starting, and verify their listener after (UDP 443 / UDP 9443 + `sing-box check`).
+  - **DNS Boost + Slipstream**: Xray is now backed up before the config change and verified active + SOCKS 10808 listening after the restart, restoring the backup on failure (the Reality pattern).
+  - **SlowDNS, WireGuard, OpenVPN, ZiVPN, SSH, Web UI**: each now verifies its listener after starting (UDP 5300/51820/1194/5667, SSH ports, 127.0.0.1:18080).
+  - **AnyTLS**: the haproxy restart is now guarded (only when haproxy is actually running) — no longer a silent no-op on fresh installs.
+  - **Direct apt/dpkg calls** (mieru, ssh) now go through `run_with_progress` (stdin /dev/null + timeout + noninteractive), so no conffile prompt can block.
+
 ## v2.45 — new in this version
 
 - **Stunnel no longer dies silently when the certificate is not ready yet**: on a fresh install stunnel4 failed on its first start because the Let's Encrypt cert did not exist yet, and it never retried — SSH over TLS was dead while the install reported success. `install/stunnel.sh` now waits up to 60s for `/etc/xray/cert.crt` + `/etc/xray/private.key` to appear, then starts stunnel and **verifies** it is actually listening on 127.0.0.1:10444 (retrying a few times). If the cert never appears it fails the module with a clear message instead of a silent dead service.

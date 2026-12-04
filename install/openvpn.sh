@@ -122,4 +122,17 @@ EOF
 chmod 644 /etc/openvpn/client-template/client.ovpn
 
 enable_service openvpn-server@server
+# Verify the listener — enable_service only checks is-active,
+# and a service can report active while not bound. One retry,
+# then fail loudly instead of printing ok for a dead service.
+_OV_OK=0
+for _i in 1 2; do
+    if ss -uln 2>/dev/null | grep -q ':1194 '; then _OV_OK=1; break; fi
+    sleep 2
+    systemctl restart openvpn-server@server >/dev/null 2>&1 || true
+done
+if (( _OV_OK == 0 )); then
+    warn "OpenVPN is not listening on UDP 1194 after 2 attempts — check 'systemctl status openvpn-server@server'."
+    exit 1
+fi
 ok "OpenVPN installed. UDP 1194 | Config: /etc/openvpn/server/server.conf"

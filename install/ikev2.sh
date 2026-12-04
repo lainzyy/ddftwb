@@ -208,5 +208,20 @@ iptables -C FORWARD --match policy --pol ipsec --dir out --proto esp -d 10.10.10
 iptables -A FORWARD --match policy --pol ipsec --dir out --proto esp -d 10.10.10.0/24 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
+# --- Verify the RSA certificate before starting strongSwan ---
+# Same failure class as the stunnel bug (v2.45): if the RSA cert
+# issuance failed (ACME/rate-limit/DNS), strongSwan would start
+# without a certificate and every client would fail to
+# authenticate, while the module printed ok. Verify the cert
+# exists, is non-empty, is not expired, covers $DOMAIN, and that
+# the private key exists — before starting the daemon.
+if [[ ! -s /etc/ipsec.d/certs/fullchain.pem ]] \
+    || ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null \
+    || ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -text 2>/dev/null | grep -q "DNS:$DOMAIN" \
+    || [[ ! -s /etc/ipsec.d/private/privkey.pem ]]; then
+    warn "IKEv2 RSA certificate is missing, expired, or does not cover $DOMAIN — strongSwan cannot authenticate clients. Re-issue it with: ~/.acme.sh/acme.sh --issue -d $DOMAIN --webroot /var/www/html --keylength 2048 && bash /etc/autoscriptvpn/ikev2/deploy-cert.sh, then run 'systemctl start strongswan-starter'."
+    exit 1
+fi
+
 enable_service strongswan-starter
 ok "IKEv2/IPsec installed. UDP ports 500 + 4500 | Client pool 10.10.10.0/24 | Users: /etc/ikev2/users.db"

@@ -78,5 +78,18 @@ chmod 644 /etc/systemd/system/autovpn-webui.service
 ensure_panel_location
 
 enable_service autovpn-webui
+# Verify the listener — enable_service only checks is-active,
+# and a service can report active while not bound. One retry,
+# then fail loudly instead of printing ok for a dead panel.
+_WU_OK=0
+for _i in 1 2; do
+    if ss -tln 2>/dev/null | grep -q '127.0.0.1:18080'; then _WU_OK=1; break; fi
+    sleep 2
+    systemctl restart autovpn-webui >/dev/null 2>&1 || true
+done
+if (( _WU_OK == 0 )); then
+    warn "Web UI is not listening on 127.0.0.1:18080 after 2 attempts — check 'systemctl status autovpn-webui'."
+    exit 1
+fi
 domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
 ok "Web UI installed. Open https://$domain/panel/ and log in."
