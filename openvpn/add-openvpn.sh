@@ -36,7 +36,32 @@ if [[ $# -ge 4 ]]; then
 fi
 
 [[ "$NONINTERACTIVE" == "1" ]] || clear
-ovpn_installed || { theme_err "OpenVPN is not installed!"; exit 1; }
+if ! ovpn_installed; then
+    # The service can be ONLINE while the PKI is gone (it only reads
+    # /etc/openvpn/server/*), so say exactly which piece is missing
+    # instead of a bare "not installed" — that is the state where
+    # no account can be created at all.
+    echo "OpenVPN is not installed (or its PKI is missing):"
+    ovpn_pki_status
+    echo ""
+    if [[ "$NONINTERACTIVE" == "1" ]]; then
+        theme_err "Cannot create an OpenVPN account — rebuild the PKI from the menu first (OpenVPN menu -> Repair OpenVPN PKI)."
+        exit 1
+    fi
+    echo "Rebuilding the PKI creates a NEW certificate authority:"
+    echo "every existing OpenVPN client stops working until it is"
+    echo "re-added with a new .ovpn file."
+    read -rp "Rebuild the OpenVPN PKI now? Type YES to confirm: " _repair
+    if [[ "$_repair" == "YES" ]]; then
+        ovpn_repair_pki || { theme_err "PKI rebuild failed — see above."; exit 1; }
+        ovpn_installed || { theme_err "PKI rebuilt but the check still fails — see above."; exit 1; }
+        theme_ok "OpenVPN PKI rebuilt."
+        echo ""
+    else
+        theme_err "Cancelled — no account was created."
+        exit 1
+    fi
+fi
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "     CREATE OPENVPN ACCOUNT"
@@ -87,6 +112,12 @@ else
     EXP=$(date -d "$days days" +%Y-%m-%d)
 fi
 
+# The domain goes on the .ovpn remote line — resolve it BEFORE
+# building the certificate so a missing domain never leaves an
+# orphaned cert behind (the bundle refuses a blank/N/A domain).
+domain=$(ovpn_domain)
+[[ -n "$domain" ]] || { theme_err "No domain or public IP found — write the server domain to /root/domain first."; exit 1; }
+
 # Build the client certificate. --batch only: exporting
 # EASYRSA_BATCH as well makes easy-rsa 3.1.7 fail with an
 # "Option conflict" (same rule as install/openvpn.sh).
@@ -98,12 +129,19 @@ cd "$OVPN_EASYRSA_DIR" || { theme_err "Cannot enter $OVPN_EASYRSA_DIR."; exit 1;
 
 # Rollback on bundle failure: revoke the fresh cert instead of
 # leaving an orphan that can connect with no account file.
-if ! ovpn_build_bundle "$user"; then
+if ! ovpn_build_bundle "$user" "$domain"; then
     ./easyrsa --batch revoke "$user" >/dev/null 2>&1 || true
     ./easyrsa --batch gen-crl >/dev/null 2>&1 || true
     theme_err "Failed to build the .ovpn file — the certificate was revoked again."
     exit 1
 fi
+# The bundle helper verifies the file, but never report success on
+# a missing/empty config — check once more here.
+[[ -s "$OVPN_ACCOUNTS_DIR/$user.ovpn" ]] \
+    || { theme_err "The .ovpn file is missing or empty — the certificate was revoked again.";
+         ./easyrsa --batch revoke "$user" >/dev/null 2>&1 || true
+         ./easyrsa --batch gen-crl >/dev/null 2>&1 || true
+         exit 1; }
 
 # Save the record (shared with the web UI and Telegram bot). The
 # cert itself carries no password/UUID, so uuid stays empty.
@@ -122,8 +160,14 @@ echo "  Data limit: ${gb} GB (0 = unlimited)"
 echo "  Max conns : ${conn} (0 = unlimited)"
 echo "  Config    : $OVPN_ACCOUNTS_DIR/$user.ovpn"
 echo ""
-echo "Import $OVPN_ACCOUNTS_DIR/$user.ovpn into the OpenVPN app"
-echo "(OpenVPN Connect / OpenVPN for Android) and connect."
+echo "How to connect:"
+echo "  1. Install OpenVPN Connect (iOS / Android / Windows / macOS)"
+echo "     or OpenVPN for Android (Android)."
+echo "  2. Copy $OVPN_ACCOUNTS_DIR/$user.ovpn to your phone or"
+echo "     computer and open it in the app (Import / Import Profile"
+echo "     from File)."
+echo "  3. Tap Connect. Server: $domain (UDP port 1194)."
+echo "  4. Keep this file private — it is your personal login."
 echo ""
 if [[ "$NONINTERACTIVE" == "1" ]]; then
     cat "$OVPN_ACCOUNTS_DIR/$user.ovpn"

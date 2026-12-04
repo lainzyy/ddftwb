@@ -20,7 +20,11 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DIR/ovpn-lib.sh"
 
-ovpn_installed || { theme_err "OpenVPN is not installed!"; exit 1; }
+if ! ovpn_installed; then
+    theme_err "OpenVPN is not installed (or its PKI is missing):"
+    ovpn_pki_status
+    exit 1
+fi
 
 echo "OpenVPN Accounts:"
 echo "----------------------------------------"

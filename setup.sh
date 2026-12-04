@@ -29,6 +29,72 @@ set -u
 # on a fresh Hostinger install with no visible progress.
 export DEBIAN_FRONTEND=noninteractive
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR" || exit 1
+
+source "$SCRIPT_DIR/install/common.sh"
+source "$SCRIPT_DIR/theme.sh"
+source "$SCRIPT_DIR/install/license.sh"
+
+# ---------- resume / --force (v2.38) + --license (v2.50) ----------
+# --force / --reinstall ignores the install state file and runs
+# every module again. --license CODE passes the license code
+# non-interactively (same as the AUTOVPN_LICENSE env var). Unknown
+# arguments warn and the install still resumes — it never aborts on
+# a typo here.
+INSTALL_RESUME=1
+INSTALL_FORCE=0
+LICENSE_CODE_ARG=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --force|--reinstall)
+            INSTALL_FORCE=1
+            INSTALL_RESUME=0
+            # v2.47: --force never reset the install-state file, so a
+            # "fresh" run still skipped DONE modules. Remove it.
+            rm -f "$INSTALL_STATE_FILE" 2>/dev/null || true
+            shift
+            ;;
+        --license)
+            LICENSE_CODE_ARG="${2:-}"
+            [[ -n "$LICENSE_CODE_ARG" ]] || { err "--license needs a code: ./setup.sh --license AVP1-XXXX-..."; exit 1; }
+            shift 2
+            ;;
+        --license=*)
+            LICENSE_CODE_ARG="${1#--license=}"
+            shift
+            ;;
+        --help|-h)
+            echo "Usage: ./setup.sh [--force|--reinstall] [--license CODE]"
+            echo "  (no argument)  Resume a previous install: completed steps"
+            echo "                 are skipped, failed / missing steps run."
+            echo "  --force        Ignore the install state and run every"
+            echo "                 module again from scratch."
+            echo "  --license CODE License code for this install (also read"
+            echo "                 from the AUTOVPN_LICENSE env var, or"
+            echo "                 asked interactively at the start)."
+            exit 0
+            ;;
+        *)
+            warn "Unknown argument '$1' (only --force / --reinstall / --license are supported); continuing in resume mode."
+            shift
+            ;;
+    esac
+done
+
+# ---------- license gate (v2.50) ----------
+# FIRST thing after argument parsing, before any module runs, before
+# the domain prompt, before any package is installed: a valid,
+# unexpired license code signed by the admin is required. See
+# LICENSE-SYSTEM.md. license_gate() also accepts the code from
+# --license / AUTOVPN_LICENSE, and skips the prompt on a resumed run
+# when a previous run already verified a still-valid license.
+# tools/update.sh never calls this — updates on an already-installed
+# server do NOT re-prompt for a license.
+if ! license_gate "$LICENSE_CODE_ARG"; then
+    exit 1
+fi
+
 # Never let a dpkg conffile prompt hang the install either: when a
 # package ships a config the script already rewrote (e.g. the
 # haproxy.cfg the HAProxy module generates), dpkg asks which version
@@ -44,42 +110,6 @@ Dpkg::Options {
    "--force-confold";
 };
 APTEOF
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR" || exit 1
-
-source "$SCRIPT_DIR/install/common.sh"
-source "$SCRIPT_DIR/theme.sh"
-
-# ---------- resume / --force (v2.38) ----------
-# First argument only: --force / --reinstall ignores the install
-# state file and runs every module again. Anything else is ignored
-# with a warning — the install still resumes, it never aborts on a
-# typo here.
-INSTALL_RESUME=1
-INSTALL_FORCE=0
-case "${1:-}" in
-    --force|--reinstall)
-        INSTALL_FORCE=1
-        INSTALL_RESUME=0
-        # v2.47: --force never reset the install-state file, so a
-        # "fresh" run still skipped DONE modules. Remove it.
-        rm -f "$INSTALL_STATE_FILE" 2>/dev/null || true
-        ;;
-    --help|-h)
-        echo "Usage: ./setup.sh [--force|--reinstall]"
-        echo "  (no argument)  Resume a previous install: completed steps"
-        echo "                 are skipped, failed / missing steps run."
-        echo "  --force        Ignore the install state and run every"
-        echo "                 module again from scratch."
-        exit 0
-        ;;
-    "")
-        ;;
-    *)
-        warn "Unknown argument '$1' (only --force / --reinstall are supported); continuing in resume mode."
-        ;;
-esac
 
 # Append a run header instead of truncating: on a resumed run the
 # previous run's log still holds the failure that made the user

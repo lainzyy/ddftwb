@@ -33,7 +33,8 @@ with `screen -r setup`.)
 
 The installer:
 
-1. Checks root access and rejects OpenVZ.
+1. Asks for your **license code** (issued by the admin; valid 1, 3, 6 or 12 months). Without a valid, unexpired code the installer exits before installing anything. Non-interactive: `./setup.sh --license AVP1-XXXX-...` or `AUTOVPN_LICENSE=AVP1-XXXX-... ./setup.sh`. See `LICENSE-SYSTEM.md`.
+2. Checks root access and rejects OpenVZ.
 2. Installs base packages.
 3. Asks for your **main domain** (see section 3).
 4. Asks whether to install the Web UI and the Telegram bot.

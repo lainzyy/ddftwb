@@ -8,7 +8,25 @@
 
 THEME_OWNER="Eng. Abdelrahman Rabie"
 THEME_NAME="AutoVPN-Pro"
-THEME_EDITION="V2.0"
+# Real installed version for the banner (was a static "V2.0" even as the
+# script moved on to 2.49/2.50). Read from the installed VERSION file,
+# fall back to the repo checkout, then to "unknown". Normalized to the
+# "vX.Y" display form (the VERSION file holds e.g. "2.50").
+_read_version() {
+    local _v="" _f
+    for _f in /etc/autoscriptvpn/VERSION /root/AutoVPN-Pro/VERSION ./VERSION; do
+        if [[ -f "$_f" ]]; then
+            _v=$(tr -d ' \t\r\n' < "$_f" 2>/dev/null)
+            [[ -n "$_v" ]] && break
+        fi
+    done
+    [[ -z "$_v" ]] && _v="unknown"
+    case "$_v" in
+        [0-9]*) _v="v$_v" ;;
+    esac
+    printf '%s' "$_v"
+}
+THEME_EDITION="$(_read_version)"
 TW=46                                   # inner width of boxes
 
 # ---------- palette ----------

@@ -80,6 +80,7 @@
 
 <div class="card">
   <h2>Users in Xray Config</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Protocol</th><th>Username (email)</th><th>UUID / Password</th></tr>
     {% for proto, clients in xray.items() %}
@@ -90,6 +91,7 @@
     <tr><td colspan="3">No Xray clients found.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 <div class="card">
@@ -99,6 +101,7 @@
   Mieru metrics; IKEv2 CHILD_SA counters), collected every 5 minutes. Protocols with no per-user
   counter show n/a instead of a false 0.00 GB. Nothing here is estimated.
   See the dedicated <a href="{{ url_for('usage_page') }}">Usage</a> page to set or edit GB limits.</p>
+  <div class="table-wrap">
   <table>
     <tr><th>Username</th><th>Protocol</th><th>GB Limit</th><th>GB Used</th><th>GB Remaining</th><th>Usage</th></tr>
     {% for row in usage %}
@@ -123,5 +126,6 @@
     <tr><td colspan="6">No users yet.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 {% endblock %}

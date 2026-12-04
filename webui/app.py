@@ -23,6 +23,23 @@ from werkzeug.security import check_password_hash, generate_password_hash
 COPYRIGHT = "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
 PRODUCT = "AutoVPN-Pro"
 
+# v2.50: Dark / Light theme. The choice is stored in a cookie
+# ("autovpn_theme", "dark" or "light", 1 year) so it survives
+# reloads; the server reads it and sets data-theme on the <html>
+# tag in base.html. Dark is the default. No route, API or
+# functionality is involved — the toggle is a button in base.html
+# (and on the login page) that writes the cookie and reloads.
+THEME_COOKIE = "autovpn_theme"
+VALID_THEMES = ("dark", "light")
+DEFAULT_THEME = "dark"
+
+
+def current_theme():
+    """Theme for this request, from the autovpn_theme cookie.
+    Anything unexpected falls back to the dark default."""
+    theme = request.cookies.get(THEME_COOKIE, DEFAULT_THEME)
+    return theme if theme in VALID_THEMES else DEFAULT_THEME
+
 WEBUI_CONF = "/etc/vpn/webui.conf"
 WEBUI_SECRET = "/etc/vpn/webui-secret"
 TELEGRAM_CONF = "/etc/vpn/telegram.conf"
@@ -192,7 +209,8 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_prefix=1)
 
 @app.context_processor
 def inject_globals():
-    return {"COPYRIGHT": COPYRIGHT, "PRODUCT": PRODUCT}
+    return {"COPYRIGHT": COPYRIGHT, "PRODUCT": PRODUCT,
+            "THEME": current_theme()}
 
 
 # ---------------------------------------------------------------- helpers

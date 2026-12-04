@@ -12,6 +12,7 @@
   Nothing here is estimated. Protocols with no per-user counter (AnyTLS, TUIC, Juicity, ZiVPN)
   show n/a instead of a false 0.00 GB, and no GB limit can be enforced for them. A user with no
   usage file yet shows 0.00 GB used (collection has not run yet).</p>
+  <div class="table-wrap">
   <table>
     <tr><th>Username</th><th>Protocol</th><th>GB Limit</th><th>GB Used</th><th>GB Remaining</th><th>Usage</th><th>Status</th></tr>
     {% for row in rows %}
@@ -41,6 +42,7 @@
     <tr><td colspan="7">No users yet.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 <div class="card">

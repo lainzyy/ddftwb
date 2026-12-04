@@ -31,7 +31,25 @@ case "$proto" in
     zivpn)
         sed -i "s/^$user .*/$user $new_exp/" /etc/zivpn/users.db 2>/dev/null || true
         ;;
-    vmess|vless|trojan|ssws|reality|wireguard|hysteria|anytls|juicity|mieru|tuic|ikev2|openvpn)
+    openvpn)
+        # v2.50: renew-openvpn.sh (argv mode) owns the expiry math
+        # for OpenVPN — the client certificate is long-lived and is
+        # NOT re-issued, only the record expiry changes, so this
+        # exits after the delegate runs (the shared code below would
+        # update the record a second time). Falls back to the
+        # record-only update below when the script is missing (old
+        # install without openvpn/renew-openvpn.sh).
+        _ovpn_renew=""
+        for _r in /etc/autoscriptvpn/openvpn/renew-openvpn.sh ./openvpn/renew-openvpn.sh; do
+            [[ -f "$_r" ]] && { _ovpn_renew="$_r"; break; }
+        done
+        if [[ -n "$_ovpn_renew" ]]; then
+            bash "$_ovpn_renew" "$user" "$days" || exit 1
+            exit 0
+        fi
+        : # expiry lives in the record only for OpenVPN
+        ;;
+    vmess|vless|trojan|ssws|reality|wireguard|hysteria|anytls|juicity|mieru|tuic|ikev2)
         # Expiry lives in the record only for these protocols (v2.47).
         # For the .db protocols the users.db expiry line is updated by
         # that protocol's own renew-*.sh; this tool updates the record.

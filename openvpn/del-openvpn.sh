@@ -31,7 +31,11 @@ if [[ $# -ge 1 ]]; then
 fi
 
 [[ "$NONINTERACTIVE" == "1" ]] || clear
-ovpn_installed || { theme_err "OpenVPN is not installed!"; exit 1; }
+if ! ovpn_installed; then
+    theme_err "OpenVPN is not installed (or its PKI is missing):"
+    ovpn_pki_status
+    exit 1
+fi
 
 if [[ "$NONINTERACTIVE" == "0" ]]; then
     mapfile -t users < <(list_users openvpn | awk -F'|' '{print $1}')
@@ -63,7 +67,14 @@ if [[ ! -f "$USERS_DIR/$user.json" ]] && ! ovpn_cert_exists "$user" \
 fi
 
 # Revoke first: the cert must stop working even if a later step fails.
-if ! ovpn_revoke "$user"; then
+# ovpn_revoke returns 2 when the cert IS revoked and the CRL IS
+# installed but the service did not restart — the account is dead,
+# only the restart needs attention, so still remove the record and
+# the .ovpn file (otherwise the account comes back as a "NO CERT"
+# zombie that can never be deleted).
+ovpn_revoke "$user"
+_revoke_rc=$?
+if [[ "$_revoke_rc" == "1" ]]; then
     theme_err "Revocation failed for $user — nothing was deleted."
     exit 1
 fi
@@ -74,6 +85,9 @@ rm -f "/etc/vpn/usage/$user.json" "/etc/vpn/users/$user.locked"
 
 echo ""
 theme_ok "OpenVPN account '$user' deleted successfully!"
+if [[ "$_revoke_rc" == "2" ]]; then
+    theme_warn "OpenVPN did NOT restart after the revocation — the certificate is revoked and the CRL is installed, but restart the service ('systemctl restart openvpn-server@server') so the revocation takes effect."
+fi
 if ovpn_cert_exists "$user"; then
     echo "Verified: $user STILL has a certificate in the PKI — revoke it manually."
     exit 1

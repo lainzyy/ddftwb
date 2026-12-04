@@ -26,7 +26,18 @@ domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
 [[ -n "$domain" ]] || domain="autovpn-pro"
 
 # ---------- PKI (easy-rsa, non-interactive) ----------
-if [[ ! -f /etc/openvpn/server/ca.crt ]]; then
+# Rebuild when the server cert is missing OR the PKI that mints
+# client certificates is missing/incomplete. The old guard only
+# looked at the server cert, but the service only reads
+# /etc/openvpn/server/* — so a server could be ONLINE while no
+# account could be created at all, because add-openvpn.sh needs
+# the easy-rsa PKI. A re-run (resume / update) now repairs that.
+_OVPN_PKI_OK=0
+[[ -x /etc/openvpn/easy-rsa/easyrsa && -f /etc/openvpn/easy-rsa/pki/ca.crt ]] && _OVPN_PKI_OK=1
+if [[ ! -f /etc/openvpn/server/ca.crt || "$_OVPN_PKI_OK" == "0" ]]; then
+    if [[ -f /etc/openvpn/server/ca.crt ]]; then
+        warn "OpenVPN PKI is missing but server certificates exist — rebuilding the PKI (new CA). Existing OpenVPN clients will need a new .ovpn file."
+    fi
     step "Building OpenVPN PKI (easy-rsa)..."
     cp -r /usr/share/easy-rsa/* /etc/openvpn/easy-rsa/ 2>/dev/null || true
     cd /etc/openvpn/easy-rsa || exit 1
@@ -34,15 +45,30 @@ if [[ ! -f /etc/openvpn/server/ca.crt ]]; then
     # NOTE: do NOT export EASYRSA_BATCH or EASYRSA_REQ_CN — easy-rsa
     # 3.1.7 treats an option set both via environment and --batch as
     # an "Option conflict" and every build-* command fails. --batch
-    # alone is enough.
-    ./easyrsa init-pki >/dev/null 2>&1 || true
+    # alone is enough. --batch on init-pki: a bare init-pki PROMPTS
+    # when a pki/ dir already exists and hangs the install waiting
+    # for 'yes'; --batch wipes it without asking.
+    ./easyrsa --batch init-pki >/dev/null 2>&1 || true
     ./easyrsa --batch build-ca nopass >/dev/null 2>&1 \
         || { err "Failed to build the OpenVPN CA."; exit 1; }
     ./easyrsa --batch build-server-full server nopass >/dev/null 2>&1 \
         || { err "Failed to build the OpenVPN server certificate."; exit 1; }
     chmod 700 pki/private 2>/dev/null || true  # v2.48: server private key dir root-only
-    ./easyrsa --batch gen-dh >/dev/null 2>&1 || warn "DH parameters generation failed."
-    openvpn --genkey secret ta.key >/dev/null 2>&1 || warn "TLS-auth key generation failed."
+    # Reuse the existing DH params / tls-auth key when the server
+    # already has them — DH generation takes minutes on a small VPS
+    # and neither value is tied to the CA.
+    if [[ -f /etc/openvpn/server/dh.pem ]]; then
+        cp -f /etc/openvpn/server/dh.pem pki/dh.pem 2>/dev/null || true
+    fi
+    if [[ ! -f pki/dh.pem ]]; then
+        ./easyrsa --batch gen-dh >/dev/null 2>&1 || warn "DH parameters generation failed."
+    fi
+    if [[ -f /etc/openvpn/server/ta.key ]]; then
+        cp -f /etc/openvpn/server/ta.key ta.key 2>/dev/null || true
+    fi
+    if [[ ! -f ta.key ]]; then
+        openvpn --genkey secret ta.key >/dev/null 2>&1 || warn "TLS-auth key generation failed."
+    fi
     cp pki/ca.crt pki/issued/server.crt pki/private/server.key \
        pki/dh.pem ta.key /etc/openvpn/server/ 2>/dev/null \
         || { err "Failed to copy OpenVPN certificates."; exit 1; }

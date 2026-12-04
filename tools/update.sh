@@ -318,8 +318,8 @@ check_svc() { # $1=unit $2=ss pattern (empty = active state only) $3=ss flags (d
 check_svc xray '127.0.0.1:(23456|14016)' -tln
 check_svc nginx '127.0.0.1:10443' -tln  # loopback only: HAProxy's own :443 must not satisfy this
 check_svc dropbear ':109 ' -tln
-check_svc dropbear-ws '127.0.0.1:2082' -tln
-check_svc stunnel-ws '127.0.0.1:2096' -tln
+check_svc dropbear-ws ':2082 ' -tln  # Go stunnel-ws binds 0.0.0.0:2082, not loopback (v2.50)
+check_svc stunnel-ws ':2096 ' -tln  # Go stunnel-ws binds 0.0.0.0:2096, not loopback (v2.50)
 check_svc haproxy ':80 ' -tln
 check_svc haproxy ':443 ' -tln
 check_svc wg-quick@wg0 ':51820 ' -uln

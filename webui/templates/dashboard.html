@@ -23,16 +23,19 @@
 
 <div class="card">
   <h2>Server Info</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>IP Address</th><td>{{ info.ip }}</td></tr>
     <tr><th>Domain</th><td>{{ info.domain }}</td></tr>
     <tr><th>Operating System</th><td>{{ info.os }}</td></tr>
     <tr><th>Uptime</th><td>{{ info.uptime }}</td></tr>
   </table>
+  </div>
 </div>
 
 <div class="card">
   <h2>Users per Protocol</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Protocol</th><th>Users in Records</th><th>Users in Xray Config</th></tr>
     {% for proto in ['vmess', 'vless', 'trojan', 'ssws', 'ssh', 'wireguard', 'zivpn'] %}
@@ -43,11 +46,13 @@
     </tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 <div class="card">
   <h2>Online Users (Real Counting)</h2>
   <p class="note">Counting method: SSH from <span class="mono">who</span>; Xray from the access log, last 15 minutes only; WireGuard from handshakes in the last 180 seconds; OpenVPN from its status file. ZiVPN / UDP Custom / BadVPN / SlowDNS have no per-user session data, so they show "-". Nothing is estimated.</p>
+  <div class="table-wrap">
   <table>
     <tr><th>Protocol</th><th>Online</th><th>Users</th></tr>
     <tr><td>SSH</td><td>{{ online.ssh | length }}</td><td>{{ online.ssh.keys() | list | join(', ') or '-' }}</td></tr>
@@ -56,22 +61,26 @@
     <tr><td>OpenVPN</td><td>{{ online.openvpn | length }}</td><td>{{ online.openvpn.keys() | list | join(', ') or '-' }}</td></tr>
     <tr><td>ZiVPN / UDP Custom / BadVPN / SlowDNS</td><td>-</td><td>No per-user session data</td></tr>
   </table>
+  </div>
 </div>
 
 <div class="card">
   <h2>SlowDNS (DNSTT)</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Service</th><td>{{ slowdns.status }}</td></tr>
     <tr><th>NS Domain</th><td>{{ slowdns.ns_domain or 'not configured' }}</td></tr>
     <tr><th>Public Key</th><td class="mono" style="word-break: break-all;">{{ slowdns.pubkey or 'not generated' }}</td></tr>
     <tr><th>UDP Port</th><td>53 (redirected to 5300)</td></tr>
   </table>
+  </div>
   <p class="note">A client needs the NS domain and the public key above. Your DNS provider must also have an NS record pointing the NS domain at this server, otherwise no client can reach the tunnel even while the service is up.</p>
 </div>
 
 {% if dnsboost.ns_domain %}
 <div class="card">
   <h2>DNS Boost (Parallel DNSTT + V2Ray)</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Service</th><td>{{ dnsboost.status }}</td></tr>
     <tr><th>Router</th><td>{{ dnsboost.router }}</td></tr>
@@ -79,6 +88,7 @@
     <tr><th>Public Key</th><td class="mono" style="word-break: break-all;">{{ dnsboost.pubkey or 'not generated' }}</td></tr>
     <tr><th>SOCKS</th><td>127.0.0.1:10808 (inside the tunnel, via Xray)</td></tr>
   </table>
+  </div>
   <p class="note">Second DNSTT tunnel for V2Ray over DNS. Speed comes from parallel tunnels on the phone (one dnstt-client per resolver: carrier DNS, 8.8.8.8, 1.1.1.1, 9.9.9.9) — a single-tunnel client will not go faster. The v2dns NS record must exist at your DNS provider.</p>
 </div>
 {% endif %}
@@ -86,18 +96,21 @@
 {% if slipstream.ns_domain %}
 <div class="card">
   <h2>Slipstream (QUIC over DNS)</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Service</th><td>{{ slipstream.status }}</td></tr>
     <tr><th>Router</th><td>{{ slipstream.router }}</td></tr>
     <tr><th>NS Domain</th><td>{{ slipstream.ns_domain }}</td></tr>
     <tr><th>UDP Port</th><td>53 (redirected to 5300, router forwards slip. to 5303)</td></tr>
   </table>
+  </div>
   <p class="note">Third DNS tunnel (QUIC over DNS). The client only needs the slip NS domain — no keypair. The slip NS record must exist at your DNS provider.</p>
 </div>
 {% endif %}
 
 <div class="card">
   <h2>Service Status</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Service</th><th>Status</th></tr>
     {% for unit, state in statuses.items() %}
@@ -111,6 +124,7 @@
     </tr>
     {% endfor %}
   </table>
+  </div>
   <p style="margin-top: 12px;"><a class="btn" href="{{ url_for('services_page') }}">Manage Services</a></p>
 </div>
 {% endblock %}

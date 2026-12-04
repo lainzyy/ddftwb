@@ -13,6 +13,8 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -d /etc/autoscriptvpn/openvpn ]] && DIR=/etc/autoscriptvpn/openvpn
+# shellcheck disable=SC1091
+source "$DIR/ovpn-lib.sh"
 
 clear
 theme_banner "MENU OPENVPN"
@@ -23,6 +25,7 @@ theme_item "4" "List OpenVPN Accounts"
 theme_item "5" "Show Account Config (.ovpn)"
 theme_item "6" "Check OpenVPN Status"
 theme_item "7" "Restart OpenVPN"
+theme_item "8" "Repair OpenVPN PKI (rebuild CA + server cert)"
 theme_item "x" "Back to main menu"
 theme_footer
 read -rp "$(echo -e "${GOLD}Select option: ${NC}")" opt
@@ -55,6 +58,41 @@ if systemctl is-active --quiet openvpn-server@server 2>/dev/null \
 else
     echo ""
     theme_err "OpenVPN did not come back up — check 'systemctl status openvpn-server@server'."
+fi
+echo ""
+pause
+exec m-openvpn
+;;
+8)
+# Repair the PKI: the service can be ONLINE while the easy-rsa PKI
+# is gone, and then no account can be created at all. A rebuild
+# creates a NEW certificate authority — every existing client
+# needs a new .ovpn file afterwards, so confirm explicitly.
+clear
+echo "Repair OpenVPN PKI"
+echo "----------------------------------------"
+if ovpn_installed; then
+    echo "The PKI looks complete — nothing to repair."
+else
+    echo "What is missing:"
+    ovpn_pki_status
+fi
+echo ""
+echo "Rebuilding creates a NEW certificate authority: the server"
+echo "certificate is re-issued and every existing OpenVPN client"
+echo "stops working until it is re-added with a new .ovpn file."
+read -rp "Rebuild the OpenVPN PKI now? Type YES to confirm: " confirm
+if [[ "$confirm" == "YES" ]]; then
+    echo ""
+    if ovpn_repair_pki; then
+        echo ""
+        theme_ok "OpenVPN PKI rebuilt — re-add every OpenVPN account (their old .ovpn files no longer work)."
+    else
+        echo ""
+        theme_err "PKI rebuild failed — see above."
+    fi
+else
+    echo "Cancelled."
 fi
 echo ""
 pause

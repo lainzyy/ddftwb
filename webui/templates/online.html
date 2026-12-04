@@ -10,6 +10,7 @@
 
 <div class="card">
   <h2>SSH - {{ online.ssh | length }} online</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Username</th><th>Sessions</th></tr>
     {% for username, count in online.ssh.items() | sort %}
@@ -18,10 +19,12 @@
     <tr><td colspan="2">No SSH users online.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 <div class="card">
   <h2>Xray - {{ online.xray | length }} online (traffic in the last 15 minutes)</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Username (email)</th><th>Log entries</th></tr>
     {% for username, count in online.xray.items() | sort %}
@@ -30,10 +33,12 @@
     <tr><td colspan="2">No Xray users with traffic in the last 15 minutes.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 <div class="card">
   <h2>WireGuard - {{ online.wireguard | length }} online</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Username</th><th>Status</th></tr>
     {% for username in online.wireguard.keys() | sort %}
@@ -42,10 +47,12 @@
     <tr><td colspan="2">No WireGuard peers online.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 <div class="card">
   <h2>OpenVPN - {{ online.openvpn | length }} online</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Username</th><th>Sessions</th></tr>
     {% for username, count in online.openvpn.items() | sort %}
@@ -54,6 +61,7 @@
     <tr><td colspan="2">No OpenVPN clients connected.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 <div class="card">

@@ -8,12 +8,12 @@
 #  counted. Run with: menu  (or: vpn)
 # ==========================================================
 
-PANEL_VERSION="V2.0"
-
 # ---------- theme + library ----------
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && { source "$_t"; break; }
 done
+# Real installed version (was a static "V2.0"); theme.sh reads it from VERSION.
+PANEL_VERSION="${THEME_EDITION:-unknown}"
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done

@@ -21,7 +21,11 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/ovpn-lib.sh"
 
 clear
-ovpn_installed || { theme_err "OpenVPN is not installed!"; pause; exec m-openvpn; }
+if ! ovpn_installed; then
+    theme_err "OpenVPN is not installed (or its PKI is missing):"
+    ovpn_pki_status
+    pause; exec m-openvpn
+fi
 
 mapfile -t users < <(list_users openvpn | awk -F'|' '{print $1}')
 if [[ ${#users[@]} -eq 0 ]]; then
@@ -43,7 +47,7 @@ if [[ ! -f "$ovpn_file" ]]; then
     if ovpn_cert_exists "$user"; then
         echo ""
         echo "Account file missing — rebuilding it from the PKI..."
-        ovpn_build_bundle "$user" \
+        ovpn_build_bundle "$user" "$(ovpn_domain)" \
             || { theme_err "Could not rebuild the .ovpn file for $user."; pause; exec m-openvpn; }
     else
         theme_err "No .ovpn file and no certificate for $user — delete this account and re-add it."
@@ -57,6 +61,11 @@ echo "OpenVPN config for $user ($ovpn_file):"
 echo "----------------------------------------"
 cat "$ovpn_file"
 echo "----------------------------------------"
+echo ""
+echo "How to connect: install OpenVPN Connect (iOS / Android /"
+echo "Windows / macOS) or OpenVPN for Android, import this .ovpn"
+echo "file (Import / Import Profile from File) and tap Connect."
+echo "Server: $(ovpn_domain) (UDP port 1194)."
 echo ""
 pause
 exec m-openvpn

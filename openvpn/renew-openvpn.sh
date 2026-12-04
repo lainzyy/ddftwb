@@ -25,6 +25,34 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$DIR/ovpn-lib.sh"
 
+# Non-interactive (panel/bot) mode: renew-openvpn.sh USER DAYS.
+# Record-only: the client certificate is long-lived and is NOT
+# re-issued, so no PKI is needed here and the service does not
+# have to be up — only the expiry in the record changes.
+if [[ $# -ge 2 ]]; then
+    user="$1"; days="$2"
+    valid_username "$user" || { theme_err "Invalid username."; exit 1; }
+    [[ "$days" =~ ^[0-9]+$ && "$days" -gt 0 ]] || { theme_err "Invalid days."; exit 1; }
+    [[ "$(user_field "$user" protocol)" == "openvpn" ]] || { theme_err "No OpenVPN user $user."; exit 1; }
+    old_exp=$(user_field "$user" expiry)
+    if [[ -z "$old_exp" || "$old_exp" == "unlimited" ]]; then
+        base=$(date +%F)
+    elif date -d "$old_exp" +%s >/dev/null 2>&1 && (( $(date -d "$old_exp" +%s) > $(date +%s) )); then
+        base="$old_exp"
+    else
+        base=$(date +%F)
+    fi
+    new_exp=$(date -d "$base + $days days" +%Y-%m-%d)
+    uuid=$(user_field "$user" uuid)
+    gb=$(user_field "$user" data_limit_gb)
+    conn=$(user_field "$user" conn_limit)
+    user_record "$user" "openvpn" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}" \
+        || { theme_err "Failed to save the new expiry."; exit 1; }
+    echo "Renewed: $user ($old_exp -> $new_exp)."
+    echo "The client certificate was not re-issued — the existing .ovpn file keeps working."
+    exit 0
+fi
+
 clear
 theme_banner "RENEW OPENVPN USER"
 echo ""

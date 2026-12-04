@@ -69,13 +69,23 @@ case "$proto" in
         fi
         ;;
     openvpn)
-        # v2.49: delegate to the OpenVPN account script — it revokes
+        # v2.50: delegate to the OpenVPN account script — it revokes
         # the client certificate (CRL regenerated, crl-verify on),
         # removes the .ovpn bundle and the user record. Non-interactive
-        # mode exits without the menu. The shared cleanup below
-        # (record + usage file + lock marker) runs again harmlessly.
-        bash /etc/autoscriptvpn/openvpn/del-openvpn.sh "$user" 2>/dev/null \
-            || bash ./openvpn/del-openvpn.sh "$user" 2>/dev/null || true
+        # mode exits without the menu. A failed delete must FAIL
+        # LOUDLY here: the old `|| true` swallowed it, and the shared
+        # cleanup below then removed the record while the client
+        # certificate stayed valid — a deleted user who could still
+        # connect. The shared cleanup below (record + usage file +
+        # lock marker) runs again harmlessly on success.
+        _ovpn_del=""
+        [[ -f /etc/autoscriptvpn/openvpn/del-openvpn.sh ]] && _ovpn_del=/etc/autoscriptvpn/openvpn/del-openvpn.sh
+        [[ -z "$_ovpn_del" && -f ./openvpn/del-openvpn.sh ]] && _ovpn_del=./openvpn/del-openvpn.sh
+        if [[ -z "$_ovpn_del" ]]; then
+            echo "del-openvpn.sh not found — cannot revoke the OpenVPN certificate for $user." >&2
+            exit 1
+        fi
+        bash "$_ovpn_del" "$user" || { echo "Failed to delete OpenVPN user $user — the certificate may still be valid." >&2; exit 1; }
         ;;
     wireguard)
         sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true

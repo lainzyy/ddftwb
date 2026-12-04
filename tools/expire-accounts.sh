@@ -169,30 +169,24 @@ if [[ -n "${_WG_RESTART:-}" ]]; then
     systemctl restart wg-quick@wg0 2>/dev/null || true
 fi
 if [[ -n "${_OVPN_EXPIRE:-}" ]]; then
-    # v2.49: revoke every collected OpenVPN client cert, then rebuild
-    # the CRL once and restart OpenVPN once (one restart for the whole
-    # batch, not one per expired user).
+    # v2.50: ovpn_revoke_batch (ovpn-lib.sh) owns the revoke + one
+    # CRL rebuild + one restart — the old inlined copy drifted from
+    # ovpn_revoke (no restart retry, no CRL/restart distinction).
+    # Return codes: 0 ok, 1 revoke/CRL failed, 2 CRL installed but
+    # the service did not restart.
     _ovpn_lib=""
-    for _l in /etc/autoscriptvpn/openvpn/ovpn-lib.sh /root/AutoVPN-Pro/openvpn/ovpn-lib.sh; do
+    for _l in /etc/autoscriptvpn/openvpn/ovpn-lib.sh /root/AutoVPN-Pro/openvpn/ovpn-lib.sh ./openvpn/ovpn-lib.sh; do
         [[ -f "$_l" ]] && { _ovpn_lib="$_l"; break; }
     done
     if [[ -n "$_ovpn_lib" ]]; then
         # shellcheck disable=SC1090
         source "$_ovpn_lib"
-        for _u in $_OVPN_EXPIRE; do
-            if ovpn_cert_exists "$_u"; then
-                ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch revoke "$_u" >/dev/null 2>&1 ) \
-                    || echo "Warning: easyrsa revoke failed for $_u." >&2
-            fi
-        done
-        if ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch gen-crl >/dev/null 2>&1 ) \
-            && cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" 2>/dev/null; then
-            chmod 644 "$OVPN_SERVER_DIR/crl.pem" 2>/dev/null || true
-            if ! grep -q '^crl-verify' "$OVPN_SERVER_DIR/server.conf" 2>/dev/null; then
-                printf 'crl-verify crl.pem\n' >> "$OVPN_SERVER_DIR/server.conf"
-            fi
-            systemctl restart openvpn-server@server 2>/dev/null || true
-        else
+        # shellcheck disable=SC2086
+        ovpn_revoke_batch $_OVPN_EXPIRE
+        _ovpn_rc=$?
+        if [[ "$_ovpn_rc" == "2" ]]; then
+            echo "Warning: OpenVPN certificates were revoked and the CRL rebuilt, but OpenVPN did not restart — revoked certs may still connect until it is restarted." >&2
+        elif [[ "$_ovpn_rc" != "0" ]]; then
             echo "Warning: OpenVPN CRL rebuild failed after batch expiry removal — revoked certs may still connect until the CRL is rebuilt." >&2
         fi
     else
