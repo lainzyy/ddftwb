@@ -33,6 +33,16 @@ server_ip=$(get_public_ip)
 server_port=$(grep ListenPort /etc/wireguard/wg0.conf | awk '{print $3}')
 server_pubkey=$(wg show wg0 public-key)
 
+# Client DNS comes from the server-wide choice in /etc/vpn/dns.conf
+# (set by Tools > Change Server DNS), falling back to Cloudflare
+# when no choice has been saved yet.
+CLIENT_DNS="1.1.1.1"
+if [[ -f /etc/vpn/dns.conf ]]; then
+    # shellcheck disable=SC1091
+    source /etc/vpn/dns.conf 2>/dev/null || true
+    [[ -n "${DNS_PRIMARY:-}" ]] && CLIENT_DNS="$DNS_PRIMARY"
+fi
+
 printf '\n# %s\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s\n' \
     "$user" "$pub_key" "$psk" "$client_ip" >> /etc/wireguard/wg0.conf
 
@@ -40,7 +50,7 @@ cat > "$client_config" <<EOF
 [Interface]
 PrivateKey = $priv_key
 Address = $client_ip
-DNS = 1.1.1.1
+DNS = $CLIENT_DNS
 
 [Peer]
 PublicKey = $server_pubkey

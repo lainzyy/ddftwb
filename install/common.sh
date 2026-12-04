@@ -43,21 +43,42 @@ err()  { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 # ${frames:pos:1} byte-slicing) so multibyte braille stays whole
 # under any locale, and the detail is stripped of ANSI escapes and
 # truncated to the terminal width so it never wraps.
+# v2.38: apt/apt-get commands are bounded with `timeout` (15 min by
+# default, AUTOVPN_APT_TIMEOUT to tune it) — a stalled mirror used
+# to block apt forever with no output at all. Other commands (git
+# clone, go build) are left unbounded: a slow ARM build must not be
+# killed for being slow. A timeout ends with rc 124 and a clear
+# [ERROR] naming the timeout, never a leftover spinning line.
 INSTALL_LOG="${INSTALL_LOG:-/root/log-install.txt}"
+AUTOVPN_APT_TIMEOUT="${AUTOVPN_APT_TIMEOUT:-900}"
 run_with_progress() {
     local label="$1"; shift
-    local tmp start rc last prev_last
+    local tmp start rc last prev_last cmd_timeout=0
     tmp="$(mktemp)"
     start=$(date +%s)
     prev_last=""
+    # Bound only apt/apt-get (see header comment). `timeout` may be
+    # absent on a minimal image — then the command runs unguarded,
+    # exactly as before, instead of failing outright.
+    if command -v timeout >/dev/null 2>&1; then
+        case "${1:-}" in apt|apt-get) cmd_timeout="$AUTOVPN_APT_TIMEOUT" ;; esac
+    fi
     if [[ -t 2 ]]; then
         # Interactive: run in background, spinner reads the temp log.
-        "$@" >"$tmp" 2>&1 &
+        if (( cmd_timeout > 0 )); then
+            timeout "$cmd_timeout" "$@" >"$tmp" 2>&1 &
+        else
+            "$@" >"$tmp" 2>&1 &
+        fi
         local pid=$!
         local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
         local i=0 cols
         cols=$(tput cols 2>/dev/null || echo 80)
         (( cols < 40 )) && cols=40
+        # Print the label once up front: a command that produces no
+        # output for a while used to show nothing at all until it
+        # finished, which looked exactly like a stuck install.
+        printf '%s %s\n' "${frames[0]}" "$label" >&2
         while kill -0 "$pid" 2>/dev/null; do
             # Last NON-EMPTY line: apt often leaves the last line
             # blank (download progress uses \r), which used to print
@@ -82,14 +103,25 @@ run_with_progress() {
         wait "$pid"; rc=$?
     else
         step "$label..."
-        "$@" >"$tmp" 2>&1
+        if (( cmd_timeout > 0 )); then
+            timeout "$cmd_timeout" "$@" >"$tmp" 2>&1
+        else
+            "$@" >"$tmp" 2>&1
+        fi
         rc=$?
     fi
     local elapsed=$(( $(date +%s) - start ))
     if (( rc == 0 )); then
         printf '\033[1;38;5;48m✔ %s (%ss)\033[0m\n' "$label" "$elapsed" >&2
+    elif (( rc == 124 )); then
+        # 124 is `timeout`'s exit code: the command was still running
+        # when the limit hit, so it was stopped. Say so plainly —
+        # without this the line below just reads "failed" and the
+        # user retries the same stalled mirror.
+        err "$label timed out after ${cmd_timeout}s — the command was still running, so it was stopped. Check the network / apt mirror and re-run; see $INSTALL_LOG."
+        printf '\033[1;38;5;203m✗ %s timed out after %ss (see %s)\033[0m\n' "$label" "$cmd_timeout" "$INSTALL_LOG" >&2
     else
-        printf '\033[1;38;5;203m✗ %s failed (see %s)\033[0m\n' "$label" "$INSTALL_LOG" >&2
+        printf '\033[1;38;5;203m✗ %s failed after %ss (see %s)\033[0m\n' "$label" "$elapsed" "$INSTALL_LOG" >&2
     fi
     { printf '\n===== %s =====\n' "$label"; cat "$tmp"; } >> "$INSTALL_LOG" 2>/dev/null || true
     rm -f "$tmp"
@@ -233,6 +265,48 @@ cert_paths() {
     fi
 }
 
+# ---------- install state (v2.38 resume) ----------
+# INSTALL_STATE_FILE — one line per install step, "KEY STATUS EPOCH",
+# e.g. "xray DONE 1764850000" or "base-packages FAILED 1764850100".
+# The key is the module script's basename without .sh (nginx, xray,
+# reality, ..., mkcp-xhttp, webui, telegram, limits) or the step name
+# "base-packages". It lives under /etc/vpn so it survives a reboot,
+# and it is written atomically (temp file in the same directory +
+# mv) so a kill mid-write can never leave a half-written file.
+# setup.sh re-running with this file present resumes: run_module()
+# skips every DONE step, retries FAILED / never-attempted ones, and
+# ./setup.sh --force ignores the file entirely.
+INSTALL_STATE_FILE="${INSTALL_STATE_FILE:-/etc/vpn/install-state}"
+# Set to 1 by setup.sh (unless --force). update.sh never calls
+# run_module(), so it never reads or writes this file.
+INSTALL_RESUME="${INSTALL_RESUME:-0}"
+install_state_get() {  # install_state_get KEY -> DONE|FAILED or empty
+    awk -v k="$1" '$1 == k { s = $2 } END { if (s != "") print s }' \
+        "$INSTALL_STATE_FILE" 2>/dev/null || true
+}
+install_state_is_done() {  # install_state_is_done KEY -> 0 if DONE
+    [[ "$(install_state_get "$1")" == "DONE" ]]
+}
+install_state_count_done() {  # -> number of DONE steps (0 if no file)
+    awk '$2 == "DONE" { n++ } END { print n + 0 }' \
+        "$INSTALL_STATE_FILE" 2>/dev/null || echo 0
+}
+install_state_set() {  # install_state_set KEY DONE|FAILED — atomic
+    local key="$1" status="$2" dir tmp
+    dir="$(dirname "$INSTALL_STATE_FILE")"
+    mkdir -p "$dir" 2>/dev/null || return 0
+    tmp="$(mktemp "$dir/.install-state.XXXXXX" 2>/dev/null)" || return 0
+    {
+        [[ -f "$INSTALL_STATE_FILE" ]] \
+            || printf '# AutoVPN-Pro install state — KEY STATUS UNIX-TIME\n'
+        # Drop only the exact key (first field), never a substring of
+        # another key.
+        awk -v k="$key" '$1 != k' "$INSTALL_STATE_FILE" 2>/dev/null || true
+        printf '%s %s %s\n' "$key" "$status" "$(date +%s)"
+    } > "$tmp"
+    mv -f "$tmp" "$INSTALL_STATE_FILE" 2>/dev/null || rm -f "$tmp"
+}
+
 # ---------- module runner ----------
 # run_module NAME SCRIPT — runs an installer module, records failures,
 # never aborts the whole install. setup.sh always installs the menu
@@ -240,6 +314,12 @@ cert_paths() {
 # Progress: setup.sh sets MODULE_TOTAL before the modules run; each
 # call prints a numbered, coloured section header so the install
 # reads as clear numbered steps, not a wall of log lines.
+# v2.38 resume: after a module succeeds its key is recorded DONE in
+# $INSTALL_STATE_FILE (immediately, so an interrupt right after
+# still counts it); a failure is recorded FAILED. On a later
+# setup.sh run with INSTALL_RESUME=1 a DONE module is skipped with
+# one "Skipped (already installed)" line — the [N/total] counter
+# still advances so the numbering stays aligned with the full list.
 FAILED_MODULES=()
 MODULE_DONE=0
 MODULE_TOTAL=0
@@ -253,6 +333,14 @@ run_module() {
     else
         head="[$MODULE_DONE]"
     fi
+    # Resume key: the module script's basename without .sh
+    # (xray, mkcp-xhttp, webui, ...). Stable across runs, no spaces.
+    local key="${script##*/}"
+    key="${key%.sh}"
+    if [[ "${INSTALL_RESUME:-0}" == "1" ]] && install_state_is_done "$key"; then
+        printf '  \033[1;38;5;48m✔ %s Skipped (already installed): %s\033[0m\n' "$head" "$name" >&2
+        return 0
+    fi
     # Section header: a violet rule, the numbered title, then the work.
     printf '\n\033[1;38;5;99m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m\n' >&2
     printf '\033[1;38;5;220m%s %s\033[0m\n' "$head" "$name" >&2
@@ -262,13 +350,16 @@ run_module() {
     if [[ -f "$script" ]]; then
         if bash "$script"; then
             printf '\033[1;38;5;48m✔ %s installed.\033[0m\n' "$name" >&2
+            install_state_set "$key" DONE
         else
             warn "$name failed; continuing with the rest of the install."
             FAILED_MODULES+=("$name")
+            install_state_set "$key" FAILED
         fi
     else
         warn "Module script $script not found; skipping $name."
         FAILED_MODULES+=("$name")
+        install_state_set "$key" FAILED
     fi
 }
 
@@ -348,15 +439,34 @@ PYEOF
 # enable_service NAME — enable + (re)start a service and show its live
 # status on one clear line, so the install output reads as an
 # interactive checklist instead of a silent log.
+# v2.38: two fixes for misleading output. (1) The restart is bounded
+# with `timeout 60` when available: a service that hangs while
+# starting used to block the installer forever with "activating ..."
+# and no further output. If the client times out the start itself
+# still proceeds on the systemd side, so the verdict below — not
+# the restart's exit code — decides ACTIVE vs OFFLINE. (2) The
+# verdict is polled for up to 10s instead of checked once: several
+# services (Xray, sing-box) report inactive for a second or two
+# while they are still coming up, and a single immediate check
+# printed a false ✗ OFFLINE right after a successful install.
 enable_service() {  # enable_service NAME
     systemctl daemon-reload 2>/dev/null || true
     systemctl enable "$1" >/dev/null 2>&1 || warn "Could not enable $1."
     printf '  activating %-24s ' "$1" >&2
-    systemctl restart "$1" >/dev/null 2>&1 || warn "Could not start $1."
-    if systemctl is-active --quiet "$1" 2>/dev/null; then
-        printf '\033[1;38;5;48m✔ ACTIVE\033[0m\n' >&2
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 60 systemctl restart "$1" >/dev/null 2>&1 || true
     else
-        printf '\033[1;38;5;203m✗ OFFLINE\033[0m\n' >&2
-        warn "Service $1 is not active — check 'systemctl status $1'."
+        systemctl restart "$1" >/dev/null 2>&1 || true
     fi
+    local _i
+    for _i in $(seq 1 10); do
+        if systemctl is-active --quiet "$1" 2>/dev/null; then
+            printf '\033[1;38;5;48m✔ ACTIVE\033[0m\n' >&2
+            return 0
+        fi
+        sleep 1
+    done
+    printf '\033[1;38;5;203m✗ OFFLINE\033[0m\n' >&2
+    warn "Service $1 is not active after 10s — check 'systemctl status $1'."
+    return 1
 }

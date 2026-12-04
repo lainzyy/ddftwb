@@ -19,6 +19,8 @@ theme_item "7" "HAProxy Front Door"
 theme_item "8" "Update Certificate"
 theme_item "9" "Telegram Settings"
 theme_item "10" "Update AutoVPN-Pro"
+theme_item "11" "Change Server DNS"
+theme_item "12" "Torrent Support (Enable/Disable)"
 theme_item "x" "Back to main menu"
 theme_footer
 read -rp "$(echo -e "${GOLD}Select option: ${NC}")" opt
@@ -32,19 +34,10 @@ case $opt in
 6) bash "$DIR/limits.sh" ;;
 7) bash "$DIR/haproxy.sh" ;;
 8) bash "$DIR/cert-renew.sh" ;;
-9)
-clear
-echo "Telegram settings live in /etc/vpn/telegram.conf (BOT_TOKEN, CHAT_ID)."
-echo "Edit the file, then restart the bot:"
-echo "  systemctl restart autovpn-telegram"
-echo ""
-echo "Open the bot in Telegram and press /start, or notifications"
-echo "will fail with 'chat not found'."
-echo ""
-pause
-exec menu
-;;
+9) bash "$DIR/telegram-setup.sh" ;;
 10) bash "$DIR/update.sh" ;;
+11) bash "$DIR/dns-change.sh" ;;
+12) bash "$DIR/torrent.sh" ;;
 x) exec menu ;;
 *) echo "Invalid option!"; sleep 1; exec tools-menu ;;
 esac

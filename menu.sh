@@ -206,7 +206,7 @@ echo -e " ${MAGENTA}❮${GOLD}19${MAGENTA}❯${NC} ${WHITE}ANYTLS${NC}       ${M
 echo -e " ${MAGENTA}❮${GOLD}21${MAGENTA}❯${NC} ${WHITE}MIERU${NC}        ${MAGENTA}❮${GOLD}22${MAGENTA}❯${NC} ${WHITE}TUIC${NC}"
 echo -e " ${MAGENTA}❮${GOLD}23${MAGENTA}❯${NC} ${WHITE}IKEV2${NC}        ${MAGENTA}❮${GOLD}24${MAGENTA}❯${NC} ${WHITE}DNS BOOST${NC}"
 echo -e " ${MAGENTA}❮${GOLD}25${MAGENTA}❯${NC} ${WHITE}REALITY${NC}       ${MAGENTA}❮${GOLD}26${MAGENTA}❯${NC} ${WHITE}SLIPSTREAM${NC}"
-echo -e " ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
+echo -e " ${MAGENTA}❮${GOLD}27${MAGENTA}❯${NC} ${WHITE}MANAGE SERVICES${NC}    ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
 theme_end
 
 theme_footer
@@ -255,6 +255,7 @@ case $menu in
 24) run_submenu m-dnsboost ;;
 25) run_submenu m-reality ;;
 26) run_submenu m-slipstream ;;
+27) bash /etc/autoscriptvpn/tools/services.sh ;;
 x) exit 0 ;;
 *)
 echo -e "${RED}Invalid menu!${NC}"

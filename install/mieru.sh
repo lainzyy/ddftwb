@@ -56,6 +56,23 @@ systemctl enable --now systemd-timesyncd 2>/dev/null || true
 
 systemctl stop mita >/dev/null 2>&1 || true
 
+# The mita service runs as User=mita / Group=mita (see the .deb's
+# unit file). The .deb's postinst normally creates that user, but
+# if it is ever missing (deleted, or a reinstall that skipped the
+# postinst) systemd fails every start with 217/USER and the
+# service stays down — the config files are left owned by the
+# orphaned UID 1001. Recreate the user/group here (UID/GID 1001
+# to match the existing file ownership) and fix ownership, so a
+# missing user can never silently kill Mieru again.
+if ! getent group mita >/dev/null 2>&1; then
+    groupadd --system --gid 1001 mita 2>/dev/null || groupadd --system mita 2>/dev/null || true
+fi
+if ! getent passwd mita >/dev/null 2>&1; then
+    useradd --system --uid 1001 --gid mita --home-dir /nonexistent --shell /usr/sbin/nologin mita 2>/dev/null \
+        || useradd --system --gid mita --home-dir /nonexistent --shell /usr/sbin/nologin mita 2>/dev/null || true
+fi
+chown -R mita:mita /etc/mita /var/lib/mita 2>/dev/null || true
+
 step "Downloading Mieru (mita) binary..."
 MI_VER="3.40.0"
 if [[ "$ARCH" == "amd64" ]]; then

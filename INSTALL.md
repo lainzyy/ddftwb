@@ -160,10 +160,11 @@ The Web UI is installed at `https://<your-domain>/panel/`
    **chat ID** (a number).
 3. During the install you are asked for the token and the chat ID.
    They are stored in `/etc/vpn/telegram.conf` (mode 600). To set or
-   change them later, edit that file and restart the bot:
-   ```bash
-   systemctl restart autovpn-telegram
-   ```
+   change them later, use the menu instead of editing the file:
+   menu → `8` (TOOLS) → `9` (Telegram Settings). It prompts for the
+   token and chat ID, saves them, enables and starts the bot, and
+   verifies it is ACTIVE. (Editing `/etc/vpn/telegram.conf` by hand
+   and running `systemctl restart autovpn-telegram` still works.)
 4. **Open the bot in Telegram and press `/start`.** This is required:
    until you do, Telegram answers "chat not found" and no notification
    or button can reach you. `/start` is the only command — everything
@@ -440,7 +441,45 @@ which forwards to the Xray SOCKS inbound on 127.0.0.1:10808
   speed gain is NOT tested live yet — add the NS record first,
   then test from a phone.
 
-## 8. Troubleshooting
+## 8. New in v2.38 — DNS, Torrent, Services, Install Resume
+
+### Change Server DNS (Tools → `11`)
+Pick a resolver from a numbered list: AdGuard Ad Blocking
+(94.140.14.14 / 94.140.15.15), AdGuard Family Protection
+(94.140.14.15 / 94.140.15.16), Cloudflare (1.1.1.1), Google
+(8.8.8.8), Quad9 (9.9.9.9), or a Custom DNS (type one or two IPv4
+addresses). The choice is saved in `/etc/vpn/dns.conf` and applied
+to the server itself (via systemd-resolved) and to the DNS pushed to
+VPN clients (WireGuard peer configs and OpenVPN). With an AdGuard
+preset, everyone connected to the server gets ad-blocking. Connected
+clients must reconnect (WireGuard: re-import the updated config;
+OpenVPN: reconnect) to pick up the new DNS. New WireGuard accounts
+use the saved DNS automatically.
+
+### Torrent Support toggle (Tools → `12`)
+Enable or disable torrent downloading. When disabled, iptables rules
+(tagged `autovpn-torrent-block`) block the BitTorrent ports
+6881–6889 and the BitTorrent handshake for VPN clients. The setting
+is saved in `/etc/vpn/torrent.conf` and survives reboot. Note: this
+is best-effort filtering — encrypted/obfuscated torrent traffic
+cannot be fully blocked by port/string rules.
+
+### Manage Services (main menu → `27`)
+Every service is listed numbered with its real ONLINE/OFFLINE
+state. Pick one to restart it, disable it (stop + disable), or
+enable + start it. Disabling the web UI asks for confirmation first,
+since the panel stops with it.
+
+### Install Resume
+If the installer stops mid-way (SSH drops, reboot, Ctrl-C), just run
+`./setup.sh` again — it resumes where it left off. Completed modules
+are skipped; only failed or never-run steps run again. Progress is
+tracked in `/etc/vpn/install-state`. To start over from scratch
+instead, run `./setup.sh --force`. The end-of-install table now lists
+every service with its real ACTIVE/OFFLINE state, so a failed service
+is visible immediately.
+
+## 9. Troubleshooting
 
 ### The menu shows `(unknown)` for ISP
 The ISP lookup tries five free APIs with short timeouts and caches the

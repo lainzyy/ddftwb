@@ -14,6 +14,10 @@
 #   - service config files are installed 644 (services running as
 #     DynamicUser cannot read 600 files).
 #   - any `read` under `set -e` must end with `|| true`.
+#   - v2.38 resume: run_module() records each module DONE/FAILED in
+#     /etc/vpn/install-state (see install/common.sh). Re-running
+#     ./setup.sh skips DONE steps and retries the rest; use
+#     ./setup.sh --force (or --reinstall) to start over from scratch.
 # ==========================================================
 
 set -u
@@ -25,7 +29,38 @@ cd "$SCRIPT_DIR" || exit 1
 source "$SCRIPT_DIR/install/common.sh"
 source "$SCRIPT_DIR/theme.sh"
 
-echo "" > /root/log-install.txt 2>/dev/null || true
+# ---------- resume / --force (v2.38) ----------
+# First argument only: --force / --reinstall ignores the install
+# state file and runs every module again. Anything else is ignored
+# with a warning — the install still resumes, it never aborts on a
+# typo here.
+INSTALL_RESUME=1
+INSTALL_FORCE=0
+case "${1:-}" in
+    --force|--reinstall)
+        INSTALL_FORCE=1
+        INSTALL_RESUME=0
+        ;;
+    --help|-h)
+        echo "Usage: ./setup.sh [--force|--reinstall]"
+        echo "  (no argument)  Resume a previous install: completed steps"
+        echo "                 are skipped, failed / missing steps run."
+        echo "  --force        Ignore the install state and run every"
+        echo "                 module again from scratch."
+        exit 0
+        ;;
+    "")
+        ;;
+    *)
+        warn "Unknown argument '$1' (only --force / --reinstall are supported); continuing in resume mode."
+        ;;
+esac
+
+# Append a run header instead of truncating: on a resumed run the
+# previous run's log still holds the failure that made the user
+# re-run, and wiping it destroyed the only evidence. run_with_progress
+# appends each step's full output below this header.
+{ printf '\n===== AutoVPN-Pro setup run %s =====\n' "$(date -u +%FT%TZ)"; } >> /root/log-install.txt 2>/dev/null || true
 start_time=$(date +%s)
 
 # ---------- root check ----------
@@ -45,6 +80,24 @@ theme_banner "INSTALLATION"
 echo ""
 step "AutoVPN-Pro installer starting."
 step "Repository: $REPO_URL"
+
+# ---------- resume banner (v2.38) ----------
+# Shown up front so the user knows immediately whether this run is
+# resuming or starting over — not halfway through the module list.
+if [[ "$INSTALL_FORCE" == "1" ]]; then
+    step "Full reinstall requested (--force): ignoring previous install state, every module will run again."
+elif [[ -f "$INSTALL_STATE_FILE" ]]; then
+    RESUMED_DONE="$(install_state_count_done)"
+    if (( RESUMED_DONE > 0 )); then
+        echo ""
+        echo "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        echo "  Previous install found — resuming, skipping $RESUMED_DONE completed step(s)."
+        echo "  Steps that failed or never ran will run now."
+        echo "  To start over from scratch instead: ./setup.sh --force"
+        echo "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        echo ""
+    fi
+fi
 
 # ---------- server detection (architecture + cloud) ----------
 # Detect the CPU architecture and the cloud provider up front, so the
@@ -94,21 +147,50 @@ ln -fs /usr/share/zoneinfo/UTC /etc/localtime 2>/dev/null || true
 # looked stuck (it fooled a real install). Now run_with_progress shows
 # a live spinner with the last apt line, so the user always sees what
 # is being installed; the full apt output is kept in /root/log-install.txt.
-run_with_progress "Updating package lists" apt update -y \
-    || warn "apt update failed; continuing."
-run_with_progress "Base packages" apt install -y curl wget git screen unzip bzip2 gzip coreutils python3 \
-    python3-pip iptables iptables-persistent netfilter-persistent vnstat \
-    openssl jq socat cron lsof gnupg ca-certificates qrencode \
-    resolvconf || warn "Some base packages failed to install."
+# v2.38: resumable — once the base packages install cleanly the step
+# is recorded DONE in the install state and a later run skips both
+# apt calls. A failed run is recorded FAILED and retried next time.
+if install_state_is_done base-packages; then
+    step "Base packages already installed — skipping (resume)."
+else
+    run_with_progress "Updating package lists" apt update -y \
+        || warn "apt update failed; continuing."
+    if run_with_progress "Base packages" apt install -y curl wget git screen unzip bzip2 gzip coreutils python3 \
+        python3-pip iptables iptables-persistent netfilter-persistent vnstat \
+        openssl jq socat cron lsof gnupg ca-certificates qrencode \
+        resolvconf; then
+        install_state_set base-packages DONE
+    else
+        warn "Some base packages failed to install."
+        install_state_set base-packages FAILED
+    fi
+fi
 
 # ---------- domain ----------
+# v2.38: resumable where safe. setup_domain() / setup_slowdns_domain()
+# already reuse a saved value instead of asking again, but calling
+# them unconditionally still rewrote the files and re-prompted when
+# a value was missing. Now they run only when the value is actually
+# missing: /etc/xray/domain for the main domain, NS_DOMAIN in
+# /etc/vpn/slowdns.conf for the SlowDNS NS domain. A saved value is
+# reused as-is and printed, with no prompt.
 clear
 theme_banner "DOMAIN SETUP"
 echo ""
-domain="$(setup_domain)"
+domain="$(cat /etc/xray/domain 2>/dev/null | tr -d '[:space:]')"
+if [[ -z "$domain" ]]; then
+    domain="$(setup_domain)"
+else
+    step "Using saved domain: $domain"
+fi
 step "Domain set: $domain"
 echo ""
-ns_domain="$(setup_slowdns_domain)"
+ns_domain="$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)"
+if [[ -z "$ns_domain" ]]; then
+    ns_domain="$(setup_slowdns_domain)"
+else
+    step "Using saved SlowDNS NS domain: $ns_domain"
+fi
 step "SlowDNS NS domain set: $ns_domain"
 step "Remember: add an NS record at your DNS provider: $ns_domain NS -> $domain"
 sleep 1
@@ -128,7 +210,9 @@ read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || t
 chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 # Total module count for the numbered progress headers. Web UI and
 # Telegram are optional, so count only the ones actually enabled.
-MODULE_TOTAL=19
+# 20 base modules (the 19 below HAProxy plus Account Limits at the
+# end) + 1 each for Web UI / Telegram when enabled.
+MODULE_TOTAL=20
 [[ "$INSTALL_WEBUI" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 [[ "$INSTALL_TELEGRAM" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
@@ -271,11 +355,22 @@ print_svc() {  # print_svc UNIT LABEL — live ✔ ACTIVE / ✗ OFFLINE
         printf '  %-44s \033[1;38;5;203m✗ OFFLINE\033[0m\n' "$label"
     fi
 }
+# Mieru: `mita status` is the truth — same check menu.sh uses, since
+# the mita systemd state alone can mislead. Falls back to the
+# systemctl check when `mita status` says nothing.
+print_svc_mieru() {
+    if mita status 2>/dev/null | grep -qi "RUNNING"; then
+        printf '  %-44s \033[1;38;5;48m✔ ACTIVE\033[0m\n' "Mieru (obfuscated)"
+    else
+        print_svc mita "Mieru (obfuscated)"
+    fi
+}
 print_svc xray "Xray (VMess/VLESS/Trojan/Shadowsocks)"
 print_svc nginx "Nginx"
 print_svc dropbear "Dropbear (SSH)"
 print_svc dropbear-ws "SSH WS (Dropbear WebSocket)"
 print_svc stunnel-ws "SSH WSS (Stunnel WebSocket)"
+print_svc stunnel4 "stunnel (raw SSH over TLS)"
 print_svc haproxy "HAProxy (front door)"
 print_svc wg-quick@wg0 "WireGuard"
 print_svc openvpn-server@server "OpenVPN"
@@ -283,10 +378,33 @@ print_svc zivpn "UDP ZiVPN"
 print_svc udp-custom "UDP Custom"
 print_svc udpgw "BadVPN UDPGW"
 print_svc slowdns "SlowDNS (DNSTT)"
+print_svc slowdns2 "SlowDNS 2 (DNSTT v2dns, DNS Boost)"
+print_svc dns-router "DNS Boost router (UDP 5300)"
+print_svc slipstream "Slipstream (QUIC over DNS)"
 print_svc hysteria-server "Hysteria2 (QUIC/UDP 443)"
 print_svc sing-box "AnyTLS (sing-box, TCP 443)"
-echo -e "  Web UI              : ${INSTALL_WEBUI}"
-echo -e "  Telegram Bot        : ${INSTALL_TELEGRAM}"
+print_svc juicity-server "Juicity (QUIC/UDP 8443)"
+print_svc_mieru
+print_svc sing-box "TUIC (shares sing-box with AnyTLS)"
+print_svc strongswan-starter "IKEv2/IPsec (StrongSwan)"
+# No systemd unit of their own: VLESS Reality, mKCP and XHTTP-H3 are
+# inbounds inside Xray, so their line mirrors Xray's live state and
+# says so — a separate check would be inventing a service.
+print_svc xray "VLESS Reality (in Xray, TCP 8443)"
+print_svc xray "mKCP + XHTTP-H3 (in Xray)"
+# Web UI / Telegram used to print just "y"/"n" — "y" even when the
+# service had failed to start. Now they show the live service state
+# when installed, and "not installed" when skipped.
+if [[ "$INSTALL_WEBUI" == "y" ]]; then
+    print_svc autovpn-webui "Web UI (Flask panel)"
+else
+    printf '  %-44s %s\n' "Web UI (Flask panel)" "not installed"
+fi
+if [[ "$INSTALL_TELEGRAM" == "y" ]]; then
+    print_svc autovpn-telegram "Telegram Bot"
+else
+    printf '  %-44s %s\n' "Telegram Bot" "not installed"
+fi
 echo ""
 echo -e " Installation time   : $(( elapsed / 60 )) minutes $(( elapsed % 60 )) seconds"
 echo ""
@@ -295,6 +413,7 @@ if [[ ${#FAILED_MODULES[@]} -gt 0 ]]; then
     warn "These modules failed (the menu was still installed):"
     for m in "${FAILED_MODULES[@]}"; do echo "  - $m"; done
     echo "Re-run the matching install/<module>.sh script to retry one."
+    echo "Or just re-run ./setup.sh — it resumes and retries only the failed steps."
     echo ""
 fi
 theme_footer

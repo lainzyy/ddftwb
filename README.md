@@ -45,11 +45,21 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | XHTTP-H3    | VLESS over XHTTP stream-one + HTTP/3 (QUIC) on UDP 16493, `v2rayNG / v2rayN / Hiddify` |
 | UDP Tunnel  | UDP Custom, ZIVPN UDP, BadVPN UDPGW                                                         |
 | HAProxy     | Internal front door: SNI routing on 443, path routing on 80                                |
-| Management  | Backup, Domain Manager, Speedtest, Service Checker, Usage Monitoring (GB per user), One-command Update, Telegram Notifications (limits & expiry) |
+| Management  | Backup, Domain Manager, Speedtest, Service Checker, Usage Monitoring (GB per user), One-command Update, Telegram Notifications (limits & expiry), Manage Services (restart/disable any service), Change Server DNS (incl. ad-blocking AdGuard), Torrent Support toggle, Install Resume |
 | Web UI      | Full control online: users, limits, UUID edit, services, online users, usage, tools         |
 | Telegram    | Interactive bot (inline buttons only): users, limits, renew, delete, UUID edit, services    |
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
+
+## v2.38 — new in this version
+
+- **Telegram bot setup from the menu** (Tools → `9` Telegram Settings): enter the bot token (from @BotFather) and chat ID (from @userinfobot) right in the menu — no file editing. It writes `/etc/vpn/telegram.conf`, enables and starts the bot, and reminds you to press `/start` on the bot.
+- **Change Server DNS** (Tools → `11`): a numbered list of preset resolvers — AdGuard Ad Blocking (94.140.14.14), AdGuard Family Protection, Cloudflare (1.1.1.1), Google (8.8.8.8), Quad9 (9.9.9.9) — plus a Custom DNS entry. The choice is saved in `/etc/vpn/dns.conf` and applied to the server itself and to the DNS pushed to VPN clients (WireGuard peer configs, OpenVPN), so everyone connected gets ad-blocking when an AdGuard preset is chosen. New WireGuard accounts use the saved DNS automatically.
+- **Torrent Support toggle** (Tools → `12`): enable or disable torrent downloading. When disabled, iptables rules (tagged `autovpn-torrent-block`) block the BitTorrent ports 6881–6889 and the BitTorrent handshake for VPN clients. Best-effort filtering: encrypted/obfuscated torrent traffic cannot be fully blocked this way. The setting is saved in `/etc/vpn/torrent.conf` and survives reboot.
+- **Install Resume**: re-running `./setup.sh` after an interrupted install resumes where it left off — completed modules are skipped, only failed or never-run steps run again. Progress is tracked in `/etc/vpn/install-state`. Use `./setup.sh --force` to start over from scratch.
+- **Install UX polish**: apt steps are time-bounded (no more silent hangs), the spinner always shows its label, service activation is polled instead of checked once (no false OFFLINE), and the end-of-install table lists every service with its real ACTIVE/OFFLINE state (including stunnel4, slowdns2, dns-router, Slipstream, Juicity, Mieru, IKEv2, Reality, TUIC, mKCP/XHTTP-H3).
+- **Manage Services** (main menu → `27`): every service listed numbered with its real ONLINE/OFFLINE state; pick one to restart it, disable it (stop + disable), or enable + start it.
+- **Mieru fixed**: the `mita` service was down because its system user had been deleted (systemd 217/USER) and the live config had no users. The installer now recreates the `mita` user/group if missing, and the live server was repaired (user recreated, config rebuilt from `/etc/mieru/users.db`, proxy RUNNING on TCP 9443).
 
 Open the menu any time after installation:
 
