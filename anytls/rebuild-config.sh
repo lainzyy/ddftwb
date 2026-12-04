@@ -62,6 +62,7 @@ jq -n --argjson anytls_users "$ANYTLS_USERS_JSON" --argjson tuic_users "$TUIC_US
       heartbeat: "10s",
       tls: {
         enabled: true,
+        alpn: ["h3"],
         certificate_path: "/etc/xray/cert.crt",
         key_path: "/etc/xray/private.key"
       }

@@ -34,6 +34,7 @@ jq -n --argjson tuic_users "$TUIC_USERS_JSON" '{
       heartbeat: "10s",
       tls: {
         enabled: true,
+        alpn: ["h3"],
         certificate_path: "/etc/xray/cert.crt",
         key_path: "/etc/xray/private.key"
       }

@@ -214,7 +214,7 @@ ensure_panel_location
 # went OFFLINE with "Address already in use" (nginx had grabbed 80/443).
 # During a fresh install HAProxy is not enabled yet, so this is a no-op.
 if systemctl is-enabled haproxy 2>/dev/null | grep -q '^enabled'; then
-    sed -i 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl;/listen 127.0.0.1:10443 ssl;/; s/listen \[::\]:443 ssl;/listen [::1]:10443 ssl;/' \
+    sed -i 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl http2;/listen 127.0.0.1:10443 ssl http2;/; s/listen \[::\]:443 ssl http2;/listen [::1]:10443 ssl http2;/' \
         /etc/nginx/conf.d/xray.conf
 fi
 # Regenerating config.json from the template wipes every V2Ray user

@@ -441,7 +441,37 @@ which forwards to the Xray SOCKS inbound on 127.0.0.1:10808
   speed gain is NOT tested live yet — add the NS record first,
   then test from a phone.
 
-## 8. New in v2.38 — DNS, Torrent, Services, Install Resume
+## 8. New in v2.39 — gRPC HTTP/2 fix, TUIC test user
+
+### V2Ray gRPC fixed
+gRPC (VMess/VLESS/Trojan/Shadowsocks over gRPC on port 443) did
+not work on any client. Root cause: the nginx TLS listener had
+no HTTP/2 enabled, so it never negotiated h2 and gRPC — which
+requires HTTP/2 — could not start. The client TLS handshake
+failed outright when it offered h2 only, and no gRPC request
+ever reached nginx (zero entries in the access log). Fixed by
+adding `http2` to the TLS listen lines in the nginx template
+(`config/xray.conf`: `listen 443 ssl http2;`) and to the
+port-move sed commands in `install/xray.sh` and
+`tools/haproxy.sh` (enable and disable, both directions), so
+the fix survives a reinstall and a HAProxy disable/enable
+cycle. Note: this nginx is 1.24.0 (Ubuntu), so the `ssl http2`
+listen-parameter syntax applies — the `http2 on;` directive
+only exists in nginx 1.25.1+. Verified end-to-end with a real
+Xray client: VLESS-gRPC returns HTTP 200, and the server
+access log shows `[vless-grpc >> direct]`.
+
+### TUIC test user restored
+The TUIC test user `abdo` was missing from
+`/etc/sing-box/tuic-users.db` (only `abdelrahman` was present),
+so the TUIC link handed out for testing could never
+authenticate. The user was re-created on the live server with
+the same UUID/password as the link already given, and the
+sing-box config was rebuilt — the link now works. The
+`tuic/add-tuic.sh` script itself was correct; the user had
+simply never been created.
+
+## 9. New in v2.38 — DNS, Torrent, Services, Install Resume
 
 ### Change Server DNS (Tools → `11`)
 Pick a resolver from a numbered list: AdGuard Ad Blocking

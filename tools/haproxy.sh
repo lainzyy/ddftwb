@@ -160,7 +160,7 @@ enable() {
     regen || exit 1
     # Move Nginx off the public ports first.
     if [[ -f /etc/nginx/conf.d/xray.conf ]]; then
-        sed -i 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl;/listen 127.0.0.1:10443 ssl;/; s/listen \[::\]:443 ssl;/listen [::1]:10443 ssl;/' \
+        sed -i 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl http2;/listen 127.0.0.1:10443 ssl http2;/; s/listen \[::\]:443 ssl http2;/listen [::1]:10443 ssl http2;/' \
             /etc/nginx/conf.d/xray.conf
     fi
     # The stock default.conf also binds :80 (default_server) and would
@@ -196,7 +196,7 @@ disable() {
     # Restore the stock default.conf if enable() moved it aside.
     [ -f /etc/nginx/conf.d/default.conf.disabled ] && mv /etc/nginx/conf.d/default.conf.disabled /etc/nginx/conf.d/default.conf
     if [[ -f /etc/nginx/conf.d/xray.conf ]]; then
-        sed -i 's/listen 127.0.0.1:10080;/listen 80;/; s/listen \[::1\]:10080;/listen [::]:80;/; s/listen 127.0.0.1:10443 ssl;/listen 443 ssl;/; s/listen \[::1\]:10443 ssl;/listen [::]:443 ssl;/' \
+        sed -i 's/listen 127.0.0.1:10080;/listen 80;/; s/listen \[::1\]:10080;/listen [::]:80;/; s/listen 127.0.0.1:10443 ssl http2;/listen 443 ssl http2;/; s/listen \[::1\]:10443 ssl http2;/listen [::]:443 ssl http2;/' \
             /etc/nginx/conf.d/xray.conf
     fi
     nginx -t >/dev/null 2>&1 || { echo "Nginx config test failed."; exit 1; }

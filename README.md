@@ -51,6 +51,11 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.39 — new in this version
+
+- **V2Ray gRPC fixed**: gRPC (VMess/VLESS/Trojan/Shadowsocks over gRPC on port 443) did not work on any client. Root cause: the nginx TLS listener had no HTTP/2 enabled, so it never negotiated h2 and gRPC — which requires HTTP/2 — could not start. Fixed by adding `http2` to the TLS listen lines in the nginx template (`config/xray.conf`) and to the port-move sed commands in `install/xray.sh` and `tools/haproxy.sh` (enable/disable both directions). Verified end-to-end with a real Xray client: VLESS-gRPC returns HTTP 200, and the server access log shows `[vless-grpc >> direct]`.
+- **TUIC test user restored**: the TUIC test user `abdo` was missing from `/etc/sing-box/tuic-users.db` (only `abdelrahman` was present), so the TUIC link handed out for testing could never authenticate. The user was re-created on the live server with the same UUID/password as the link already given, and the sing-box config was rebuilt — the link now works. (The `tuic/add-tuic.sh` script itself was correct; the user had simply never been created.)
+
 ## v2.38 — new in this version
 
 - **Telegram bot setup from the menu** (Tools → `9` Telegram Settings): enter the bot token (from @BotFather) and chat ID (from @userinfobot) right in the menu — no file editing. It writes `/etc/vpn/telegram.conf`, enables and starts the bot, and reminds you to press `/start` on the bot.
