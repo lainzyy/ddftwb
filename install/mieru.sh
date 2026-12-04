@@ -118,9 +118,32 @@ EOF
     rm -f /tmp/mita.json
 fi
 
-systemctl enable mita 2>/dev/null || true
-systemctl start mita 2>/dev/null || true
-mita start 2>/dev/null || true
-
+# Start the daemon first, THEN start the server, then verify.
+# `mita start` is a runtime RPC command: it tells the running
+# daemon to start the proxy server, but the "started" state does
+# not survive a daemon restart. The old order ran `mita start`
+# and then enable_service (which does `systemctl restart mita`),
+# so the restart wiped the started state and the server ended
+# up STOPPED with no listener on :9443 — even though the daemon
+# was up and the install reported success (found live on a fresh
+# Hostinger install, v2.44). So the start must come AFTER the
+# final daemon (re)start, and the listener must be verified.
+# Portable: only the `mita` CLI and the :9443 listener are used
+# — no provider or architecture assumptions.
 enable_service mita
+_MI_OK=0
+for _i in 1 2 3; do
+    mita start 2>/dev/null || true
+    sleep 2
+    if ss -tln 2>/dev/null | grep -q ':9443 '; then
+        _MI_OK=1
+        break
+    fi
+done
+if (( _MI_OK == 0 )); then
+    warn "Mieru server is not listening on TCP 9443 after 3 attempts. mita status:"
+    mita status 2>&1 | head -5 >&2 || true
+    warn "If there are no users yet, add one first (Mieru needs at least one user to listen), then run 'mita start'."
+    exit 1
+fi
 ok "Mieru installed ($MI_VER_OUT). TCP port 9443 | Users: /etc/mieru/users.db"

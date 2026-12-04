@@ -69,5 +69,45 @@ if [[ -f /etc/default/stunnel4 ]]; then
     grep -q '^ENABLED=1' /etc/default/stunnel4 2>/dev/null || printf 'ENABLED=1\n' >> /etc/default/stunnel4
 fi
 
+# ---------- wait for the certificate, then start stunnel ----------
+# stunnel reads the cert at startup. On a fresh install the Let's
+# Encrypt cert is issued by the Xray module (which runs before
+# this one), but the issue can be slow or retried, and the stunnel4
+# package's own postinst also tries to start the service the moment
+# it is installed — before the cert exists. A start with a missing
+# cert fails ("SSL_CTX_use_certificate_chain_file: No such file or
+# directory") and is never retried, leaving SSH-over-TLS dead while
+# the install reports success (found live on a fresh Hostinger
+# install, v2.44). So: wait for the cert, then start, then VERIFY
+# the listener. Portable: only the cert paths and the loopback
+# listener are used — no provider or architecture assumptions.
+CERT_WAIT=0
+while [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; do
+    if (( CERT_WAIT >= 60 )); then
+        warn "Let's Encrypt cert (/etc/xray/cert.crt) did not appear after 60s — stunnel cannot start without it. Fix the cert (tools/cert-renew.sh), then run 'systemctl restart stunnel4'."
+        exit 1
+    fi
+    sleep 2
+    CERT_WAIT=$(( CERT_WAIT + 2 ))
+done
+
 enable_service stunnel4
+# Verify the listener — the service can report active while the
+# proxy is not actually bound (stale pid, start race, or a cert
+# that appeared after the restart). Retry a few times before
+# declaring failure, so a transient race does not leave
+# SSH-over-TLS silently dead.
+_ST_OK=0
+for _i in 1 2 3; do
+    if ss -tln 2>/dev/null | grep -q '127.0.0.1:10444'; then
+        _ST_OK=1
+        break
+    fi
+    sleep 2
+    systemctl restart stunnel4 >/dev/null 2>&1 || true
+done
+if (( _ST_OK == 0 )); then
+    warn "stunnel4 is not listening on 127.0.0.1:10444 after 3 attempts — SSH over TLS will not work. Check 'systemctl status stunnel4' and 'journalctl -u stunnel4'."
+    exit 1
+fi
 ok "stunnel installed: 127.0.0.1:10444 (TLS) -> Dropbear 127.0.0.1:109 (raw SSH)."
