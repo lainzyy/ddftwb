@@ -51,6 +51,10 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.42 — new in this version
+
+- **Install can no longer stall on a terminal read**: every command run through `run_with_progress` now gets stdin from `/dev/null`. Root cause of the fresh-install stall: GNU `timeout` runs its command in a background process group, and a background process that reads from the terminal gets SIGTTIN and stops (state `T`) — on a fresh Hostinger install the Base packages step stalled twice at "Processing triggers for libc-bin" with `apt` sitting stopped and load 0.00, diagnosed live on the server (`ps` showed apt in state `T`, wchan `do_signal_stop`, in a different process group than the foreground `tee`). With stdin from `/dev/null` no read can ever block or stop the install. The stuck install was recovered by killing the stopped `apt`/`timeout` and running `dpkg --configure -a`.
+
 ## v2.41 — new in this version
 
 - **Install output is live now**: `run_with_progress` no longer hides the command behind a braille spinner — it streams the command's real output to the terminal as it happens (which package is downloading, what is being unpacked, ...), so the user always sees the actual operations instead of a lone step label. The full output is still saved to `/root/log-install.txt`, and the step still ends with a ✔/✗ summary line with the elapsed time. The spinner is gone because on the user's phone terminal it rendered as a garbled wall of repeated "Base packages —" lines and hid the real progress, so a slow step looked stuck.

@@ -43,6 +43,13 @@ err()  { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 # v2.41: apt/apt-get run with DEBIAN_FRONTEND=noninteractive, so a
 # debconf prompt (iptables-persistent asking to save rules) can never
 # hang the install waiting for an answer nobody can see.
+# v2.42: stdin is /dev/null for every command. `timeout` runs its
+# command in a background process group, and a background process that
+# reads from the terminal gets SIGTTIN and stops (state T, wchan
+# do_signal_stop) — that is exactly how the Base packages step stalled
+# twice on a fresh Hostinger install, at "Processing triggers for
+# libc-bin", with apt sitting in state T and load 0.00. With stdin
+# from /dev/null no read can ever block or stop the install.
 INSTALL_LOG="${INSTALL_LOG:-/root/log-install.txt}"
 AUTOVPN_APT_TIMEOUT="${AUTOVPN_APT_TIMEOUT:-900}"
 run_with_progress() {
@@ -64,20 +71,22 @@ run_with_progress() {
     if [[ -t 2 ]]; then
         # Interactive: stream the command's real output live and tee
         # a copy to the temp log. PIPESTATUS[0] is the command's exit
-        # code (tee's is PIPESTATUS[1]).
+        # code (tee's is PIPESTATUS[1]). stdin is /dev/null (see the
+        # v2.42 note in the header comment): a background process
+        # that reads from the terminal gets SIGTTIN and stops.
         if (( cmd_timeout > 0 )); then
-            timeout "$cmd_timeout" "$@" 2>&1 | tee "$tmp" >&2
+            timeout "$cmd_timeout" "$@" < /dev/null 2>&1 | tee "$tmp" >&2
             rc=${PIPESTATUS[0]}
         else
-            "$@" 2>&1 | tee "$tmp" >&2
+            "$@" < /dev/null 2>&1 | tee "$tmp" >&2
             rc=${PIPESTATUS[0]}
         fi
     else
         # Non-tty (piped / nohup): run quietly to the temp log.
         if (( cmd_timeout > 0 )); then
-            timeout "$cmd_timeout" "$@" >"$tmp" 2>&1
+            timeout "$cmd_timeout" "$@" < /dev/null >"$tmp" 2>&1
         else
-            "$@" >"$tmp" 2>&1
+            "$@" < /dev/null >"$tmp" 2>&1
         fi
         rc=$?
     fi
