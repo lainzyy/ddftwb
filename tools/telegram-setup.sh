@@ -76,7 +76,13 @@ echo ""
 
 # ---------- ask for the token ----------
 while true; do
-    read -rp "Bot Token (from @BotFather): " new_token
+    # read fails on EOF — with no terminal nobody can answer, so fail
+    # fast instead of spinning forever (same class of bug as the Web
+    # UI password prompt loop fixed in v2.43).
+    if ! read -rp "Bot Token (from @BotFather): " new_token; then
+        theme_err "No input (stdin is closed). Run this from a terminal."
+        exit 1
+    fi
     if [[ -z "$new_token" ]]; then
         new_token="$BOT_TOKEN"
     fi
@@ -93,7 +99,10 @@ done
 
 # ---------- ask for the chat ID ----------
 while true; do
-    read -rp "Chat ID (from @userinfobot): " new_chat
+    if ! read -rp "Chat ID (from @userinfobot): " new_chat; then
+        theme_err "No input (stdin is closed). Run this from a terminal."
+        exit 1
+    fi
     if [[ -z "$new_chat" ]]; then
         new_chat="$CHAT_ID"
     fi

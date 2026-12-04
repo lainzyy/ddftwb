@@ -29,6 +29,22 @@ set -u
 # on a fresh Hostinger install with no visible progress.
 export DEBIAN_FRONTEND=noninteractive
 
+# Never let a dpkg conffile prompt hang the install either: when a
+# package ships a config the script already rewrote (e.g. the
+# haproxy.cfg the HAProxy module generates), dpkg asks which version
+# to keep — with stdin from /dev/null the answer is EOF and the
+# install aborts. Force dpkg to keep the installed (script-managed)
+# version without asking. (v2.43: this blocked the Web UI
+# dependencies install on a fresh Hostinger run, after the HAProxy
+# module had rewritten haproxy.cfg.)
+mkdir -p /etc/apt/apt.conf.d
+cat > /etc/apt/apt.conf.d/99-autovpn-pro <<'APTEOF'
+Dpkg::Options {
+   "--force-confdef";
+   "--force-confold";
+};
+APTEOF
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR" || exit 1
 

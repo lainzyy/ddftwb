@@ -184,7 +184,12 @@ setup_domain() {
         step "Using saved domain: $domain"
     fi
     while [[ -z "$domain" ]]; do
-        read -rp "Enter your domain: " domain >&2
+        # read fails (non-zero) on EOF — with no terminal that means
+        # nobody can answer, so fail fast instead of spinning forever.
+        if ! read -rp "Enter your domain: " domain >&2; then
+            err "No domain given and no terminal to ask on (stdin is closed). Write the domain to /root/domain and re-run."
+            return 1
+        fi
         domain=$(printf '%s' "$domain" | tr -d '[:space:]')
         [[ -z "$domain" ]] && err "Domain must not be empty."
     done

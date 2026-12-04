@@ -29,12 +29,25 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
     WEBUI_USER="admin"
     read -rp "Web UI admin username [admin]: " _u || true
     [[ -n "$_u" ]] && WEBUI_USER="$_u"
-    WEBUI_PASS=""
-    while [[ -z "$WEBUI_PASS" ]]; do
-        read -rsp "Web UI admin password: " WEBUI_PASS || true
-        echo "" >&2
-        [[ -z "$WEBUI_PASS" ]] && err "Password must not be empty."
-    done
+    # Password: WEBUI_PASS env wins; on a terminal ask (retry until
+    # non-empty); with no terminal (unattended run, stdin /dev/null)
+    # generate a random one and print it. A bare prompt loop here
+    # spun forever on EOF — read returns instantly with an empty
+    # value and the loop never ends (v2.42: 5M+ error lines and a
+    # 384 MB log in minutes, before the install was killed).
+    if [[ -n "${WEBUI_PASS:-}" ]]; then
+        : # env-provided password, use as-is
+    elif [[ ! -t 0 ]]; then
+        WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
+        step "No terminal for the Web UI password prompt — generated a random admin password: $WEBUI_PASS (change it after first login: Tools > Change Web UI password)"
+    else
+        WEBUI_PASS=""
+        while [[ -z "$WEBUI_PASS" ]]; do
+            read -rsp "Web UI admin password: " WEBUI_PASS || true
+            echo "" >&2
+            [[ -z "$WEBUI_PASS" ]] && err "Password must not be empty."
+        done
+    fi
     WEBUI_HASH=$(python3 -c "
 from werkzeug.security import generate_password_hash
 import sys
