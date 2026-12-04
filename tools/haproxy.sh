@@ -169,6 +169,12 @@ enable() {
     [ -f /etc/nginx/conf.d/default.conf ] && mv /etc/nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf.disabled
     nginx -t >/dev/null 2>&1 || { echo "Nginx config test failed — HAProxy was NOT enabled."; exit 1; }
     systemctl restart nginx 2>/dev/null || true
+    # Stop HAProxy first if it is already running — otherwise it
+    # holds :80/:443 itself and the wait loop below can never see
+    # the ports as free (it would time out after 30s even though
+    # the only holder is HAProxy). Found when re-running enable()
+    # on a live server where HAProxy was already up.
+    systemctl stop haproxy >/dev/null 2>&1 || true
     # Wait for nginx to release the public ports and bind the loopback
     # ones. Starting HAProxy while nginx still holds :80 fails with
     # "cannot bind socket (Address already in use)" and leaves the
