@@ -105,7 +105,29 @@ for rec in "$USERS_DIR"/*.json; do
             _WG_RESTART=1  # v2.48: batch — one restart after the loop
             echo "Expired: removed WireGuard user $user (expired $exp)."
             ;;
+        openvpn)
+            # v2.49: batch — collect, revoke + one CRL rebuild after the
+            # loop (per-user ovpn_revoke would restart OpenVPN once per
+            # expired user). The .ovpn bundle is removed now; the record
+            # and usage file are removed by the shared code below.
+            _OVPN_EXPIRE="${_OVPN_EXPIRE:-} $user"
+            rm -f "/root/accounts/$user.ovpn"
+            echo "Expired: removing OpenVPN user $user (expired $exp)."
+            ;;
     esac
+    # v2.49: also drop a GB-locked line for this user (check-limits.sh
+    # parks it in users.db.locked) so an expired user cannot come
+    # back on the next unlock.
+    case "$proto" in
+        hysteria) _ldb=/etc/hysteria/users.db.locked ;;
+        anytls)   _ldb=/etc/sing-box/users.db.locked ;;
+        juicity)  _ldb=/etc/juicity/users.db.locked ;;
+        mieru)    _ldb=/etc/mieru/users.db.locked ;;
+        tuic)     _ldb=/etc/sing-box/tuic-users.db.locked ;;
+        ikev2)    _ldb=/etc/ikev2/users.db.locked ;;
+        *)        _ldb="" ;;
+    esac
+    [[ -n "$_ldb" && -f "$_ldb" ]] && sed -i "/^$user /d" "$_ldb" 2>/dev/null || true
     user_delete_record "$user"
     rm -f "/etc/vpn/usage/$user.json" "$USERS_DIR/$user.locked"
     removed=$((removed + 1))
@@ -145,6 +167,37 @@ for _rb in zivpn hysteria anytls juicity mieru tuic ikev2; do
 done
 if [[ -n "${_WG_RESTART:-}" ]]; then
     systemctl restart wg-quick@wg0 2>/dev/null || true
+fi
+if [[ -n "${_OVPN_EXPIRE:-}" ]]; then
+    # v2.49: revoke every collected OpenVPN client cert, then rebuild
+    # the CRL once and restart OpenVPN once (one restart for the whole
+    # batch, not one per expired user).
+    _ovpn_lib=""
+    for _l in /etc/autoscriptvpn/openvpn/ovpn-lib.sh /root/AutoVPN-Pro/openvpn/ovpn-lib.sh; do
+        [[ -f "$_l" ]] && { _ovpn_lib="$_l"; break; }
+    done
+    if [[ -n "$_ovpn_lib" ]]; then
+        # shellcheck disable=SC1090
+        source "$_ovpn_lib"
+        for _u in $_OVPN_EXPIRE; do
+            if ovpn_cert_exists "$_u"; then
+                ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch revoke "$_u" >/dev/null 2>&1 ) \
+                    || echo "Warning: easyrsa revoke failed for $_u." >&2
+            fi
+        done
+        if ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch gen-crl >/dev/null 2>&1 ) \
+            && cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" 2>/dev/null; then
+            chmod 644 "$OVPN_SERVER_DIR/crl.pem" 2>/dev/null || true
+            if ! grep -q '^crl-verify' "$OVPN_SERVER_DIR/server.conf" 2>/dev/null; then
+                printf 'crl-verify crl.pem\n' >> "$OVPN_SERVER_DIR/server.conf"
+            fi
+            systemctl restart openvpn-server@server 2>/dev/null || true
+        else
+            echo "Warning: OpenVPN CRL rebuild failed after batch expiry removal — revoked certs may still connect until the CRL is rebuilt." >&2
+        fi
+    else
+        echo "Warning: ovpn-lib.sh not found — expired OpenVPN users were NOT revoked (their certs stay valid)." >&2
+    fi
 fi
 
 echo "Expired accounts removed: $removed"

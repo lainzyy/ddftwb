@@ -104,9 +104,9 @@
     <tr>
       <td>{{ unit }}</td>
       <td>
-        {% if state == 'active' %}<span class="badge active">active</span>
-        {% elif state == 'inactive' or state == 'failed' %}<span class="badge inactive">{{ state }}</span>
-        {% else %}<span class="badge unknown">{{ state }}</span>{% endif %}
+        {% if state == 'active' %}<span class="badge active" title="{{ state }}">Online</span>
+        {% elif state == 'inactive' or state == 'failed' %}<span class="badge inactive" title="{{ state }}">Offline</span>
+        {% else %}<span class="badge unknown" title="{{ state }}">{{ state }}</span>{% endif %}
       </td>
     </tr>
     {% endfor %}

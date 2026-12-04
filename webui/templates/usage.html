@@ -4,23 +4,41 @@
 {% block content %}
 <div class="card">
   <h2>Usage / Consumption Monitoring</h2>
-  <p class="note">Per client, for SSH and V2Ray accounts: total GB limit set, GB used, and GB remaining.
-  GB used is measured by real counters — the Xray statistics API for V2Ray users and iptables
-  owner-match accounting for SSH users — collected every 5 minutes by tools/usage-collect.sh.
-  Nothing here is estimated. A user with no usage file yet shows 0.00 GB used (collection has not run yet).</p>
+  <p class="note">Per client, for every protocol: total GB limit set, GB used, and GB remaining.
+  GB used is measured by real counters — the Xray statistics API for V2Ray users (Reality included,
+  it shares the VLESS counters), iptables owner-match accounting for SSH users, the Hysteria2
+  Traffic Stats API, <span style="white-space:nowrap">mita get metrics</span> for Mieru, and
+  strongSwan CHILD_SA counters for IKEv2 — collected every 5 minutes by tools/usage-collect.sh.
+  Nothing here is estimated. Protocols with no per-user counter (AnyTLS, TUIC, Juicity, ZiVPN)
+  show n/a instead of a false 0.00 GB, and no GB limit can be enforced for them. A user with no
+  usage file yet shows 0.00 GB used (collection has not run yet).</p>
   <table>
-    <tr><th>Username</th><th>Protocol</th><th>GB Limit</th><th>GB Used</th><th>GB Remaining</th><th>Status</th></tr>
+    <tr><th>Username</th><th>Protocol</th><th>GB Limit</th><th>GB Used</th><th>GB Remaining</th><th>Usage</th><th>Status</th></tr>
     {% for row in rows %}
     <tr>
       <td>{{ row.username }}</td>
       <td>{{ row.protocol }}</td>
       <td>{% if row.limit_gb %} {{ row.limit_gb }} GB {% else %} Unlimited {% endif %}</td>
-      <td>{{ "%.2f"|format(row.used_gb) }} GB</td>
-      <td>{% if row.remaining_gb is none %} Unlimited {% else %} {{ "%.2f"|format(row.remaining_gb) }} GB {% endif %}</td>
-      <td>{{ row.status }}</td>
+      <td>{% if row.used_gb is none %}n/a{% else %}{{ "%.2f"|format(row.used_gb) }} GB{% endif %}</td>
+      <td>{% if row.remaining_gb is none %}{% if row.usage_available %}Unlimited{% else %}n/a{% endif %}{% else %} {{ "%.2f"|format(row.remaining_gb) }} GB {% endif %}</td>
+      <td>
+        {% if row.limit_gb and row.used_gb is not none %}
+          {% set pct = [100, (row.used_gb / row.limit_gb * 100)] | min %}
+          <span class="usage-cell">
+            <span class="usage-bar"><span class="usage-fill{% if row.status == 'LIMIT REACHED' or pct >= 90 %} over{% elif pct >= 70 %} warn{% endif %}" style="width: {{ '%.0f'|format(pct) }}%"></span></span>
+            <span class="usage-pct{% if row.status == 'LIMIT REACHED' %} over{% endif %}">{{ '%.0f'|format(pct) }}%</span>
+          </span>
+        {% elif row.limit_gb %}<span class="note">n/a</span>
+        {% else %}<span class="note">Unlimited</span>{% endif %}
+      </td>
+      <td>
+        {% if row.status == 'LIMIT REACHED' %}<span class="badge inactive">{{ row.status }}</span>
+        {% elif row.status == 'n/a' %}<span class="note">n/a</span>
+        {% else %}<span class="badge active">{{ row.status }}</span>{% endif %}
+      </td>
     </tr>
     {% else %}
-    <tr><td colspan="6">No SSH or V2Ray users yet.</td></tr>
+    <tr><td colspan="7">No users yet.</td></tr>
     {% endfor %}
   </table>
 </div>
@@ -28,12 +46,13 @@
 <div class="card">
   <h2>GB-Limit Mode — Set or Edit a Data Limit</h2>
   <p class="note">0 = Unlimited. The limit is stored in the user record and enforced every 10 minutes:
-  when GB used reaches the limit, the account is locked until the limit is raised.</p>
+  when GB used reaches the limit, the account is locked until the limit is raised. Only users whose
+  usage is actually measured are listed — a limit cannot be enforced where usage shows n/a.</p>
   <form method="post" action="{{ url_for('usage_set_limit') }}">
     <label for="limit_username">Username</label>
     <select id="limit_username" name="username" required>
       {% for row in rows %}
-      <option value="{{ row.username }}">{{ row.username }} ({{ row.protocol }})</option>
+      {% if row.usage_available %}<option value="{{ row.username }}">{{ row.username }} ({{ row.protocol }})</option>{% endif %}
       {% endfor %}
     </select>
     <label for="limit_gb">New data limit in GB (0 = Unlimited)</label>

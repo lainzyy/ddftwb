@@ -252,7 +252,7 @@ case $menu in
 11) reboot ;;
 12) bash /etc/autoscriptvpn/uninstall.sh ;;
 13) systemctl status udp-custom --no-pager; echo ""; pause; exec "$0" ;;
-14) systemctl status openvpn-server@server --no-pager; echo ""; pause; exec "$0" ;;
+14) run_submenu m-openvpn ;;
 15) bash /etc/autoscriptvpn/tools/slowdns-info.sh ;;
 16) bash /etc/autoscriptvpn/tools/online.sh ;;
 17) bash /etc/autoscriptvpn/tools/usage.sh ;;

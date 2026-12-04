@@ -129,6 +129,21 @@ list_users() {
         awk '{print $1"|"$2"|"}' /etc/zivpn/users.db 2>/dev/null
         return 0
     fi
+    if [[ "$proto" == "openvpn" ]]; then
+        # Records are the source of truth; the PKI holds the certs.
+        # list-openvpn.sh cross-checks the two (orphaned certs and
+        # records without a cert are shown there).
+        for f in "$USERS_DIR"/*.json; do
+            [[ -f "$f" ]] || continue
+            local u p e
+            u=$(basename "$f" .json)
+            p=$(user_field "$u" protocol)
+            [[ "$p" == "openvpn" ]] || continue
+            e=$(user_field "$u" expiry)
+            printf '%s|%s|\n' "$u" "${e:-unlimited}"
+        done
+        return 0
+    fi
     # v2.48: the six .db protocols used to fall through to the Xray
     # branch and return nothing (their users are not in the Xray
     # config). Read their own databases, mirroring zivpn above.

@@ -51,6 +51,13 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.49 — new in this version
+
+- **OpenVPN add-client (full flow)**: OpenVPN finally has user management — `openvpn/add-openvpn.sh` builds a client with easyrsa (`build-client-full`, `--batch`), writes a ready `.ovpn` bundle (CA + cert + key + tls-auth inline, `remote <domain> 1194`), and records the user so list/delete/renew work. New `del/list/renew/show` scripts + an `m-openvpn` submenu wired to main menu option 14 (was status-only). Expiry revokes the cert in batch (one CRL rebuild + one restart). Non-interactive argv mode for panel/bot use.
+- **Usage collection + monitoring for the non-Xray protocols**: real per-user counters now wired into `usage-collect.sh` for **Hysteria2** (Traffic Stats API, config now emits a `trafficStats` block with a 600 secret), **Mieru** (`mita get metrics`, Download/UploadBytes per user), and **IKEv2** (`ipsec statusall` CHILD_SA bytes per EAP user). GB limits now actually lock/unlock those three (`.db` line moved to `users.db.locked` + one rebuild per protocol; IKEv2 also drops live SAs). **Reality** was verified already covered by the Xray counters (same VLESS inbound). **AnyTLS/TUIC/Juicity/ZiVPN** have no reliable per-user counter source — they are marked `"usage_available": false` and shown as `n/a` (never proportionally attributed). Web UI usage page + a new Telegram bot Usage screen + CLI `usage.sh` show real GB or `n/a`. Also fixed a latent `set -u` bug where the first over-limit user aborted `check-limits.sh`.
+- **Web UI style refresh**: `base.html` overhaul — violet `#7C3AED` → magenta `#D946EF` gradient accents (logo mark, stat-card top bars, login, usage fills), uppercase letter-spaced status pills with a pulsing dot, gradient usage bars (amber ≥70%, red ≥90%/limit), responsive ≤640px breakpoint, polished login page, and a Usage bar column in the Usage/Users tables. No functionality or routes changed; all data fields still visible.
+- **Caveats**: Hysteria2 usage stays `n/a` on already-installed servers until the config is regenerated (add a user or re-run `hysteria/rebuild-config.sh`); Mieru metric shape is from upstream docs (fails safe on mismatch); OpenVPN easyrsa commands are untested against a real PKI.
+
 ## v2.48 — new in this version
 
 - **All remaining MEDIUM (47) and LOW (40) audit findings fixed** (74 files), all portable (x86_64/Hostinger and ARM64/Oracle):

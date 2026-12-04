@@ -285,7 +285,7 @@ run_module "Account Limits"      "$SCRIPT_DIR/install/limits.sh"
 
 # ---------- install menu, sub-menus, tools (ALWAYS, even on failures) ----------
 step "Installing the menu and tools..."
-mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,tools,webui,hysteria,anytls,juicity,mieru,tuic,ikev2,dnsboost,reality,slipstream}
+mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,openvpn,tools,webui,hysteria,anytls,juicity,mieru,tuic,ikev2,dnsboost,reality,slipstream}
 
 cp -f "$SCRIPT_DIR/theme.sh" /etc/autoscriptvpn/theme.sh
 cp -f "$SCRIPT_DIR/lib.sh"   /etc/autoscriptvpn/lib.sh
@@ -296,6 +296,7 @@ cp -rf "$SCRIPT_DIR/ssh/"*  /etc/autoscriptvpn/ssh/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/xray/"* /etc/autoscriptvpn/xray/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/wg/"*   /etc/autoscriptvpn/wg/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/udp/"*  /etc/autoscriptvpn/udp/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/openvpn/"* /etc/autoscriptvpn/openvpn/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/hysteria/"* /etc/autoscriptvpn/hysteria/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/anytls/"* /etc/autoscriptvpn/anytls/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/juicity/"* /etc/autoscriptvpn/juicity/ 2>/dev/null || true
@@ -321,6 +322,7 @@ fi
 # option 7 closed the whole SSH session (menu.sh runs `exec menu`).
 chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
+          /etc/autoscriptvpn/openvpn/*.sh \
           /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/anytls/*.sh \
           /etc/autoscriptvpn/juicity/*.sh /etc/autoscriptvpn/mieru/*.sh \
           /etc/autoscriptvpn/tuic/*.sh /etc/autoscriptvpn/ikev2/*.sh \
@@ -329,7 +331,7 @@ chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
           /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
           /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
-          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/hysteria/m-hysteria \
+          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/openvpn/m-openvpn /etc/autoscriptvpn/hysteria/m-hysteria \
           /etc/autoscriptvpn/anytls/m-anytls /etc/autoscriptvpn/juicity/m-juicity \
           /etc/autoscriptvpn/mieru/m-mieru /etc/autoscriptvpn/tuic/m-tuic \
           /etc/autoscriptvpn/ikev2/m-ikev2 /etc/autoscriptvpn/dnsboost/m-dnsboost \
@@ -346,9 +348,9 @@ chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
 ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
 chmod 755 /etc/autoscriptvpn/menu.sh 2>/dev/null || true
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-hysteria m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
     src=""
-    for d in ssh xray wg udp hysteria anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools; do
+    for d in ssh xray wg udp openvpn hysteria anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools; do
         [[ -f "$SCRIPT_DIR/$d/$m" ]] && src="$SCRIPT_DIR/$d/$m"
     done
     [[ -n "$src" ]] && install -m 755 "$src" "/usr/bin/$m"

@@ -15,11 +15,20 @@
 #     A locked account is UNLOCKED automatically by the next
 #     run once its limit is raised above usage.
 #   - GB / connection limits are enforced for SSH + Xray users
-#     ONLY (vmess/vless/trojan/ssws/reality). The .db protocols
-#     (hysteria/anytls/juicity/mieru/tuic/ikev2) have no usage
-#     collection (no per-user counter source), so no GB limit is
-#     enforced for them — documented here, not silently assumed
-#     (v2.47).
+#     (vmess/vless/trojan/ssws/reality) AND for the .db protocols
+#     that have a real per-user counter (hysteria, mieru, ikev2 —
+#     see tools/usage-collect.sh). For those, lock = the user's
+#     line is MOVED from the protocol's users.db to
+#     users.db.locked (credentials preserved) and the config is
+#     rebuilt; unlock moves the line back. The user record is kept,
+#     marked locked, so raising the limit re-adds the user (same
+#     pattern as Xray). IKEv2 lock also drops the user's live
+#     IKE_SAs, since removing the secret alone only stops the next
+#     authentication (an established SA lives until its 24h
+#     lifetime ends).
+#     AnyTLS / TUIC / Juicity / ZiVPN have no per-user counter, so
+#     no GB limit can be enforced for them — documented here, not
+#     silently assumed (v2.47, v2.49).
 #   - Connections: for SSH users, `who` counts live sessions.
 #     Sessions beyond the limit are killed (newest first).
 #     Xray has no persistent session table, so no connection
@@ -55,6 +64,96 @@ _unlock_ssh() {
     echo "Unlocked SSH user $1 (limit raised above usage)."
 }
 
+# ---------- .db protocol lock/unlock (v2.49) ----------
+# GB limits are enforced for the .db protocols that have a real
+# per-user counter (hysteria, mieru, ikev2). Lock = the user's line
+# is MOVED from the protocol's users.db to users.db.locked (same
+# format, mode 600) and the config is rebuilt — the credentials are
+# preserved, so raising the limit moves the line back (unlock).
+# The line is moved, not deleted: the password lives ONLY in the
+# .db line (the user record holds no password), so deleting it
+# would make unlock impossible. The user record is kept, marked
+# locked with $USERS_DIR/<user>.locked, exactly like SSH/Xray.
+# AnyTLS/TUIC/Juicity/ZiVPN have no per-user counter, so no GB
+# limit can be enforced for them (see usage-collect.sh header).
+_db_file() {
+    case "$1" in
+        hysteria) echo /etc/hysteria/users.db ;;
+        mieru)    echo /etc/mieru/users.db ;;
+        ikev2)    echo /etc/ikev2/users.db ;;
+        *)        echo "" ;;
+    esac
+}
+# _lock_db PROTO USER -> 0 when the line was moved to users.db.locked.
+# Returns 1 when the user is not in the database (already locked, or
+# never added) — the caller treats that as "already locked out".
+_lock_db() {
+    local proto="$1" user="$2" db locked line
+    db=$(_db_file "$proto")
+    [[ -n "$db" && -f "$db" ]] || return 1
+    locked="${db}.locked"
+    line=$(grep "^$user[[:space:]]" "$db" 2>/dev/null | head -n1)
+    [[ -n "$line" ]] || return 1
+    touch "$locked" 2>/dev/null || return 1
+    chmod 600 "$locked" 2>/dev/null || true
+    grep -q "^$user[[:space:]]" "$locked" 2>/dev/null || printf '%s\n' "$line" >> "$locked"
+    sed -i "/^$user[[:space:]]/d" "$db"
+    return 0
+}
+# _unlock_db PROTO USER -> 0 when the line was moved back to users.db.
+_unlock_db() {
+    local proto="$1" user="$2" db locked line
+    db=$(_db_file "$proto")
+    [[ -n "$db" ]] || return 1
+    locked="${db}.locked"
+    [[ -f "$locked" ]] || return 1
+    line=$(grep "^$user[[:space:]]" "$locked" 2>/dev/null | head -n1)
+    [[ -n "$line" ]] || return 1
+    # Re-created while locked: do not duplicate the line.
+    if grep -q "^$user[[:space:]]" "$db" 2>/dev/null; then
+        sed -i "/^$user[[:space:]]/d" "$locked"
+        return 0
+    fi
+    printf '%s\n' "$line" >> "$db"
+    sed -i "/^$user[[:space:]]/d" "$locked"
+    return 0
+}
+# _db_rebuild PROTO — rebuild one .db protocol's config (one rebuild
+# per protocol per run, not one per user — same batching as Xray).
+_db_rebuild() {
+    local script=""
+    case "$1" in
+        hysteria) script="hysteria/rebuild-config.sh" ;;
+        mieru)    script="mieru/rebuild-config.sh" ;;
+        ikev2)    script="ikev2/rebuild-config.sh" ;;
+        *) return 0 ;;
+    esac
+    bash "/etc/autoscriptvpn/$script" 2>/dev/null \
+        || bash "/root/AutoVPN-Pro/$script" 2>/dev/null || true
+}
+# _ikev2_terminate USER — drop the user's live IKE_SAs so a lock
+# bites immediately. Removing the secret alone only stops the next
+# authentication; an established SA lives until its 24h lifetime
+# ends. No-op when charon is down or the user has no SA.
+_ikev2_terminate() {
+    local user="$1"
+    command -v ipsec >/dev/null 2>&1 || return 0
+    ipsec statusall 2>/dev/null | grep -E '^[[:space:]]*[^ ]+\[[0-9]+\]: ESTABLISHED ' | while IFS= read -r _line; do
+        _id=$(printf '%s' "$_line" | sed -n 's/^[[:space:]]*[^[]*\[\([0-9]*\)\]:.*/\1/p')
+        _ident=$(printf '%s' "$_line" | sed -n 's/.*\[\([^]]*\)\][[:space:]]*$/\1/p')
+        _conn=$(printf '%s' "$_line" | sed -n 's/^[[:space:]]*\([^[]*\)\[.*/\1/p')
+        [[ "$_ident" == "$user" && -n "$_id" && -n "$_conn" ]] || continue
+        ipsec down "${_conn}[${_id}]" 2>/dev/null || true
+    done
+}
+
+# Batch collectors (v2.48/v2.49): MUST be initialised here. The loop
+# below appends with "${_XRAY_LOCK} ..." and, under `set -u`, an
+# unset variable aborts the whole script the first time a limit is
+# hit — the pre-v2.49 code had exactly this latent bug for the Xray
+# batches (it only ever fired when an Xray user went over limit).
+_XRAY_LOCK=""; _XRAY_UNLOCK=""; _DB_LOCK=""; _DB_UNLOCK=""
+
 for rec in "$USERS_DIR"/*.json; do
     [[ -f "$rec" ]] || continue
     user=$(basename "$rec" .json)
@@ -81,6 +180,17 @@ for rec in "$USERS_DIR"/*.json; do
                         _XRAY_LOCK="${_XRAY_LOCK} $user|$proto"
                     fi
                     ;;
+                hysteria|mieru|ikev2)
+                    # v2.49: batch — move the .db line to
+                    # users.db.locked + rebuild once after the loop.
+                    # Only when the user is actually in the database:
+                    # a user with no .db line is already locked out
+                    # (cannot connect), so there is nothing to do.
+                    _dbf=$(_db_file "$proto")
+                    if [[ -n "$_dbf" ]] && grep -q "^$user[[:space:]]" "$_dbf" 2>/dev/null; then
+                        _DB_LOCK="${_DB_LOCK} $user|$proto"
+                    fi
+                    ;;
             esac
         else
             # Under the limit again (limit was raised) — unlock.
@@ -94,6 +204,11 @@ for rec in "$USERS_DIR"/*.json; do
                         if [[ -n "$uuid" ]]; then
                             _XRAY_UNLOCK="${_XRAY_UNLOCK} $user|$proto|$uuid"
                         fi
+                        ;;
+                    hysteria|mieru|ikev2)
+                        # v2.49: batch — move the .db line back from
+                        # users.db.locked + rebuild once after the loop.
+                        _DB_UNLOCK="${_DB_UNLOCK} $user|$proto"
                         ;;
                 esac
             fi
@@ -144,6 +259,52 @@ if [[ -n "${_XRAY_LOCK:-}" || -n "${_XRAY_UNLOCK:-}" ]]; then
     else
         rm -f "$tmp"
         echo "WARNING: batched Xray lock/unlock apply failed — limits were NOT enforced this run." >&2
+    fi
+fi
+
+# ---------- batch apply (v2.49): one .db rebuild per protocol ----------
+if [[ -n "${_DB_LOCK:-}" || -n "${_DB_UNLOCK:-}" ]]; then
+    for _e in ${_DB_LOCK:-}; do
+        _u="${_e%%|*}"; _p="${_e##*|}"
+        if _lock_db "$_p" "$_u"; then
+            case "$_p" in
+                hysteria) _REBUILD_HYSTERIA=1 ;;
+                mieru)    _REBUILD_MIERU=1 ;;
+                ikev2)    _REBUILD_IKEV2=1 ;;
+            esac
+            touch "$USERS_DIR/$_u.locked" 2>/dev/null || true
+            echo "Locked $_p user $_u (data limit reached)."
+        else
+            echo "WARNING: could not lock $_p user $_u (not in the protocol database) — limit NOT enforced for this user." >&2
+        fi
+    done
+    for _e in ${_DB_UNLOCK:-}; do
+        _u="${_e%%|*}"; _p="${_e##*|}"
+        if _unlock_db "$_p" "$_u"; then
+            case "$_p" in
+                hysteria) _REBUILD_HYSTERIA=1 ;;
+                mieru)    _REBUILD_MIERU=1 ;;
+                ikev2)    _REBUILD_IKEV2=1 ;;
+            esac
+            rm -f "$USERS_DIR/$_u.locked"
+            echo "Unlocked $_p user $_u (limit raised above usage)."
+        else
+            # No locked line (deleted while locked, or never locked) —
+            # clear the stale marker so the next run stops retrying.
+            rm -f "$USERS_DIR/$_u.locked"
+            echo "WARNING: no locked $_p line found for $_u — marker cleared, user was not re-added." >&2
+        fi
+    done
+    [[ -n "${_REBUILD_HYSTERIA:-}" ]] && _db_rebuild hysteria
+    [[ -n "${_REBUILD_MIERU:-}" ]] && _db_rebuild mieru
+    if [[ -n "${_REBUILD_IKEV2:-}" ]]; then
+        _db_rebuild ikev2
+        # Terminate live SAs AFTER the secrets reload, so a locked
+        # user cannot re-authenticate on the same SA.
+        for _e in ${_DB_LOCK:-}; do
+            _u="${_e%%|*}"; _p="${_e##*|}"
+            [[ "$_p" == "ikev2" ]] && _ikev2_terminate "$_u"
+        done
     fi
 fi
 

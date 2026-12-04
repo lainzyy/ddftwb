@@ -2,17 +2,24 @@
 {% extends "base.html" %}
 {% block title %}Login{% endblock %}
 {% block content %}
-<div class="card" style="max-width: 420px; margin: 40px auto;">
-  <h2>Login</h2>
-  <p class="note">Sign in with the admin account from /etc/vpn/webui.conf.</p>
-  <form method="post" action="{{ url_for('login') }}">
-    <label for="username">Username</label>
-    <input type="text" id="username" name="username" required autocomplete="username">
-    <label for="password">Password</label>
-    <input type="password" id="password" name="password" required autocomplete="current-password">
-    <div style="margin-top: 16px;">
-      <button type="submit">Login</button>
-    </div>
-  </form>
+<div class="login-wrap">
+  <div class="login-brand">
+    <div class="logo">A</div>
+    <div class="name">{{ PRODUCT }}</div>
+    <div class="sub">VPN Panel</div>
+  </div>
+  <div class="card login-card">
+    <h2>Welcome back</h2>
+    <p class="note">Sign in with the admin account from /etc/vpn/webui.conf.</p>
+    <form method="post" action="{{ url_for('login') }}">
+      <label for="username">Username</label>
+      <input type="text" id="username" name="username" required autocomplete="username" autofocus>
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" required autocomplete="current-password">
+      <div style="margin-top: 20px;">
+        <button type="submit" class="btn-wide">Login</button>
+      </div>
+    </form>
+  </div>
 </div>
 {% endblock %}

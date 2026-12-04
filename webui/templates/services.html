@@ -4,18 +4,19 @@
 {% block content %}
 <div class="card">
   <h2>Services</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Service</th><th>Status</th><th>Enabled at Boot</th><th>Actions</th></tr>
     {% for unit, state in statuses.items() %}
     <tr>
       <td>{{ unit }}</td>
       <td>
-        {% if state == 'active' %}<span class="badge active">active</span>
-        {% elif state == 'inactive' or state == 'failed' %}<span class="badge inactive">{{ state }}</span>
-        {% else %}<span class="badge unknown">{{ state }}</span>{% endif %}
+        {% if state == 'active' %}<span class="badge active" title="{{ state }}">Online</span>
+        {% elif state == 'inactive' or state == 'failed' %}<span class="badge inactive" title="{{ state }}">Offline</span>
+        {% else %}<span class="badge unknown" title="{{ state }}">{{ state }}</span>{% endif %}
       </td>
       <td>{{ 'Yes' if enabled.get(unit) else 'No' }}</td>
-      <td>
+      <td class="actions">
         <form class="inline" method="post" action="{{ url_for('service_action_route') }}">
           <input type="hidden" name="service" value="{{ unit }}">
           <input type="hidden" name="action" value="start">
@@ -45,5 +46,6 @@
     </tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 {% endblock %}

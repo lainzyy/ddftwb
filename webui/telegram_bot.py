@@ -27,6 +27,7 @@ XRAY_CONFIG = "/etc/xray/config.json"
 XRAY_CONFIG_BAK = "/etc/xray/config.json.bak"
 DOMAIN_FILE = "/etc/xray/domain"
 USERS_DIR = "/etc/vpn/users"
+USAGE_DIR = "/etc/vpn/usage"
 BANNER_FILE = "/etc/issue.net"
 XRAY_ACCESS_LOG = "/var/log/xray/access.log"
 WG_CONF = "/etc/wireguard/wg0.conf"
@@ -160,7 +161,8 @@ def esc(text):
 MAIN_KEYBOARD = keyboard([
     [("SSH Users", "menu:ssh"), ("V2Ray Users", "menu:v2ray")],
     [("Services", "menu:services"), ("Online Users", "menu:online")],
-    [("Tools", "menu:tools"), ("Refresh", "menu:main")],
+    [("Usage", "menu:usage"), ("Tools", "menu:tools")],
+    [("Refresh", "menu:main")],
 ])
 
 BACK_KEYBOARD = keyboard([[("Back", "menu:main")]])
@@ -469,6 +471,76 @@ def online_text():
         "ZiVPN / UDP Custom / BadVPN / SlowDNS: - (No per-user session data)",
     ]
     return "\n".join(lines)
+
+
+def load_usage():
+    """Load {username: {"used_bytes": int, "available": bool}} from
+    /etc/vpn/usage/*.json (mirrors webui/app.py). "available" is
+    False when the user's protocol has no per-user counter (see
+    tools/usage-collect.sh) — those users show n/a, never a false
+    0.00 GB. Files written before v2.49 have no "usage_available"
+    key; they are treated as available."""
+    usage = {}
+    if not os.path.isdir(USAGE_DIR):
+        return usage
+    for name in sorted(os.listdir(USAGE_DIR)):
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(USAGE_DIR, name), "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict) and data.get("username"):
+                usage[data["username"]] = {
+                    "used_bytes": int(data.get("used_bytes") or 0),
+                    "available": data.get("usage_available", True),
+                }
+        except (OSError, ValueError, TypeError):
+            continue
+    return usage
+
+
+def usage_text():
+    """Per-user GB used / GB limit, for every protocol. Measured by
+    real counters only (Xray stats API incl. Reality, iptables for
+    SSH, Hysteria2 Traffic Stats API, Mieru metrics, IKEv2 CHILD_SA
+    counters). Protocols with no per-user counter (anytls, tuic,
+    juicity, zivpn) show n/a instead of a false 0.00 GB."""
+    usage = load_usage()
+    records = load_user_records()
+    lines = ["<b>Usage Monitoring</b>", "",
+             "GB used is measured by real counters, collected every 5 minutes.",
+             "Protocols without a per-user counter show n/a.", ""]
+    if not records:
+        lines.append("No users yet.")
+        return "\n".join(lines)
+    for username in sorted(records):
+        rec = records[username]
+        proto = rec.get("protocol", "?")
+        try:
+            limit = int(rec.get("data_limit_gb") or 0)
+        except (TypeError, ValueError):
+            limit = 0
+        entry = usage.get(username)
+        if proto in ("ssh", "vmess", "vless", "trojan", "ssws", "reality"):
+            available = True
+        elif entry is not None:
+            available = bool(entry.get("available", False))
+        else:
+            available = False
+        if available:
+            used_gb = (entry.get("used_bytes", 0) if entry else 0) / 1073741824.0
+            limit_s = ("%d GB" % limit) if limit > 0 else "Unlimited"
+            status = "LIMIT REACHED" if limit > 0 and used_gb >= limit else "OK"
+            lines.append("- %s (%s): %.2f GB used / %s [%s]"
+                         % (esc(username), esc(proto), used_gb, limit_s, status))
+        else:
+            lines.append("- %s (%s): n/a (no per-user counter)"
+                         % (esc(username), esc(proto)))
+    return "\n".join(lines)
+
+
+def usage_menu(chat_id, message_id):
+    edit_message(chat_id, message_id, usage_text(), BACK_KEYBOARD)
 
 
 # ------------------------------------------------------------ menu screens
@@ -1049,6 +1121,8 @@ def handle_callback(query):
             services_menu(chat_id, message_id)
         elif target == "online":
             online_menu(chat_id, message_id)
+        elif target == "usage":
+            usage_menu(chat_id, message_id)
         elif target == "tools":
             tools_menu(chat_id, message_id)
         return

@@ -40,8 +40,12 @@ case "$proto" in
         ;;
     hysteria|anytls|juicity|mieru|tuic|ikev2)
         # .db protocols (v2.47): remove the user line from the
-        # protocol's users.db and rebuild its config. GB limits are
-        # not enforced for these protocols (see check-limits.sh).
+        # protocol's users.db and rebuild its config. v2.49: GB
+        # limits ARE now enforced for hysteria/mieru/ikev2 (they
+        # have real per-user counters — see check-limits.sh), so a
+        # locked user's line is also removed from users.db.locked
+        # below; anytls/tuic/juicity still have no counter and no
+        # GB limit.
         _db=""; _rebuild=""
         case "$proto" in
             hysteria) _db=/etc/hysteria/users.db; _rebuild=hysteria/rebuild-config.sh ;;
@@ -54,9 +58,24 @@ case "$proto" in
         if [[ -n "$_db" && -f "$_db" ]]; then
             sed -i "/^$user[[:space:]]/d" "$_db" 2>/dev/null || true
         fi
+        # v2.49: also drop a GB-locked line for this user (the lock
+        # parks it in users.db.locked) so a deleted user cannot
+        # come back on the next unlock.
+        if [[ -n "$_db" && -f "${_db}.locked" ]]; then
+            sed -i "/^$user[[:space:]]/d" "${_db}.locked" 2>/dev/null || true
+        fi
         if [[ -n "$_rebuild" ]]; then
             bash "/etc/autoscriptvpn/$_rebuild" 2>/dev/null || bash "./$_rebuild" 2>/dev/null || true
         fi
+        ;;
+    openvpn)
+        # v2.49: delegate to the OpenVPN account script — it revokes
+        # the client certificate (CRL regenerated, crl-verify on),
+        # removes the .ovpn bundle and the user record. Non-interactive
+        # mode exits without the menu. The shared cleanup below
+        # (record + usage file + lock marker) runs again harmlessly.
+        bash /etc/autoscriptvpn/openvpn/del-openvpn.sh "$user" 2>/dev/null \
+            || bash ./openvpn/del-openvpn.sh "$user" 2>/dev/null || true
         ;;
     wireguard)
         sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true

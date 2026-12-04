@@ -83,6 +83,16 @@ fi
 # and users are added later (each add regenerates the config).
 if [[ ! -f /etc/hysteria/config.yaml ]]; then
     _ph=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
+    # Traffic Stats API secret (v2.49) — same file the rebuild script
+    # uses, so the fallback config and the rebuilt config agree.
+    _hy_secret=""
+    if [[ -s /etc/hysteria/traffic-stats.secret ]]; then
+        _hy_secret=$(cat /etc/hysteria/traffic-stats.secret 2>/dev/null | tr -d '[:space:]')
+    else
+        _hy_secret=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
+        printf '%s\n' "$_hy_secret" > /etc/hysteria/traffic-stats.secret 2>/dev/null || _hy_secret=""
+        chmod 600 /etc/hysteria/traffic-stats.secret 2>/dev/null || true
+    fi
     {
         echo "# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
         echo "# AutoVPN-Pro - Hysteria2 server config (generated — do not edit by hand)."
@@ -94,6 +104,11 @@ if [[ ! -f /etc/hysteria/config.yaml ]]; then
         echo "  type: userpass"
         echo "  userpass:"
         echo "    placeholder: $_ph"
+        if [[ -n "$_hy_secret" ]]; then
+            echo "trafficStats:"
+            echo "  listen: 127.0.0.1:10294"
+            echo "  secret: $_hy_secret"
+        fi
         echo "masquerade:"
         echo "  type: proxy"
         echo "  proxy:"

@@ -39,6 +39,7 @@
 
 <div class="card">
   <h2>All Users</h2>
+  <div class="table-wrap">
   <table>
     <tr><th>Username</th><th>Protocol</th><th>UUID</th><th>Expiry</th><th>Data Limit</th><th>Max Conn.</th><th>Actions</th></tr>
     {% for username, rec in records.items() | sort %}
@@ -74,6 +75,7 @@
     <tr><td colspan="7">No users yet.</td></tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 <div class="card">
@@ -91,22 +93,34 @@
 </div>
 
 <div class="card">
-  <h2>Usage Monitoring (SSH and V2Ray)</h2>
+  <h2>Usage Monitoring</h2>
   <p class="note">GB limit comes from each user record. GB used is measured by real counters (Xray statistics API
-  for V2Ray users, iptables accounting for SSH users), collected every 5 minutes. Nothing here is estimated.
+  for V2Ray users, Reality included; iptables accounting for SSH users; Hysteria2 Traffic Stats API;
+  Mieru metrics; IKEv2 CHILD_SA counters), collected every 5 minutes. Protocols with no per-user
+  counter show n/a instead of a false 0.00 GB. Nothing here is estimated.
   See the dedicated <a href="{{ url_for('usage_page') }}">Usage</a> page to set or edit GB limits.</p>
   <table>
-    <tr><th>Username</th><th>Protocol</th><th>GB Limit</th><th>GB Used</th><th>GB Remaining</th></tr>
+    <tr><th>Username</th><th>Protocol</th><th>GB Limit</th><th>GB Used</th><th>GB Remaining</th><th>Usage</th></tr>
     {% for row in usage %}
       <tr>
         <td>{{ row.username }}</td>
         <td>{{ row.protocol }}</td>
         <td>{% if row.limit_gb %} {{ row.limit_gb }} GB {% else %} Unlimited {% endif %}</td>
-        <td>{{ "%.2f"|format(row.used_gb) }} GB</td>
-        <td>{% if row.remaining_gb is none %} Unlimited {% else %} {{ "%.2f"|format(row.remaining_gb) }} GB {% endif %}</td>
+        <td>{% if row.used_gb is none %}n/a{% else %}{{ "%.2f"|format(row.used_gb) }} GB{% endif %}</td>
+        <td>{% if row.remaining_gb is none %}{% if row.usage_available %}Unlimited{% else %}n/a{% endif %}{% else %} {{ "%.2f"|format(row.remaining_gb) }} GB {% endif %}</td>
+        <td>
+          {% if row.limit_gb and row.used_gb is not none %}
+            {% set pct = [100, (row.used_gb / row.limit_gb * 100)] | min %}
+            <span class="usage-cell">
+              <span class="usage-bar"><span class="usage-fill{% if pct >= 90 %} over{% elif pct >= 70 %} warn{% endif %}" style="width: {{ '%.0f'|format(pct) }}%"></span></span>
+              <span class="usage-pct{% if pct >= 90 %} over{% endif %}">{{ '%.0f'|format(pct) }}%</span>
+            </span>
+          {% elif row.limit_gb %}<span class="note">n/a</span>
+          {% else %}<span class="note">Unlimited</span>{% endif %}
+        </td>
       </tr>
     {% else %}
-    <tr><td colspan="5">No users yet.</td></tr>
+    <tr><td colspan="6">No users yet.</td></tr>
     {% endfor %}
   </table>
 </div>

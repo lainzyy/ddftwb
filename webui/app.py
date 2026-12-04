@@ -368,12 +368,22 @@ def delete_user_record(username):
 # ------------------------------------------------------- usage accounting
 # Real measured usage only. tools/usage-collect.sh (cron, every 5 min)
 # accumulates per-user bytes into /etc/vpn/usage/<user>.json from the
-# Xray statistics API (V2Ray users) and iptables owner-match counters
-# (SSH users). Nothing here is estimated: a user with no usage file
-# yet has used 0.00 GB (collection has not run yet).
+# Xray statistics API (V2Ray users, Reality included — it is a VLESS
+# inbound sharing the same per-user counters), iptables owner-match
+# counters (SSH users), the Hysteria2 Traffic Stats API, `mita get
+# metrics` (Mieru) and `ipsec statusall` CHILD_SA counters (IKEv2).
+# Protocols with no per-user counter (anytls, tuic, juicity, zivpn)
+# are recorded as "usage_available": false — the panel shows "n/a"
+# for them instead of a false 0.00 GB. Nothing here is estimated: a
+# user with no usage file yet has used 0.00 GB (collection has not
+# run yet) when their protocol has a counter.
 
 def load_usage():
-    """Load {username: used_bytes} from /etc/vpn/usage/*.json."""
+    """Load {username: {"used_bytes": int, "available": bool}} from
+    /etc/vpn/usage/*.json. "available" is False when the user's
+    protocol has no per-user counter (see tools/usage-collect.sh).
+    Files written before v2.49 have no "usage_available" key; they
+    are treated as available (SSH/Xray users always had counters)."""
     usage = {}
     if not os.path.isdir(USAGE_DIR):
         return usage
@@ -385,7 +395,10 @@ def load_usage():
             with open(path, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
             if isinstance(data, dict) and data.get("username"):
-                usage[data["username"]] = int(data.get("used_bytes") or 0)
+                usage[data["username"]] = {
+                    "used_bytes": int(data.get("used_bytes") or 0),
+                    "available": data.get("usage_available", True),
+                }
         except (OSError, ValueError, TypeError):
             continue
     return usage
@@ -393,34 +406,54 @@ def load_usage():
 
 def usage_rows():
     """Per-client usage rows: username, protocol, GB limit, GB used,
-    GB remaining. GB = 1073741824 bytes. Limit 0 means Unlimited."""
+    GB remaining. GB = 1073741824 bytes. Limit 0 means Unlimited.
+    Every protocol gets a row (v2.49 — the old SSH/Xray-only filter
+    hid the .db users entirely). Protocols with a real per-user
+    counter (ssh, vmess, vless, trojan, ssws, reality, hysteria,
+    mieru, ikev2) show measured GB; protocols without one (anytls,
+    tuic, juicity, zivpn, wireguard, openvpn) show used_gb None
+    ("n/a") and status "n/a" instead of a false 0.00 GB."""
     usage = load_usage()
     records = load_user_records()
     rows = []
     for username in sorted(records):
         rec = records[username]
-        if rec.get("protocol") not in ("ssh", "vmess", "vless", "trojan", "ssws", "reality"):
-            continue
+        proto = rec.get("protocol")
         # v2.48: a non-numeric limit in the record used to crash
         # the whole usage page — treat it as unlimited (0).
         try:
             limit_gb = int(rec.get("data_limit_gb") or 0)
         except (TypeError, ValueError):
             limit_gb = 0
-        used_gb = usage.get(username, 0) / 1073741824.0
-        if limit_gb > 0:
-            remaining_gb = max(0.0, limit_gb - used_gb)
-            status = "LIMIT REACHED" if used_gb >= limit_gb else "OK"
+        entry = usage.get(username)
+        if proto in ("ssh", "vmess", "vless", "trojan", "ssws", "reality"):
+            available = True
+        elif entry is not None:
+            available = bool(entry.get("available", False))
         else:
+            # No usage file yet: the collector has not marked this
+            # user, so usage is not (yet) measured for them.
+            available = False
+        if available:
+            used_gb = (entry.get("used_bytes", 0) if entry else 0) / 1073741824.0
+            if limit_gb > 0:
+                remaining_gb = max(0.0, limit_gb - used_gb)
+                status = "LIMIT REACHED" if used_gb >= limit_gb else "OK"
+            else:
+                remaining_gb = None
+                status = "OK"
+        else:
+            used_gb = None
             remaining_gb = None
-            status = "OK"
+            status = "n/a"
         rows.append({
             "username": username,
-            "protocol": rec.get("protocol"),
+            "protocol": proto,
             "limit_gb": limit_gb,
             "used_gb": used_gb,
             "remaining_gb": remaining_gb,
             "status": status,
+            "usage_available": available,
         })
     return rows
 
@@ -756,11 +789,12 @@ def users_page():
 @login_required
 def usage_page():
     """Dedicated Usage / Consumption Monitoring section: per client,
-    for SSH and V2Ray accounts — GB limit, GB used, GB remaining —
-    with GB-limit mode (set/edit the limit per user). GB limits are
-    enforced for SSH + Xray users only; the .db protocols
-    (hysteria/anytls/juicity/mieru/tuic/ikev2) have no usage
-    collection, so no GB limit is enforced for them (v2.47)."""
+    for every protocol — GB limit, GB used, GB remaining — with
+    GB-limit mode (set/edit the limit per user). GB limits are
+    enforced only where usage is actually measured (SSH, Xray
+    including Reality, Hysteria2, Mieru, IKEv2); the protocols
+    with no per-user counter (anytls, tuic, juicity, zivpn) show
+    "n/a" and no GB limit is enforced for them (v2.47, v2.49)."""
     return render_template("usage.html", rows=usage_rows())
 
 

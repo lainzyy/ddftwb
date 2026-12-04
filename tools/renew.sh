@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 # AutoVPN-Pro - tools/renew.sh — renew any user by days.
 # Usage: renew.sh <protocol> <username> <days>
-# Protocol: vmess|vless|trojan|ssws|reality|ssh|zivpn|wireguard|hysteria|anytls|juicity|mieru|tuic|ikev2
+# Protocol: vmess|vless|trojan|ssws|reality|ssh|zivpn|wireguard|hysteria|anytls|juicity|mieru|tuic|ikev2|openvpn
 # Rule: new expiry = current expiry + days; if already expired
 # or unlimited, new expiry = today + days.
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
@@ -31,10 +31,33 @@ case "$proto" in
     zivpn)
         sed -i "s/^$user .*/$user $new_exp/" /etc/zivpn/users.db 2>/dev/null || true
         ;;
-    vmess|vless|trojan|ssws|reality|wireguard|hysteria|anytls|juicity|mieru|tuic|ikev2)
+    vmess|vless|trojan|ssws|reality|wireguard|hysteria|anytls|juicity|mieru|tuic|ikev2|openvpn)
         # Expiry lives in the record only for these protocols (v2.47).
         # For the .db protocols the users.db expiry line is updated by
         # that protocol's own renew-*.sh; this tool updates the record.
+        # v2.49: also sync the new expiry into the protocol's users.db
+        # line (and users.db.locked, for a GB-locked user) so a
+        # panel/bot renew does not leave a stale expiry behind in the
+        # database. No config rebuild: expiry is not a daemon input
+        # (it is enforced by expire-accounts.sh from the record).
+        case "$proto" in
+            hysteria) _rdb=/etc/hysteria/users.db ;;
+            anytls)   _rdb=/etc/sing-box/users.db ;;
+            juicity)  _rdb=/etc/juicity/users.db ;;
+            mieru)    _rdb=/etc/mieru/users.db ;;
+            tuic)     _rdb=/etc/sing-box/tuic-users.db ;;
+            ikev2)    _rdb=/etc/ikev2/users.db ;;
+            *)        _rdb="" ;;
+        esac
+        if [[ -n "$_rdb" ]]; then
+            for _rf in "$_rdb" "${_rdb}.locked"; do
+                [[ -f "$_rf" ]] || continue
+                # Replace only the expiry field (last field); the
+                # password/uuid fields are preserved untouched.
+                awk -v u="$user" -v e="$new_exp" '$1 == u { $NF = e } { print }' "$_rf" > "${_rf}.tmp" 2>/dev/null \
+                    && mv "${_rf}.tmp" "$_rf" 2>/dev/null || rm -f "${_rf}.tmp"
+            done
+        fi
         : # expiry lives in the record only for these protocols
         ;;
     *) echo "Unknown protocol: $proto"; exit 1 ;;

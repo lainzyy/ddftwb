@@ -11,6 +11,23 @@ CFG="/etc/hysteria/config.yaml"
 mkdir -p /etc/hysteria
 touch "$DB"
 
+# Traffic Stats API secret (v2.49): the per-user counter source for
+# usage collection (tools/usage-collect.sh). Generated ONCE and stored
+# root-only (600); the collector reads it, it is never shown to users.
+# The listener is loopback-only (127.0.0.1:10294) — no external
+# exposure. If the secret file cannot be written, the trafficStats
+# block is omitted below and Hysteria2 usage stays "not available"
+# (the collector marks it so) instead of running unauthenticated.
+HY_SECRET_FILE="/etc/hysteria/traffic-stats.secret"
+HY_SECRET=""
+if [[ -s "$HY_SECRET_FILE" ]]; then
+    HY_SECRET=$(cat "$HY_SECRET_FILE" 2>/dev/null | tr -d '[:space:]')
+else
+    HY_SECRET=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
+    printf '%s\n' "$HY_SECRET" > "$HY_SECRET_FILE" 2>/dev/null || HY_SECRET=""
+    chmod 600 "$HY_SECRET_FILE" 2>/dev/null || true
+fi
+
 {
     echo "# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
     echo "# AutoVPN-Pro - Hysteria2 server config (generated — do not edit by hand)."
@@ -35,6 +52,15 @@ touch "$DB"
     done < "$DB"
     if [[ "$nusers" -eq 0 ]]; then
         echo "    placeholder: $(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)"
+    fi
+    # Traffic Stats API (v2.49): per-user tx/rx counters for
+    # tools/usage-collect.sh (GET /traffic on 127.0.0.1:10294).
+    # Regenerating this config restarts hysteria-server, which resets
+    # the counters — the collector's delta logic handles that.
+    if [[ -n "$HY_SECRET" ]]; then
+        echo "trafficStats:"
+        echo "  listen: 127.0.0.1:10294"
+        echo "  secret: $HY_SECRET"
     fi
     echo "masquerade:"
     echo "  type: proxy"

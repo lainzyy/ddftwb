@@ -2,10 +2,12 @@
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 # ==========================================================
 #  AutoVPN-Pro - tools/usage.sh
-#  Usage / consumption monitoring (CLI): per client, for SSH
-#  and V2Ray accounts — GB limit, GB used, GB remaining.
+#  Usage / consumption monitoring (CLI): per client, for every
+#  protocol — GB limit, GB used, GB remaining.
 #  Numbers come ONLY from /etc/vpn/usage/*.json (real measured
 #  usage, see tools/usage-collect.sh). Nothing is estimated.
+#  Protocols with no per-user counter (anytls, tuic, juicity,
+#  zivpn) show "n/a" instead of a false 0.00 GB.
 #  Also offers GB-limit mode: set/edit the data limit per user.
 #  Usage: usage.sh [set-limit]
 # ==========================================================
@@ -27,24 +29,48 @@ _gb_used() {
     awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1073741824 }'
 }
 
+# _usage_available USER PROTOCOL -> 1 when per-user usage is actually
+# measured for this user, 0 when the protocol has no counter (see
+# tools/usage-collect.sh) — those users show "n/a", never 0.00 GB.
+# SSH/Xray users always have real counters; for the .db protocols the
+# flag in the usage file decides (missing file = not yet measured).
+_usage_available() {
+    case "$2" in
+        ssh|vmess|vless|trojan|ssws|reality) echo 1; return ;;
+    esac
+    local file="$USAGE_DIR/$1.json"
+    [[ -f "$file" ]] || { echo 0; return; }
+    grep -q '"usage_available"[[:space:]]*:[[:space:]]*true' "$file" 2>/dev/null && echo 1 || echo 0
+}
+
 show_usage() {
     clear
     theme_banner "USAGE MONITORING"
     echo ""
     echo "GB used is measured by real counters (Xray statistics API"
-    echo "for V2Ray users, iptables accounting for SSH users) and"
-    echo "collected every 5 minutes. Nothing here is estimated."
+    echo "for V2Ray users, Reality included; iptables accounting for"
+    echo "SSH users; Hysteria2 Traffic Stats API; Mieru metrics;"
+    echo "IKEv2 CHILD_SA counters) and collected every 5 minutes."
+    echo "Protocols with no per-user counter (AnyTLS, TUIC, Juicity,"
+    echo "ZiVPN) show n/a instead of a false 0.00 GB. Nothing here"
+    echo "is estimated."
     echo ""
     printf ' %-18s %-8s %12s %12s %12s %s\n' "USERNAME" "PROTOCOL" "LIMIT GB" "USED GB" "LEFT GB" "STATUS"
     theme_rule
     local any=0
     for rec in /etc/vpn/users/*.json; do
         [[ -f "$rec" ]] || continue
-        local user proto gb used left status
+        local user proto gb used left status avail
         user=$(basename "$rec" .json)
         proto=$(user_field "$user" protocol)
         gb=$(user_field "$user" data_limit_gb)
         [[ -z "$gb" ]] && gb=0
+        avail=$(_usage_available "$user" "$proto")
+        if [[ "$avail" == "0" ]]; then
+            printf ' %-18s %-8s %12s %12s %12s %s\n' "$user" "$proto" "$gb" "n/a" "n/a" "n/a"
+            any=1
+            continue
+        fi
         used=$(_gb_used "$user")
         if [[ "$gb" == "0" ]]; then
             left="Unlimited"; status="OK"
