@@ -9,7 +9,7 @@ clear
 theme_banner "ACTIVE SERVICES STATUS"
 echo ""
 services=(
-  "ssh" "dropbear" "dropbear-ws" "stunnel-ws" "ws-dropbear" "ws-stunnel"
+  "ssh" "dropbear" "dropbear-ws" "stunnel-ws"
   "xray" "nginx" "stunnel4" "wg-quick@wg0" "zivpn" "udp-custom" "udpgw"
   "openvpn-server@server" "slowdns" "slowdns2" "dns-router" "haproxy" "autovpn-webui" "autovpn-telegram"
   "hysteria-server" "sing-box" "juicity-server" "mita" "slipstream" "strongswan-starter"

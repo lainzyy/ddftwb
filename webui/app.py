@@ -66,9 +66,13 @@ UUID_RE = re.compile(
     re.IGNORECASE)
 
 # systemd unit names, exact, from CONTRACT.md
+# NOTE (v2.51): ws-dropbear / ws-stunnel are NOT listed — they are the
+# Python fallback services, installed but deliberately NOT started by
+# default (the Go dropbear-ws / stunnel-ws already listen on 2082/2096).
+# Listing them made the panel show "Offline" for services that are
+# meant to be off. The fallback files/units stay on disk for manual use.
 SERVICES = [
     "xray", "nginx", "ssh", "dropbear", "dropbear-ws", "stunnel-ws",
-    "ws-dropbear", "ws-stunnel",
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
     "hysteria-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",

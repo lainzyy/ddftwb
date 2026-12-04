@@ -41,7 +41,11 @@ UUID_RE = re.compile(
 
 SERVICES = [
     "xray", "nginx", "ssh", "dropbear", "dropbear-ws", "stunnel-ws",
-    "ws-dropbear", "ws-stunnel",
+    # NOTE (v2.51): ws-dropbear / ws-stunnel intentionally not listed —
+    # they are the Python fallback services, installed but not started
+    # by default (the Go dropbear-ws / stunnel-ws already listen on
+    # 2082/2096). Listing them showed "Offline" for services meant
+    # to be off. The fallback files/units stay on disk for manual use.
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
     "hysteria-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",

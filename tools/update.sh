@@ -247,7 +247,6 @@ if [[ ! -f /etc/cron.d/autovpn-notify ]]; then
     echo "Notification cron is missing — installing it..."
     bash /etc/autoscriptvpn/install/limits.sh 2>/dev/null || theme_warn "Limits install failed."
 fi
-
 # Keep the RUNNING router binary in sync with the repo. The service
 # runs /usr/local/bin/dns-router.py, which install/dnsboost.sh copies
 # only on a fresh install — so a plain update that changes the router
