@@ -51,6 +51,10 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.40 — new in this version
+
+- **IKEv2 fixed**: IKEv2/IPsec (StrongSwan) did not work on any client — Android native dialog and the strongSwan app both failed. Two root causes: (1) **no RSA certificate existed at all** — `install/ikev2.sh` used acme.sh `--key-type rsa`, which acme.sh v3.1.8 does not recognize, and the error was swallowed by `2>/dev/null`, so the install "succeeded" while no cert was ever issued. Fixed to `--keylength 2048`. (2) **Incomplete certificate chain** — strongSwan only loads the FIRST certificate from a multi-cert file, so the Let's Encrypt "Generation Y" chain (leaf ← YR2 ← Root YR) left Root YR unloaded and clients failed with `no trusted RSA public key found`. New `ikev2/deploy-cert.sh` splits the chain into one file per CA cert and reloads strongSwan; renewals re-split automatically via `--reloadcmd`. Verified end-to-end with a real `charon-cmd` IKEv2 EAP-MSCHAPv2 handshake (server sends 3 certs, EAP succeeds, IKE_SA + CHILD_SA established).
+
 ## v2.39 — new in this version
 
 - **V2Ray gRPC fixed**: gRPC (VMess/VLESS/Trojan/Shadowsocks over gRPC on port 443) did not work on any client. Root cause: the nginx TLS listener had no HTTP/2 enabled, so it never negotiated h2 and gRPC — which requires HTTP/2 — could not start. Fixed by adding `http2` to the TLS listen lines in the nginx template (`config/xray.conf`) and to the port-move sed commands in `install/xray.sh` and `tools/haproxy.sh` (enable/disable both directions). Verified end-to-end with a real Xray client: VLESS-gRPC returns HTTP 200, and the server access log shows `[vless-grpc >> direct]`.

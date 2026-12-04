@@ -14,9 +14,22 @@
 #  silently reject ECDSA certificates. The project's main
 #  Let's Encrypt cert is ECC (acme.sh --ecc), so IKEv2
 #  needs a SEPARATE RSA Let's Encrypt cert for the same
-#  domain, issued with acme.sh (no --ecc) and installed to
-#  /etc/ipsec.d/certs/ + /etc/ipsec.d/private/. A renewal
-#  deploy-hook re-copies it on every renewal.
+#  domain, issued with acme.sh --keylength 2048 (NOT
+#  --key-type rsa — acme.sh has no such parameter; using it
+#  fails the issuance silently and leaves /etc/ipsec.d/
+#  empty, so IKEv2 can never complete IKE_AUTH) and
+#  installed to /etc/ipsec.d/certs/ + /etc/ipsec.d/private/.
+#  A renewal deploy-hook re-splits the chain on every
+#  renewal (see ikev2/deploy-cert.sh).
+#
+#  CRITICAL — the CA chain split: Let's Encrypt "Generation
+#  Y" chains leaf <- YR2 <- Root YR (cross-signed by ISRG
+#  Root X1). strongSwan only loads the FIRST certificate
+#  from a multi-cert file, so a combined ca.pem leaves
+#  Root YR unloaded and the server sends an incomplete
+#  chain; clients fail with "no trusted RSA public key
+#  found". The chain MUST be split into one file per CA
+#  cert in /etc/ipsec.d/cacerts/ (ikev2/deploy-cert.sh).
 #
 #  Users live in /etc/ikev2/users.db (lines: "username
 #  password expiry"); ikev2/rebuild-config.sh regenerates
@@ -63,38 +76,44 @@ sysctl -p >/dev/null 2>&1 || true
 # --- RSA certificate (iOS-safe; the main cert is ECC) ---
 # Issue a separate RSA Let's Encrypt cert for the same domain.
 # acme.sh can hold both an ECC and an RSA cert for one domain.
+# NOTE: the RSA key is selected with --keylength 2048.
+# acme.sh has NO --key-type parameter — using it makes the
+# issuance fail ("Unknown parameter") and leaves IKEv2
+# without any certificate (the v2.39 live bug).
 mkdir -p /etc/ipsec.d/certs /etc/ipsec.d/private /etc/ipsec.d/cacerts
+# Install the chain-split helper where acme.sh --reloadcmd can find it.
+mkdir -p /etc/autoscriptvpn/ikev2
+cp -f "$SCRIPT_DIR/ikev2/deploy-cert.sh" /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
+chmod +x /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
 if [[ -f /etc/ipsec.d/certs/fullchain.pem ]] && \
    openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -text 2>/dev/null | grep -q "DNS:$DOMAIN"; then
     echo "RSA certificate already covers $DOMAIN."
+    # Make sure the chain is split even when the cert already exists.
+    bash /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
 else
     step "Issuing an RSA certificate for $DOMAIN (IKEv2 needs RSA; the main cert is ECC)..."
     if [[ -x ~/.acme.sh/acme.sh ]]; then
-        ~/.acme.sh/acme.sh --issue -d "$DOMAIN" --webroot /var/www/html --key-type rsa \
-            2>/dev/null || warn "RSA certificate issue failed — IKEv2 will not work until a certificate is installed."
-        ~/.acme.sh/acme.sh --install-cert -d "$DOMAIN" --key-type rsa \
+        ~/.acme.sh/acme.sh --issue -d "$DOMAIN" --webroot /var/www/html --keylength 2048 \
+            || warn "RSA certificate issue failed — IKEv2 will not work until a certificate is installed."
+        ~/.acme.sh/acme.sh --install-cert -d "$DOMAIN" \
             --key-file /etc/ipsec.d/private/privkey.pem \
             --fullchain-file /etc/ipsec.d/certs/fullchain.pem \
             --ca-file /etc/ipsec.d/cacerts/ca.pem \
-            --reloadcmd "systemctl reload strongswan-starter 2>/dev/null" \
-            2>/dev/null || warn "RSA certificate install failed."
+            --reloadcmd "/etc/autoscriptvpn/ikev2/deploy-cert.sh" \
+            || warn "RSA certificate install failed."
+        # Split the CA chain into one file per cert (see deploy-cert.sh).
+        bash /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || warn "CA chain split failed."
     else
         warn "acme.sh not found — cannot issue the RSA certificate. Install Xray first."
     fi
 fi
-# Renewal hook: re-copy the certs into /etc/ipsec.d/ on every renewal.
-# (strongSwan cannot read /etc/letsencrypt/ directly — AppArmor.)
-mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-cat > /etc/letsencrypt/renewal-hooks/deploy/strongswan-reload.sh <<EOF
-#!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
-# Re-copy the RSA cert into /etc/ipsec.d/ after every renewal.
-cp -f /etc/letsencrypt/live/$DOMAIN/fullchain.pem /etc/ipsec.d/certs/ 2>/dev/null
-cp -f /etc/letsencrypt/live/$DOMAIN/chain.pem     /etc/ipsec.d/cacerts/ 2>/dev/null
-cp -f /etc/letsencrypt/live/$DOMAIN/privkey.pem   /etc/ipsec.d/private/ 2>/dev/null
-systemctl reload strongswan-starter 2>/dev/null || true
-EOF
-chmod +x /etc/letsencrypt/renewal-hooks/deploy/strongswan-reload.sh
+# Renewal: acme.sh re-runs the stored --install-cert (whose
+# --reloadcmd is ikev2/deploy-cert.sh) on every renewal, so the
+# chain is re-split and strongSwan reloaded automatically.
+# NOTE: the old /etc/letsencrypt/renewal-hooks/deploy/ hook is
+# dead code — acme.sh never uses /etc/letsencrypt/ — remove it
+# if a previous install left it behind.
+rm -f /etc/letsencrypt/renewal-hooks/deploy/strongswan-reload.sh 2>/dev/null || true
 
 # --- ipsec.conf ---
 cat > /etc/ipsec.conf <<EOF
