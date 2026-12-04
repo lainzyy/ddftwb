@@ -51,6 +51,11 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.41 — new in this version
+
+- **Install output is live now**: `run_with_progress` no longer hides the command behind a braille spinner — it streams the command's real output to the terminal as it happens (which package is downloading, what is being unpacked, ...), so the user always sees the actual operations instead of a lone step label. The full output is still saved to `/root/log-install.txt`, and the step still ends with a ✔/✗ summary line with the elapsed time. The spinner is gone because on the user's phone terminal it rendered as a garbled wall of repeated "Base packages —" lines and hid the real progress, so a slow step looked stuck.
+- **apt can never hang on a prompt**: every apt/apt-get call now runs with `DEBIAN_FRONTEND=noninteractive` (also exported by `setup.sh`), so a debconf question — e.g. iptables-persistent asking whether to save the current rules — can no longer stall the install waiting for an answer nobody can see. This was the likely cause of the "Base packages" step stalling for minutes on a fresh Hostinger install with no visible progress.
+
 ## v2.40 — new in this version
 
 - **IKEv2 fixed**: IKEv2/IPsec (StrongSwan) did not work on any client — Android native dialog and the strongSwan app both failed. Two root causes: (1) **no RSA certificate existed at all** — `install/ikev2.sh` used acme.sh `--key-type rsa`, which acme.sh v3.1.8 does not recognize, and the error was swallowed by `2>/dev/null`, so the install "succeeded" while no cert was ever issued. Fixed to `--keylength 2048`. (2) **Incomplete certificate chain** — strongSwan only loads the FIRST certificate from a multi-cert file, so the Let's Encrypt "Generation Y" chain (leaf ← YR2 ← Root YR) left Root YR unloaded and clients failed with `no trusted RSA public key found`. New `ikev2/deploy-cert.sh` splits the chain into one file per CA cert and reloads strongSwan; renewals re-split automatically via `--reloadcmd`. Verified end-to-end with a real `charon-cmd` IKEv2 EAP-MSCHAPv2 handshake (server sends 3 certs, EAP succeeds, IKE_SA + CHILD_SA established).

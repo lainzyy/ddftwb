@@ -23,86 +23,57 @@ err()  { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 
 # ---------- live progress UI ----------
 # run_with_progress LABEL CMD... — runs a long command (apt, git clone,
-# a build) and shows a LIVE one-line status instead of a frozen
-# "[STEP] ..." line: the label, a spinner frame right next to it, and
-# the command's last output line (e.g. "Unpacking liblsan0:arm64 ..."),
-# so the user always sees what is happening instead of a screen that
-# looks stuck for minutes.
-# The command's full output is saved to $INSTALL_LOG (default
-# /root/log-install.txt). On a non-tty (piped / nohup run) it prints
-# plain start/finish lines instead of a spinner. Prints ✔ LABEL (Ns)
+# a build) and shows its REAL output live on the terminal, so the user
+# sees the actual operations as they happen (which package is
+# downloading, what is being unpacked, ...), instead of a spinner
+# label that hides everything. The command's full output is also saved
+# to $INSTALL_LOG (default /root/log-install.txt). Prints ✔ LABEL (Ns)
 # on success and ✗ LABEL on failure, and returns the command's exit
 # code — so callers can still use `|| warn ...` after it.
-# Display: ONE clean line per real step — spinner right next to the
-# label, then the live output detail. v2.22 rewrote the same line
-# with \r on every tick, but the phone terminal does not overwrite
-# on \r: it stacked a new identical "Base packages —" line each
-# time and flooded the screen. So this prints only when the
-# command's output actually changes (one line per real apt step),
-# which stays clean on any terminal. Frames are an array (not
-# ${frames:pos:1} byte-slicing) so multibyte braille stays whole
-# under any locale, and the detail is stripped of ANSI escapes and
-# truncated to the terminal width so it never wraps.
+# Why no spinner: the braille spinner (v2.22–v2.40) rendered as a
+# garbled wall of repeated "Base packages —" lines on the user's phone
+# terminal, and it hid the real progress so a slow step looked stuck.
+# Streaming the real output is honest and works on any terminal.
 # v2.38: apt/apt-get commands are bounded with `timeout` (15 min by
 # default, AUTOVPN_APT_TIMEOUT to tune it) — a stalled mirror used
 # to block apt forever with no output at all. Other commands (git
 # clone, go build) are left unbounded: a slow ARM build must not be
 # killed for being slow. A timeout ends with rc 124 and a clear
-# [ERROR] naming the timeout, never a leftover spinning line.
+# [ERROR] naming the timeout.
+# v2.41: apt/apt-get run with DEBIAN_FRONTEND=noninteractive, so a
+# debconf prompt (iptables-persistent asking to save rules) can never
+# hang the install waiting for an answer nobody can see.
 INSTALL_LOG="${INSTALL_LOG:-/root/log-install.txt}"
 AUTOVPN_APT_TIMEOUT="${AUTOVPN_APT_TIMEOUT:-900}"
 run_with_progress() {
     local label="$1"; shift
-    local tmp start rc last prev_last cmd_timeout=0
+    local tmp start rc cmd_timeout=0
     tmp="$(mktemp)"
     start=$(date +%s)
-    prev_last=""
     # Bound only apt/apt-get (see header comment). `timeout` may be
     # absent on a minimal image — then the command runs unguarded,
     # exactly as before, instead of failing outright.
     if command -v timeout >/dev/null 2>&1; then
         case "${1:-}" in apt|apt-get) cmd_timeout="$AUTOVPN_APT_TIMEOUT" ;; esac
     fi
+    # Never let a package prompt hang the install: iptables-persistent
+    # (and others) ask via debconf, and with the output hidden the
+    # user could neither see nor answer the question.
+    case "${1:-}" in apt|apt-get) export DEBIAN_FRONTEND=noninteractive ;; esac
+    step "$label..."
     if [[ -t 2 ]]; then
-        # Interactive: run in background, spinner reads the temp log.
+        # Interactive: stream the command's real output live and tee
+        # a copy to the temp log. PIPESTATUS[0] is the command's exit
+        # code (tee's is PIPESTATUS[1]).
         if (( cmd_timeout > 0 )); then
-            timeout "$cmd_timeout" "$@" >"$tmp" 2>&1 &
+            timeout "$cmd_timeout" "$@" 2>&1 | tee "$tmp" >&2
+            rc=${PIPESTATUS[0]}
         else
-            "$@" >"$tmp" 2>&1 &
+            "$@" 2>&1 | tee "$tmp" >&2
+            rc=${PIPESTATUS[0]}
         fi
-        local pid=$!
-        local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
-        local i=0 cols
-        cols=$(tput cols 2>/dev/null || echo 80)
-        (( cols < 40 )) && cols=40
-        # Print the label once up front: a command that produces no
-        # output for a while used to show nothing at all until it
-        # finished, which looked exactly like a stuck install.
-        printf '%s %s\n' "${frames[0]}" "$label" >&2
-        while kill -0 "$pid" 2>/dev/null; do
-            # Last NON-EMPTY line: apt often leaves the last line
-            # blank (download progress uses \r), which used to print
-            # "Base packages —" with nothing after it.
-            last=$(grep -v '^[[:space:]]*$' "$tmp" 2>/dev/null | tail -n 1 | tr -d '\r' | sed -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' -e 's/[[:space:]]*$//')
-            if [[ "$last" != "$prev_last" ]]; then
-                local line="${frames[$(( i % 10 ))]} ${label}"
-                if [[ -n "$last" ]]; then
-                    local max_detail=$(( cols - ${#line} - 4 ))
-                    (( max_detail < 10 )) && max_detail=10
-                    if (( ${#last} > max_detail )); then
-                        last="${last:0:$(( max_detail - 1 ))}…"
-                    fi
-                    line="${line} — ${last}"
-                fi
-                printf '%s\n' "$line" >&2
-                prev_last="$last"
-            fi
-            i=$(( i + 1 ))
-            sleep 0.2
-        done
-        wait "$pid"; rc=$?
     else
-        step "$label..."
+        # Non-tty (piped / nohup): run quietly to the temp log.
         if (( cmd_timeout > 0 )); then
             timeout "$cmd_timeout" "$@" >"$tmp" 2>&1
         else

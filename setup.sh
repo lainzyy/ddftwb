@@ -23,6 +23,12 @@
 set -u
 # NOTE: no `set -e` here on purpose — run_module() handles failures.
 
+# Never let a package prompt hang the install: iptables-persistent
+# (and others) ask via debconf, and a hung prompt looks exactly like
+# a stuck install. v2.41: the Base packages step stalled for minutes
+# on a fresh Hostinger install with no visible progress.
+export DEBIAN_FRONTEND=noninteractive
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR" || exit 1
 
@@ -144,9 +150,11 @@ ln -fs /usr/share/zoneinfo/UTC /etc/localtime 2>/dev/null || true
 # ---------- base dependencies ----------
 # This used to run with all output to /dev/null, so the screen sat on
 # a frozen "Installing base dependencies..." line for 2-5 minutes and
-# looked stuck (it fooled a real install). Now run_with_progress shows
-# a live spinner with the last apt line, so the user always sees what
-# is being installed; the full apt output is kept in /root/log-install.txt.
+# looked stuck (it fooled a real install). run_with_progress streams
+# the command's real output live (v2.41 — the braille spinner it used
+# before rendered as a garbled wall of "Base packages —" lines on the
+# user's phone terminal and hid the real progress); the full apt output
+# is kept in /root/log-install.txt.
 # v2.38: resumable — once the base packages install cleanly the step
 # is recorded DONE in the install state and a later run skips both
 # apt calls. A failed run is recorded FAILED and retried next time.
