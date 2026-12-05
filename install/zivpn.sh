@@ -39,9 +39,18 @@ elif [[ "$ARCH" == "arm64" ]]; then
 else
     ZIVPN_URL="https://github.com/zahidbd2/udp-zivpn/releases/latest/download/udp-zivpn-linux-arm"
 fi
-download "$ZIVPN_URL" /usr/local/bin/zivpn \
+# v2.55: download to a temp file and `install` it into place.
+# `curl -o` directly onto /usr/local/bin/zivpn fails with ETXTBSY
+# (curl error 23, "Text file busy") when ZiVPN is already running
+# from that path on a re-run — the same failure that aborted the SSH
+# module on 2026-12-05. `install` unlinks and recreates the file, so
+# a running binary is never truncated in place.
+download "$ZIVPN_URL" /tmp/zivpn \
     || { err "Failed to download the ZiVPN binary."; exit 1; }
-verify_sha256 /usr/local/bin/zivpn "zivpn-$ARCH" || exit 1
+verify_sha256 /tmp/zivpn "zivpn-$ARCH" || exit 1
+install -m 755 /tmp/zivpn /usr/local/bin/zivpn \
+    || { err "Failed to install the ZiVPN binary."; exit 1; }
+rm -f /tmp/zivpn
 chmod +x /usr/local/bin/zivpn
 [[ -f /usr/local/bin/zivpn ]] || { err "ZiVPN binary missing after download."; exit 1; }
 

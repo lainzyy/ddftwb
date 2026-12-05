@@ -131,11 +131,29 @@ if (( _NEED_CERT == 1 )); then
         || { err "Certificate issue failed for $domain — aborting the Xray module (TLS is required). Check DNS points at this server, then re-run."; exit 1; }
 fi
 if [[ -f ~/.acme.sh/${domain}_ecc/fullchain.cer ]]; then
-    ~/.acme.sh/acme.sh --install-cert -d "$domain" --ecc \
+    # v2.55: --install-cert reports failure when its --reloadcmd fails,
+    # even though it already copied the cert files into place. On a
+    # re-run the nginx config may still be stale (a previous install
+    # wrote it from an older template), so `systemctl reload nginx`
+    # fails — but the cert itself is fine, and this module regenerates
+    # the nginx config and restarts nginx below. Only abort when the
+    # cert files are actually missing or invalid; otherwise warn and
+    # continue. (Found live 2026-12-05: the v2.54 re-run aborted here
+    # with a valid cert, so the broken `http2 on;` nginx config was
+    # never regenerated and nginx + HAProxy stayed OFFLINE.)
+    if ~/.acme.sh/acme.sh --install-cert -d "$domain" --ecc \
         --key-file /etc/xray/private.key \
         --fullchain-file /etc/xray/cert.crt \
-        --reloadcmd "systemctl reload nginx" >/dev/null 2>&1 \
-        || { err "Certificate install failed for $domain — aborting the Xray module."; exit 1; }
+        --reloadcmd "systemctl reload nginx" >/dev/null 2>&1; then
+        :
+    elif [[ -f /etc/xray/cert.crt && -f /etc/xray/private.key ]] \
+        && openssl x509 -in /etc/xray/cert.crt -noout -checkend 0 2>/dev/null \
+        && openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$domain"; then
+        warn "Certificate files are in place for $domain, but the nginx reload after install failed (stale nginx config — it is regenerated and nginx restarted below). Continuing."
+    else
+        err "Certificate install failed for $domain — aborting the Xray module."
+        exit 1
+    fi
     # Mirror to the standard paths other modules expect (cert_paths()
     # checks /etc/ssl/certs/vpn.crt first).
     mkdir -p /etc/ssl/private

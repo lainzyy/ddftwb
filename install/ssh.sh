@@ -125,9 +125,19 @@ cp "$BASE_DIR/sshws/ws-stunnel.service" /etc/systemd/system/ws-stunnel.service
 # verified working on Oracle Ampere ARM64 (v2.21).
 step "Installing BadVPN UDPGW..."
 if [[ "$ARCH" == "amd64" ]]; then
-    download "${RELEASE_URL}/badvpn-udpgw" /usr/local/bin/badvpn-udpgw \
+    # v2.55: download to a temp file and `install` it into place.
+    # `curl -o` directly onto /usr/local/bin/badvpn-udpgw fails with
+    # ETXTBSY ("Text file busy", curl error 23) when the gateway is
+    # already running from that path on a re-run — the module then
+    # aborts before starting dropbear-ws / stunnel-ws. `install`
+    # unlinks and recreates the file, so a running binary is never
+    # truncated in place. (Same pattern as the Xray module.)
+    download "${RELEASE_URL}/badvpn-udpgw" /tmp/badvpn-udpgw \
         || { err "Failed to download BadVPN UDPGW."; exit 1; }
-    verify_sha256 /usr/local/bin/badvpn-udpgw "badvpn-udpgw" || exit 1
+    verify_sha256 /tmp/badvpn-udpgw "badvpn-udpgw" || exit 1
+    install -m 755 /tmp/badvpn-udpgw /usr/local/bin/badvpn-udpgw \
+        || { err "Failed to install BadVPN UDPGW."; exit 1; }
+    rm -f /tmp/badvpn-udpgw
     chmod +x /usr/local/bin/badvpn-udpgw
     cp "$BASE_DIR/sshws/udpgw.service" /etc/systemd/system/udpgw.service
 else
@@ -158,9 +168,15 @@ fi
 # on Oracle Ampere ARM64 (v2.21). Use at your own risk.
 step "Installing UDP Custom..."
 if [[ "$ARCH" == "amd64" ]]; then
-    download "${RELEASE_URL}/udp-custom-linux-amd64" /usr/local/bin/udp-custom \
+    # v2.55: download to a temp file and `install` it into place —
+    # `curl -o` directly onto the running binary fails with ETXTBSY
+    # (curl error 23) on a re-run; see the BadVPN note above.
+    download "${RELEASE_URL}/udp-custom-linux-amd64" /tmp/udp-custom \
         || { err "Failed to download UDP Custom."; exit 1; }
-    verify_sha256 /usr/local/bin/udp-custom "udp-custom-amd64" || exit 1
+    verify_sha256 /tmp/udp-custom "udp-custom-amd64" || exit 1
+    install -m 755 /tmp/udp-custom /usr/local/bin/udp-custom \
+        || { err "Failed to install UDP Custom."; exit 1; }
+    rm -f /tmp/udp-custom
     chmod +x /usr/local/bin/udp-custom
     mkdir -p /etc/udp-custom
     cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json
@@ -168,9 +184,16 @@ if [[ "$ARCH" == "amd64" ]]; then
     cp "$BASE_DIR/sshws/udp-custom.service" /etc/systemd/system/udp-custom.service
 else
     warn "UDP Custom has no official $ARCH build — using third-party arm64 build (powermx/udp-custom-arm64, unverified)..."
-    download "https://raw.githubusercontent.com/powermx/udp-custom-arm64/main/udp-custom-linux-arm64" /usr/local/bin/udp-custom \
+    # v2.55: download to a temp file and `install` it into place —
+    # `curl -o` directly onto the running binary fails with ETXTBSY
+    # (curl error 23) on a re-run, which aborted this whole module
+    # (and left dropbear-ws / stunnel-ws stopped) on 2026-12-05.
+    download "https://raw.githubusercontent.com/powermx/udp-custom-arm64/main/udp-custom-linux-arm64" /tmp/udp-custom \
         || { err "Failed to download UDP Custom (arm64)."; exit 1; }
-    verify_sha256 /usr/local/bin/udp-custom "udp-custom-arm64" || exit 1
+    verify_sha256 /tmp/udp-custom "udp-custom-arm64" || exit 1
+    install -m 755 /tmp/udp-custom /usr/local/bin/udp-custom \
+        || { err "Failed to install UDP Custom (arm64)."; exit 1; }
+    rm -f /tmp/udp-custom
     chmod +x /usr/local/bin/udp-custom
     mkdir -p /etc/udp-custom
     cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json

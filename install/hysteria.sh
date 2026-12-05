@@ -50,10 +50,19 @@ elif [[ "$ARCH" == "arm64" ]]; then
 else
     HY_URL="https://github.com/HyNetworks/hysteria/releases/download/app/v${HY_VER}/hysteria-linux-arm"
 fi
-download "$HY_URL" /usr/local/bin/hysteria \
+# v2.55: download to a temp file and `install` it into place.
+# `curl -o` directly onto /usr/local/bin/hysteria fails with ETXTBSY
+# (curl error 23, "Text file busy") when Hysteria2 is already running
+# from that path on a re-run — the same failure that aborted the SSH
+# module on 2026-12-05. `install` unlinks and recreates the file, so
+# a running binary is never truncated in place.
+download "$HY_URL" /tmp/hysteria \
     || { err "Failed to download the Hysteria2 binary."; exit 1; }
 # Versioned URL (v2.52): verify_sha256 fails loudly on a mismatch.
-verify_sha256 /usr/local/bin/hysteria "hysteria-$ARCH" || exit 1
+verify_sha256 /tmp/hysteria "hysteria-$ARCH" || exit 1
+install -m 755 /tmp/hysteria /usr/local/bin/hysteria \
+    || { err "Failed to install the Hysteria2 binary."; exit 1; }
+rm -f /tmp/hysteria
 chmod +x /usr/local/bin/hysteria
 [[ -f /usr/local/bin/hysteria ]] || { err "Hysteria2 binary missing after download."; exit 1; }
 HY_VER=$(/usr/local/bin/hysteria version 2>/dev/null | head -n1 || echo "unknown")

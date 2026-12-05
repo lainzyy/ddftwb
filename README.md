@@ -51,6 +51,14 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.55 — new in this version
+
+- **Re-run fixes (found live on the v2.54 re-run on a clean Oracle Ampere install, 2026-12-05)**: the v2.54 re-run fixed 7 of the 11 failed modules, but nginx + HAProxy + SSH WS/WSS were still OFFLINE. Root causes, all fixed here:
+  - **Xray cert-install aborts on a stale nginx config**: `install/xray.sh` runs `acme.sh --install-cert` with `--reloadcmd "systemctl reload nginx"`, and acme.sh reports failure when the reload fails — even though it already copied the cert files into place. On a re-run the nginx config was still the broken `http2 on;` one (from the v2.53 install), so the reload failed, the module aborted, and the fixed template was never copied over the broken config — nginx and HAProxy stayed OFFLINE. Now the module verifies the cert files after a failed install (valid for the domain, not expired) and only aborts when they are actually missing or invalid; otherwise it warns and continues, and the config is regenerated + nginx restarted below as normal.
+  - **Re-downloading a binary onto a running service fails with ETXTBSY**: `curl -o /usr/local/bin/<binary>` truncates the destination in place, and the kernel refuses (`Text file busy`, curl error 23) when that binary is already running. On the re-run this aborted the SSH module at the UDP Custom download — before `dropbear-ws` / `stunnel-ws` were ever started, so SSH WS/WSS stayed OFFLINE. The same failure would hit any re-run of Hysteria2 / ZiVPN / BadVPN. All five direct-to-`/usr/local/bin/` downloads (`badvpn-udpgw`, `udp-custom` amd64 + arm64, `hysteria`, `zivpn`) now download to a temp file and `install -m 755` it into place (the same pattern the Xray module already uses), so a running binary is never truncated.
+- **Note on the re-run module warnings**: the AnyTLS ("sing-box not listening on 14443"), Slipstream ("DNS router not on 5300") and ZiVPN ("not listening on UDP 5667") checks still report failure even though the services come up moments later — the checks poll before the services finish starting. Verified live: sing-box IS on 14443, dns-router IS on 5300, zivpn IS on UDP 5667. These are timing artifacts, not real failures.
+- **Still open (need a decision)**: panel/bot still run as root (no dedicated service user yet); QR codes for Xray accounts and per-user subscription links are still unbuilt.
+
 ## v2.54 — new in this version
 
 - **Fresh-install fixes (found live on a clean Oracle Ampere install, 2026-12-05)**: a fresh v2.53 install left 11 of 22 modules failed (ZiVPN + HAProxy OFFLINE in the menu, as the user reported). Root causes, all fixed here:
