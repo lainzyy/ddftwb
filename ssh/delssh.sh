@@ -17,17 +17,20 @@ if [[ $# -ge 1 && -n "${1:-}" ]]; then
     pkill -u "$user" 2>/dev/null || true
     sleep 1
     userdel -f -r "$user" >/dev/null 2>&1 || userdel -f "$user" >/dev/null 2>&1 || true
+    # Verify the system user is really gone BEFORE deleting the
+    # record: a failed userdel used to leave an orphan account with
+    # a valid password, invisible to list/panel, limits unenforced.
+    if id "$user" &>/dev/null; then
+        echo "Failed to remove the system user $user — the record was kept so the account stays visible."
+        exit 1
+    fi
     user_delete_record "$user"
-    rm -f "/root/accounts/$user.txt" "/etc/vpn/usage/$user.json" "/etc/vpn/users/$user.trial"
+    rm -f "/root/accounts/$user.txt" "/etc/vpn/usage/$user.json" "/etc/vpn/users/$user.trial" "/etc/vpn/users/$user.locked"
     if [[ -n "$uid" ]]; then
         iptables -D VPNACCT -m owner --uid-owner "$uid" -j RETURN 2>/dev/null || true
         netfilter-persistent save >/dev/null 2>&1 || true
     fi
     echo "Deleted SSH user $user."
-    if id "$user" &>/dev/null; then
-        echo "Verified: $user STILL exists — delete it manually."
-        exit 1
-    fi
     exit 0
 fi
 
@@ -68,21 +71,22 @@ uid=$(id -u "$user" 2>/dev/null || true)
 pkill -u "$user" 2>/dev/null || true
 sleep 1
 userdel -f -r "$user" >/dev/null 2>&1 || userdel -f "$user" >/dev/null 2>&1 || true
+# Verify the system user is really gone BEFORE deleting the record
+# (see the non-interactive path above).
+if id "$user" &>/dev/null; then
+    theme_err "Failed to remove the system user $user — the record was kept so the account stays visible."
+    pause
+    exec m-ssh
+fi
 user_delete_record "$user"
-rm -f "/root/accounts/$user.txt" "/etc/vpn/usage/$user.json"
+rm -f "/root/accounts/$user.txt" "/etc/vpn/usage/$user.json" "/etc/vpn/users/$user.trial" "/etc/vpn/users/$user.locked"
 if [[ -n "$uid" ]]; then
     iptables -D VPNACCT -m owner --uid-owner "$uid" -j RETURN 2>/dev/null || true
     netfilter-persistent save >/dev/null 2>&1 || true
 fi
-rm -f "/etc/vpn/users/$user.trial"
 
 echo ""
-echo "Deleted SSH user $user (sessions killed, system user removed, record removed)."
-if id "$user" &>/dev/null; then
-    theme_err "Verified: $user STILL exists — delete it manually."
-else
-    theme_ok "Verified: $user no longer exists as a system user and has no record in /etc/vpn/users/."
-fi
+theme_ok "Deleted SSH user $user (sessions killed, system user removed, record removed)."
 echo ""
 pause
 exec m-ssh

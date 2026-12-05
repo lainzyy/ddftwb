@@ -33,9 +33,13 @@ case $opt in
 4) clear; wg show; echo ""; pause; exec m-wg ;;
 5)
 clear
-systemctl restart wg-quick@wg0
+systemctl restart wg-quick@wg0 2>/dev/null
 echo ""
-theme_ok "WireGuard restarted."
+if systemctl is-active --quiet wg-quick@wg0 2>/dev/null; then
+    theme_ok "WireGuard restarted."
+else
+    theme_err "WireGuard failed to restart — check 'systemctl status wg-quick@wg0'."
+fi
 echo ""
 pause
 exec m-wg

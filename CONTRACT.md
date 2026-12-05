@@ -63,6 +63,9 @@ Real measured usage only, never estimated. Two real sources:
   (23457), vmess-grpc (31234), vless-ws-tls (14016), vless-ws-nontls (14017),
   vless-grpc (24456), trojan-ws-tls (25432), trojan-grpc (33456),
   ssws-ws-tls (30300), ssws-ws-nontls (30301), ssws-grpc (30310),
+  vmess-mkcp (16491, UDP), vless-mkcp (16492, UDP),
+  vless-xhttp-h3 (16493, UDP), dns-socks (10808, 127.0.0.1 SOCKS
+  for the DNS tunnels),
   vless-reality (8443, TCP, REALITY + XTLS Vision).
   Client identity: VMess/VLESS client field "id" (UUID), "email" = username.
   Trojan client field "password" (UUID), "email" = username. Shadowsocks client
@@ -83,14 +86,16 @@ Real measured usage only, never estimated. Two real sources:
   SSH users also have a system account and a details file /root/accounts/<user>.txt.
 - Web UI config: /etc/vpn/webui.conf (mode 600), KEY=VALUE lines:
   WEBUI_USER, WEBUI_PASS_HASH (werkzeug generate_password_hash),
-  WEBUI_PORT (default 8080), WEBUI_BIND (default 127.0.0.1).
+  WEBUI_PORT (default 18080), WEBUI_BIND (default 127.0.0.1).
 - Telegram config: /etc/vpn/telegram.conf (mode 600), KEY=VALUE lines:
   BOT_TOKEN, CHAT_ID.
 - Web UI secret key: /etc/vpn/webui-secret (mode 600, random 32 bytes hex).
 - Xray access log: /var/log/xray/access.log (for online-user counting).
 - Services (systemd unit names, exact): xray, nginx, ssh, dropbear,
-  ws-dropbear, ws-stunnel, udpgw, udp-custom, wg-quick@wg0, zivpn,
-  openvpn-server@server, slowdns, haproxy, autovpn-webui, autovpn-telegram.
+  ws-dropbear, ws-stunnel, dropbear-ws, stunnel-ws, udpgw, udp-custom,
+  wg-quick@wg0, zivpn, openvpn-server@server, slowdns, haproxy,
+  autovpn-webui, autovpn-telegram, sing-box (AnyTLS + TUIC), hysteria-server,
+  juicity-server, mita (Mieru), strongswan-starter, dns-router, slipstream.
 
 ## Rules for web UI and bot code
 

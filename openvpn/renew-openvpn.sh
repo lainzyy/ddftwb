@@ -3,8 +3,8 @@
 # ==========================================================
 #  AutoVPN-Pro - openvpn/renew-openvpn.sh
 #  Renews an OpenVPN account by days: extends the expiry in
-#  the user record (tools/renew.sh openvpn USER DAYS does the
-#  same for the panel/bot once the openvpn case is added there).
+#  the user record (tools/renew.sh openvpn USER DAYS delegates to
+#  this script for the panel/bot — see tools/renew.sh:34-43).
 #  NOTE: the client certificate itself is long-lived (easy-rsa
 #  default 825 days) and is NOT re-issued here — only the
 #  account expiry in the record changes, so the existing

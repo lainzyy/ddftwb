@@ -17,11 +17,16 @@ done
 clear
 theme_banner "ADD IKEV2 USER"
 echo ""
+# IKEv2 must be installed first: without /etc/ikev2 the DB write
+# below fails silently and the script still prints an account box.
+[[ -d /etc/ikev2 && -f /etc/ikev2/users.db ]] \
+    || { theme_err "IKEv2 is not installed — install it first (setup.sh)."; exit 1; }
 read -rp "Username       : " user
 [[ -z "$user" ]] && { theme_err "Username cannot be empty!"; exit 1; }
 valid_username "$user" || { theme_err "Invalid username."; exit 1; }
 grep -wq "^$user" "$DB" 2>/dev/null && { theme_err "User already exists!"; exit 1; }
-read -rp "Password (empty = generate one): " pass
+read -rsp "Password (empty = generate one): " pass
+echo 
 if [[ -z "$pass" ]]; then
     pass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)
     echo "Generated password: $pass"
@@ -32,8 +37,12 @@ valid_password "$pass" || { theme_err "Password must be letters and digits only 
 read -rp "Expired (days) : " days
 [[ "$days" =~ ^[0-9]+$ && "$days" -gt 0 ]] || { theme_err "Invalid days."; exit 1; }
 exp=$(date -d "$days days" +"%Y-%m-%d")
-echo "$user $pass $exp" >> "$DB"
-user_record "$user" "ikev2" "" "$exp" "0" "0"
+echo "$user $pass $exp" >> "$DB" || { theme_err "Failed to write the IKEv2 database."; exit 1; }
+# A failed record must abort (and roll the DB line back): without
+# this the account box below printed success for a user with no
+# record, so list/renew/expire never see them.
+user_record "$user" "ikev2" "" "$exp" "0" "0" \
+    || { theme_err "Failed to save the user record."; sed -i "/^$user /d" "$DB" 2>/dev/null || true; exit 1; }
 bash "$DIR/rebuild-config.sh"
 
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || get_public_ip)

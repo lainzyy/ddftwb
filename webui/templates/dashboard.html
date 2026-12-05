@@ -38,7 +38,7 @@
   <div class="table-wrap">
   <table>
     <tr><th>Protocol</th><th>Users in Records</th><th>Users in Xray Config</th></tr>
-    {% for proto in ['vmess', 'vless', 'trojan', 'ssws', 'ssh', 'wireguard', 'zivpn'] %}
+    {% for proto in ['vmess', 'vless', 'reality', 'trojan', 'ssws', 'ssh', 'wireguard', 'zivpn', 'hysteria', 'anytls', 'juicity', 'mieru', 'tuic', 'ikev2', 'openvpn'] %}
     <tr>
       <td>{{ proto }}</td>
       <td>{{ counts.get(proto, 0) }}</td>
@@ -71,7 +71,7 @@
     <tr><th>Service</th><td>{{ slowdns.status }}</td></tr>
     <tr><th>NS Domain</th><td>{{ slowdns.ns_domain or 'not configured' }}</td></tr>
     <tr><th>Public Key</th><td class="mono" style="word-break: break-all;">{{ slowdns.pubkey or 'not generated' }}</td></tr>
-    <tr><th>UDP Port</th><td>53 (redirected to 5300)</td></tr>
+    <tr><th>UDP Port</th><td>{% if dnsboost.ns_domain %}53 (redirected to 5300; with DNS Boost installed the router owns 5300 and the original tunnel listens on 5302){% else %}53 (redirected to 5300){% endif %}</td></tr>
   </table>
   </div>
   <p class="note">A client needs the NS domain and the public key above. Your DNS provider must also have an NS record pointing the NS domain at this server, otherwise no client can reach the tunnel even while the service is up.</p>

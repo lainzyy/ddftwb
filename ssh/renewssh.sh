@@ -62,11 +62,14 @@ read -rp "Type YES to confirm: " confirm
 chage -E "$new_exp" "$user" 2>/dev/null || usermod -e "$new_exp" "$user" 2>/dev/null \
     || { theme_err "Failed to update the account expiry."; exit 1; }
 
-# Update the record, keeping UUID/limits unchanged.
+# Update the record, keeping UUID/limits unchanged. A failed
+# record must abort: the system expiry was already updated, so
+# printing "Renewed" afterwards would lie about the record.
 uuid=$(user_field "$user" uuid)
 gb=$(user_field "$user" data_limit_gb)
 conn=$(user_field "$user" conn_limit)
-user_record "$user" "ssh" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}"
+user_record "$user" "ssh" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}" \
+    || { theme_err "Failed to update the user record."; exit 1; }
 
 echo ""
 theme_ok "Renewed: $user now expires $new_exp."

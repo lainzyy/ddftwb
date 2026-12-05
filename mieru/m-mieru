@@ -14,7 +14,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 MI=$(mita status 2>/dev/null | grep -qi "RUNNING" && echo active || systemctl is-active mita 2>/dev/null)
 if [[ "$MI" == "active" ]]; then MI="${GREEN}ONLINE${NC}"; else MI="${RED}OFFLINE${NC}"; fi
-TOTAL=$(grep -vc '^$' /etc/mieru/users.db 2>/dev/null || echo 0)
+TOTAL=$(grep -vc '^$' /etc/mieru/users.db 2>/dev/null || true)
+[[ -z "$TOTAL" ]] && TOTAL=0
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
 
 theme_banner "MIERU MENU"

@@ -30,11 +30,16 @@ trap 'rm -rf "$_tmp"' EXIT
 awk 'BEGIN{c=0} /-----BEGIN CERTIFICATE-----/{c++} {print > "'$_tmp'/part-" c ".pem"}' "$FULLCHAIN"
 _n=0
 for _f in "$_tmp"/part-*.pem; do
+    # part-1.pem is always the leaf (first BEGIN CERTIFICATE) and
+    # belongs in certs/, not cacerts/. part-0.pem only exists when
+    # junk precedes the first certificate and holds no cert at all.
+    # Skipping by filename (not by count) keeps the numbering right
+    # even then: part-2.pem -> issuer-1.pem, part-3.pem -> issuer-2.pem.
+    case "$_f" in
+        */part-0.pem|*/part-1.pem) continue ;;
+    esac
     _n=$((_n+1))
-    # part 1 is the end-entity cert (belongs in certs/, not cacerts/)
-    if [ "$_n" -gt 1 ]; then
-        cp "$_f" "$CADIR/issuer-$((_n-1)).pem"
-    fi
+    cp "$_f" "$CADIR/issuer-$_n.pem"
 done
 chmod 644 "$CADIR"/issuer-*.pem 2>/dev/null || true
 systemctl reload strongswan-starter 2>/dev/null || systemctl restart strongswan-starter 2>/dev/null || true

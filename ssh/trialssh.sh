@@ -31,10 +31,26 @@ EXP=$(date -d "tomorrow" +%Y-%m-%d)
 # Dropbear refuses the login.
 useradd -e "$EXP" -m -s /bin/bash "$user" 2>/dev/null \
     || { theme_err "Failed to create the trial user."; exit 1; }
-echo "$user:$pass" | chpasswd || { theme_err "Failed to set the password."; exit 1; }
-user_record "$user" "ssh" "" "$EXP" "1" "1"
+echo "$user:$pass" | chpasswd -c SHA512 || { theme_err "Failed to set the password."; userdel -f "$user" 2>/dev/null || true; exit 1; }
+# A failed record must abort here (and remove the orphan system
+# user): without this the script printed a working-looking trial
+# account that has no record, so list/renew/expire never see it.
+user_record "$user" "ssh" "" "$EXP" "1" "1" \
+    || { theme_err "Failed to save the user record."; userdel -f "$user" 2>/dev/null || true; exit 1; }
+# iptables accounting: count this trial user's outbound bytes so
+# the 1 GB trial limit is actually enforced (same block as
+# addssh.sh — without it the limit exists only on paper).
+if command -v iptables >/dev/null 2>&1; then
+    iptables -N VPNACCT 2>/dev/null || true
+    iptables -C OUTPUT -j VPNACCT 2>/dev/null || iptables -A OUTPUT -j VPNACCT 2>/dev/null || true
+    uid=$(id -u "$user")
+    iptables -C VPNACCT -m owner --uid-owner "$uid" -j RETURN 2>/dev/null || \
+        iptables -A VPNACCT -m owner --uid-owner "$uid" -j RETURN 2>/dev/null || true
+    netfilter-persistent save >/dev/null 2>&1 || true
+fi
 # 1-hour trial marker (creation epoch) for the login guard.
-printf '%s\n' "$(date +%s)" > "/etc/vpn/users/$user.trial" 2>/dev/null || true
+printf '%s\n' "$(date +%s)" > "/etc/vpn/users/$user.trial" 2>/dev/null \
+    || { theme_err "Failed to write the trial marker — the 1-hour login guard would not be enforced."; userdel -f "$user" 2>/dev/null || true; rm -f "/etc/vpn/users/$user.json"; exit 1; }
 chmod 600 "/etc/vpn/users/$user.trial" 2>/dev/null || true
 
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || get_public_ip)

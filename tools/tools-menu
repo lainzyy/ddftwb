@@ -23,7 +23,9 @@ theme_item "11" "Change Server DNS"
 theme_item "12" "Torrent Support (Enable/Disable)"
 theme_item "x" "Back to main menu"
 theme_footer
-read -rp "$(echo -e "${GOLD}Select option: ${NC}")" opt
+# v2.52: on EOF (closed stdin) the read fails — exit instead of
+# exec-looping the menu forever on a non-interactive session.
+read -rp "$(echo -e "${GOLD}Select option: ${NC}")" opt || exit 0
 
 case $opt in
 1) bash "$DIR/backup.sh" ;;

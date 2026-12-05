@@ -54,11 +54,19 @@ fi
 if [[ "$CUR" == "$NEW" && "$CUR" != "unknown" ]]; then
     echo "You are already on the latest version ($CUR)."
     rm -rf "$TMP"
-    pause
-    exec tools-menu
+    # v2.52: on a non-interactive session there is no menu to return
+    # to — just exit instead of exec-looping tools-menu on closed stdin.
+    if [[ -t 0 ]]; then pause; exec tools-menu; else exit 0; fi
 fi
-read -rp "Update $CUR -> $NEW ? Type YES to confirm: " confirm
-[[ "$confirm" == "YES" ]] || { echo "Cancelled."; rm -rf "$TMP"; pause; exec tools-menu; }
+# v2.52: on EOF (non-interactive SSH) the read fails — exit instead
+# of falling through to pause + exec tools-menu, which re-execs
+# forever on a closed stdin.
+if ! read -rp "Update $CUR -> $NEW ? Type YES to confirm: " confirm; then
+    echo "Cancelled (no input)."
+    rm -rf "$TMP"
+    exit 1
+fi
+[[ "$confirm" == "YES" ]] || { echo "Cancelled."; rm -rf "$TMP"; if [[ -t 0 ]]; then pause; exec tools-menu; else exit 0; fi; }
 
 # Back up the current install before touching it.
 echo ""
@@ -71,6 +79,14 @@ cp -a /etc/autoscriptvpn "$BACKUP" 2>/dev/null \
 cp -a /etc/vpn "$BACKUP/vpn" 2>/dev/null || true
 cp -a /etc/xray "$BACKUP/xray" 2>/dev/null || true
 cp -a /root/accounts "$BACKUP/accounts" 2>/dev/null || true
+# v2.52: also back up the service configs a bad update could touch —
+# the old backup held scripts + 3 dirs only, so WireGuard peers, the
+# OpenVPN PKI, ZiVPN users and the nginx/haproxy/Hysteria/sing-box/
+# Mieru/IKEv2 configs had no rollback.
+for _d in wireguard openvpn zivpn hysteria sing-box mieru ikev2 haproxy; do
+    cp -a "/etc/$_d" "$BACKUP/$_d" 2>/dev/null || true
+done
+cp -a /etc/nginx/conf.d "$BACKUP/nginx-conf.d" 2>/dev/null || true
 
 # Replace the installed scripts (same set setup.sh installs).
 # User data is NOT in /etc/autoscriptvpn, so it is untouched.
@@ -116,6 +132,17 @@ if [[ -d "$TMP/install" ]]; then
     mkdir -p /etc/autoscriptvpn/install
     cp -rf "$TMP/install/"* /etc/autoscriptvpn/install/ 2>/dev/null || true
 fi
+
+# v2.52: verify the copy actually landed — a truncated clone used to
+# leave stale scripts while VERSION read new. Abort on failure; the
+# backup above is the rollback.
+for _key in theme.sh lib.sh menu.sh uninstall.sh VERSION tools/update.sh; do
+    if [[ ! -s "/etc/autoscriptvpn/$_key" ]]; then
+        theme_err "Update failed: /etc/autoscriptvpn/$_key is missing or empty after copying. The old install is backed up at $BACKUP — restore it and try again."
+        rm -rf "$TMP"
+        exit 1
+    fi
+done
 
 # Repo checkouts lose the exec bit — restore it (same list as setup.sh).
 chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
@@ -290,6 +317,13 @@ if (( _TELEGRAM_HAS_TOKEN == 1 )); then
         systemctl restart autovpn-telegram 2>/dev/null || true
     fi
 fi
+# v2.52: `mita start` is runtime-only state — the restart loop above
+# wiped it. Re-start the Mieru server when the daemon is up, or TCP
+# 9443 stays dead and the check below reports mita FAILED.
+if systemctl is-active --quiet mita 2>/dev/null; then
+    mita start 2>/dev/null || true
+    sleep 1
+fi
 
 # Verify the services actually came back up. A bare `systemctl
 # restart ... || true` reports success even when a service dies
@@ -306,18 +340,25 @@ _check_failed() { # append a unit once
 check_svc() { # $1=unit $2=ss pattern (empty = active state only) $3=ss flags (default -tuln)
     local _unit="$1" _pat="$2" _flags="${3:--tuln}"
     systemctl cat "$_unit" >/dev/null 2>&1 || return 0
-    if ! systemctl is-active --quiet "$_unit" 2>/dev/null; then
-        _check_failed "$_unit"; return 1
-    fi
-    if [[ -n "$_pat" ]] && ! ss "$_flags" 2>/dev/null | grep -qE "$_pat"; then
-        _check_failed "$_unit"; return 1
-    fi
-    return 0
+    # v2.52: wait for the service to come up and its listener to
+    # appear (up to 10s) — the old single check false-failed slow
+    # starters (strongswan, Xray on a large config) right after the
+    # restart loop.
+    local _i
+    for _i in $(seq 1 10); do
+        if systemctl is-active --quiet "$_unit" 2>/dev/null; then
+            if [[ -z "$_pat" ]] || ss "$_flags" 2>/dev/null | grep -qE "$_pat"; then
+                return 0
+            fi
+        fi
+        sleep 1
+    done
+    _check_failed "$_unit"; return 1
 }
 check_svc xray '127.0.0.1:(23456|14016)' -tln
 check_svc nginx '127.0.0.1:10443' -tln  # loopback only: HAProxy's own :443 must not satisfy this
 check_svc dropbear ':109 ' -tln
-check_svc dropbear-ws ':2082 ' -tln  # Go stunnel-ws binds 0.0.0.0:2082, not loopback (v2.50)
+check_svc dropbear-ws ':2082 ' -tln  # Go dropbear-ws binds 0.0.0.0:2082, not loopback (v2.50)
 check_svc stunnel-ws ':2096 ' -tln  # Go stunnel-ws binds 0.0.0.0:2096, not loopback (v2.50)
 check_svc haproxy ':80 ' -tln
 check_svc haproxy ':443 ' -tln
@@ -342,10 +383,16 @@ if (( _TELEGRAM_HAS_TOKEN == 1 )); then
     check_svc autovpn-telegram ''
 fi
 check_svc hysteria-server ':443 ' -uln
+# AnyTLS (TCP 14443) and TUIC (UDP 9443) share the sing-box unit,
+# so check each listener whose service is actually installed.
 if [[ -f /etc/vpn/anytls.conf ]]; then
     check_svc sing-box ':14443 ' -tln
-else
+fi
+if [[ -f /etc/sing-box/tuic-users.db ]]; then
     check_svc sing-box ':9443 ' -uln
+fi
+if [[ ! -f /etc/vpn/anytls.conf && ! -f /etc/sing-box/tuic-users.db ]]; then
+    check_svc sing-box ''  # active state only: neither listener applies
 fi
 check_svc juicity-server ':8443 ' -uln
 check_svc mita ':9443 ' -tln
@@ -355,7 +402,7 @@ if [[ -n "$_FAILED" ]]; then
     theme_warn "Update finished, but these services FAILED to restart:${_FAILED}"
     echo "  Check them with: systemctl status <service>"
     echo ""
-    pause
+    [[ -t 0 ]] && pause
     exit 1
 fi
 
@@ -364,5 +411,5 @@ theme_ok "Updated $CUR -> $NEW."
 echo "  Backup of the old install: $BACKUP"
 echo "  Users, configs and certificates were not touched."
 echo ""
-pause
-exec tools-menu
+# v2.52: on a non-interactive session there is no menu to return to.
+if [[ -t 0 ]]; then pause; exec tools-menu; else exit 0; fi

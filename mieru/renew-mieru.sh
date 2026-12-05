@@ -63,8 +63,29 @@ sed -i "s|^$user .*|$user $pass_esc $new_exp|" "$DB"
 uuid=$(user_field "$user" uuid)
 gb=$(user_field "$user" data_limit_gb)
 conn=$(user_field "$user" conn_limit)
-user_record "$user" "mieru" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}"
-bash "$DIR/rebuild-config.sh"
+# v2.52 (M2): a failed record write or rebuild rolls the renewal
+# back (restore the old expiry in the .db and the record) instead
+# of leaving the .db and the record out of sync.
+if ! user_record "$user" "mieru" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}"; then
+    sed -i "s|^$user .*|$user $pass_esc $old_exp|" "$DB"
+    theme_err "Failed to write the user record — renewal aborted."
+    exit 1
+fi
+if ! bash "$DIR/rebuild-config.sh"; then
+    sed -i "s|^$user .*|$user $pass_esc $old_exp|" "$DB"
+    user_record "$user" "mieru" "$uuid" "${old_exp:-unlimited}" "${gb:-0}" "${conn:-0}"
+    theme_err "Failed to rebuild the Mieru config — renewal aborted."
+    exit 1
+fi
+# v2.52 (M2): the renewed user must still be present in the live
+# config. A read failure only warns (see the add script).
+_db_user_live "mieru" "$user"; _live_rc=$?
+if [[ "$_live_rc" == "1" ]]; then
+    theme_err "The user is not in the live Mieru config after renewal — check the service."
+    exit 1
+elif [[ "$_live_rc" == "2" ]]; then
+    theme_warn "Could not read the live Mieru config (mita not reachable) — renewal is unverified."
+fi
 
 echo ""
 theme_ok "Renewed: $user now expires $new_exp."

@@ -55,11 +55,21 @@ read -rp "Type YES to confirm: " confirm
 [[ "$confirm" == "YES" ]] || { echo "Cancelled."; pause; exec m-ikev2; }
 
 # Update the expiry in users.db and in the shared record.
+# A GB-locked user's line lives in users.db.locked, so the password
+# (and old expiry) are read from there when the user is not in
+# users.db — otherwise the locked line would be rewritten with an
+# empty password.
 pass=$(awk -v u="$user" '$1 == u {print $2}' "$DB")
+[[ -z "$pass" ]] && pass=$(awk -v u="$user" '$1 == u {print $2}' "${DB}.locked" 2>/dev/null)
 # v2.48: escape the stored password for the sed replacement
 # (a legacy password containing | & or \ would corrupt the line).
 pass_esc=$(printf '%s' "$pass" | sed -e 's/[|&\\]/\\&/g')
-sed -i "s|^$user .*|$user $pass_esc $new_exp|" "$DB"
+# A GB-locked user's line lives in users.db.locked, not users.db —
+# renewing only users.db silently did nothing for locked users.
+for _dbf in "$DB" "${DB}.locked"; do
+    [[ -f "$_dbf" ]] || continue
+    sed -i "s|^$user .*|$user $pass_esc $new_exp|" "$_dbf" 2>/dev/null || true
+done
 uuid=$(user_field "$user" uuid)
 gb=$(user_field "$user" data_limit_gb)
 conn=$(user_field "$user" conn_limit)

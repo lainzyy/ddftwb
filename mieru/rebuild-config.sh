@@ -35,6 +35,25 @@ if command -v mita >/dev/null 2>&1; then
         rm -f "$TMPF"
         exit 1
     fi
-    mita reload 2>/dev/null || mita start 2>/dev/null || true
+    # v2.52: a failed reload AND a failed start used to be swallowed
+    # (|| true), leaving the server down with exit 0. Fail loudly
+    # instead, then verify the server is actually listening.
+    if ! mita reload 2>/dev/null && ! mita start 2>/dev/null; then
+        echo "ERROR: mita reload and mita start both failed — Mieru server is not running." >&2
+        rm -f "$TMPF"
+        exit 1
+    fi
+    if command -v ss >/dev/null 2>&1; then
+        _ok=0
+        for _i in 1 2 3 4 5; do
+            if ss -ltn 2>/dev/null | grep -q ':9443 '; then _ok=1; break; fi
+            sleep 1
+        done
+        if [[ "$_ok" != 1 ]]; then
+            echo "ERROR: Mieru server is not listening on TCP 9443 after config reload." >&2
+            rm -f "$TMPF"
+            exit 1
+        fi
+    fi
 fi
 rm -f "$TMPF"

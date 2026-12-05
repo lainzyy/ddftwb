@@ -12,7 +12,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 XR=$(systemctl is-active xray 2>/dev/null)
 if [[ "$XR" == "active" ]]; then XR="${GREEN}ONLINE${NC}"; else XR="${RED}OFFLINE${NC}"; fi
-TOTAL=$(list_users reality 2>/dev/null | grep -c . || echo 0)
+TOTAL=$(list_users reality 2>/dev/null | grep -c . || true)
+[[ -z "$TOTAL" ]] && TOTAL=0
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
 DEST=$(grep -oP '^REALITY_DEST="\K[^"]+' /etc/vpn/reality.conf 2>/dev/null || echo "www.google.com:443")
 SNI=$(grep -oP '^REALITY_SNI="\K[^"]+' /etc/vpn/reality.conf 2>/dev/null || echo "www.google.com")

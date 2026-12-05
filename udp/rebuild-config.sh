@@ -18,5 +18,5 @@ cat > /etc/zivpn/config.json <<EOF
   }
 }
 EOF
-chmod 644 /etc/zivpn/config.json
+chmod 600 /etc/zivpn/config.json
 systemctl restart zivpn 2>/dev/null || true

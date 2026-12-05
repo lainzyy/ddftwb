@@ -10,9 +10,28 @@ done
 
 [[ -f /etc/wireguard/wg0.conf ]] || { echo "WireGuard is not installed!"; exit 1; }
 
+# Non-interactive (panel/bot) mode: wg-add.sh USER [DAYS GB CONN].
+# No prompts, no pause and no `exec m-wg` in this mode (v2.52).
+# DAYS 0 = unlimited expiry (record only — the WireGuard config
+# itself has no expiry; expire-accounts.sh removes the peer).
+NONINTERACTIVE=0
+days=0; gb=0; conn=0
+if [[ $# -ge 1 && -n "${1:-}" ]]; then
+    NONINTERACTIVE=1
+    user="$1"; days="${2:-0}"; gb="${3:-0}"; conn="${4:-0}"
+    [[ "$days" =~ ^[0-9]+$ ]] || { echo "Invalid expiry days."; exit 1; }
+    [[ "$gb" =~ ^[0-9]+$ ]] || { echo "Invalid data limit."; exit 1; }
+    [[ "$conn" =~ ^[0-9]+$ ]] || { echo "Invalid connection limit."; exit 1; }
+fi
+
+if [[ "$NONINTERACTIVE" == "1" ]]; then
+    valid_username "$user" || { echo "Invalid username!"; exit 1; }
+    grep -q "^# $user$" /etc/wireguard/wg0.conf && { echo "User already exists!"; exit 1; }
+else
 read -rp "Enter username: " user
 valid_username "$user" || { echo "Invalid username!"; exit 1; }
 grep -q "^# $user$" /etc/wireguard/wg0.conf && { echo "User already exists!"; exit 1; }
+fi
 
 priv_key=$(wg genkey)
 pub_key=$(printf '%s' "$priv_key" | wg pubkey)
@@ -76,7 +95,22 @@ systemctl is-active --quiet wg-quick@wg0 || { echo "WireGuard failed to restart 
 # the peer was gone. This check catches that immediately.)
 wg show wg0 2>/dev/null | grep -q "$pub_key" || { echo "WireGuard peer did not load — removing the appended peer."; sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true; rm -f "$client_config"; systemctl restart wg-quick@wg0 2>/dev/null || true; exit 1; }
 
-user_record "$user" "wireguard" "" "unlimited" "0" "0"
+if [[ "$days" == "0" ]]; then
+    EXP="unlimited"
+else
+    EXP=$(date -d "$days days" +%Y-%m-%d)
+fi
+
+# Save the record (shared with the web UI and Telegram bot). A
+# failed record must roll the peer back: without this the peer
+# stays live with no record, invisible to list/renew/expire.
+if ! user_record "$user" "wireguard" "" "$EXP" "$gb" "$conn"; then
+    echo "Failed to save the user record — removing the appended peer."
+    sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true
+    rm -f "$client_config"
+    systemctl restart wg-quick@wg0 2>/dev/null || true
+    exit 1
+fi
 
 echo ""
 echo "WireGuard account '$user' created successfully!"
@@ -85,5 +119,8 @@ cat "$client_config"
 echo ""
 echo "QR Code (scan with the WireGuard app):"
 qrencode -t ansiutf8 < "$client_config" 2>/dev/null || true
+if [[ "$NONINTERACTIVE" == "1" ]]; then
+    exit 0
+fi
 pause
 exec m-wg

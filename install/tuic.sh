@@ -58,13 +58,14 @@ if ! command -v sing-box >/dev/null 2>&1; then
         arm64) SB_ARCH="arm64" ;;
         *)     SB_ARCH="armv7" ;;
     esac
-    SB_VER=$(curl -fsSL -m 20 "https://api.github.com/repos/SagerNet/sing-box/releases/latest" 2>/dev/null \
-        | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n1 | sed 's/.*"v\([0-9.]*\)".*/\1/')
-    [[ -z "$SB_VER" ]] && SB_VER="1.14.7"
+    # Pinned sing-box version (v2.52): versioned URL so the SHA-256 in
+    # install/checksums.sha256 is stable — the old API "latest" lookup
+    # could not be pinned. Bump SB_VER + the hashes together.
+    SB_VER="1.14.7"
     SB_TGZ="/tmp/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz"
     download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" \
         || { err "Failed to download sing-box $SB_VER."; _sb_restore; exit 1; }
-    # sing-box tracks "latest", so no stable hash can be pinned (TODO).
+    # Versioned URL (v2.52): verify_sha256 fails loudly on a mismatch.
     verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || { _sb_restore; exit 1; }
     tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; _sb_restore; exit 1; }
     install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/sing-box \
@@ -176,7 +177,8 @@ if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
     _sb_restore; exit 1
 fi
 
-enable_service sing-box
+enable_service sing-box \
+    || { err "sing-box (TUIC) failed to start."; _sb_restore; exit 1; }
 # Verify the config is valid and the TUIC inbound is listening
 # on UDP 9443. Retry a few times, then fail loudly instead of
 # printing ok for a dead service.
@@ -189,7 +191,7 @@ for _i in 1 2 3; do
 done
 if (( _TU_OK == 0 )); then
     warn "TUIC (sing-box) is not listening on UDP 9443 after 3 attempts — check 'systemctl status sing-box' and 'sing-box check -c /etc/sing-box/config.json'."
-    exit 1
+    _sb_restore; exit 1
 fi
 SB_VER_ACTUAL=$(/usr/local/bin/sing-box version 2>/dev/null | head -n1 || echo "unknown")
 ok "TUIC installed ($SB_VER_ACTUAL). UDP port 9443 | Config: /etc/sing-box/config.json | Users: /etc/sing-box/tuic-users.db"

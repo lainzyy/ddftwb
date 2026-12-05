@@ -140,6 +140,18 @@ done
 iptables -t nat -S POSTROUTING 2>/dev/null | grep -E '10\.(8|66|10)\.' | while read -r _ _ rule; do
     iptables -t nat -D POSTROUTING $rule 2>/dev/null || true
 done
+# v2.52: WireGuard's PostUp adds `-o <iface> -j MASQUERADE` with NO
+# `-s` subnet, so the grep above misses it. Delete every POSTROUTING
+# MASQUERADE rule that has no source subnet (a MASQUERADE without
+# -s on a plain server is the WireGuard rule — Docker and the other
+# protocols all use -s and are untouched).
+iptables -t nat -S POSTROUTING 2>/dev/null | grep -F ' -j MASQUERADE' | grep -v ' -s ' | while read -r _ _ rule; do
+    iptables -t nat -D POSTROUTING $rule 2>/dev/null || true
+done
+# v2.52: WireGuard's PostUp FORWARD rules (-i wg0 / -o wg0 ACCEPT)
+# are not removed by the MASQUERADE cleanup above either.
+iptables -D FORWARD -i wg0 -j ACCEPT 2>/dev/null || true
+iptables -D FORWARD -o wg0 -j ACCEPT 2>/dev/null || true
 # IKEv2 MASQUERADE + mangle (TCPMSS) rules for the 10.10.10.0/24 pool,
 # and the IKEv2 ESP FORWARD rules — by exact match, any interface.
 for _iface in eth0 ens3; do
@@ -170,6 +182,10 @@ if [[ -f /etc/vpn/acme-project-installed ]]; then
 fi
 rm -rf /etc/xray /etc/v2ray /etc/zivpn /etc/wireguard /etc/udp-custom /etc/slowdns
 rm -rf /etc/vpn /etc/autoscriptvpn
+# v2.52: the Let's Encrypt cert mirror (install/xray.sh copies
+# /etc/xray/cert.crt + private.key here for stunnel/sing-box) was
+# left behind — remove it with the rest of the configs.
+rm -f /etc/ssl/certs/vpn.crt /etc/ssl/private/vpn.key
 rm -f /etc/nginx/conf.d/xray.conf
 rm -f /etc/default/dropbear
 rm -f /etc/profile.d/vpn-limit.sh /etc/profile.d/no-login.sh
@@ -212,6 +228,8 @@ chmod 644 /etc/issue.net
 # ---------- remove menus ----------
 info "Removing menu commands..."
 for bin in menu vpn m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn \
+           m-openvpn m-hysteria m-anytls m-juicity m-mieru m-tuic \
+           m-ikev2 m-dnsboost m-reality m-slipstream \
            tools-menu backup.sh speedtest.sh domain.sh running.sh \
            list-users.sh online.sh usage.sh; do
     rm -f "/usr/bin/$bin" "/usr/local/bin/$bin"

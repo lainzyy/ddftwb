@@ -17,11 +17,9 @@
     --accent: #7c3aed;
     --accent-2: #d946ef;
     --accent-dark: #6d28d9;
-    --accent-soft: #ede9fe;
     --accent-gradient: linear-gradient(135deg, #7c3aed, #d946ef);
     --sidebar-bg: #0f172a;
     --sidebar-text: #94a3b8;
-    --sidebar-active-bg: #1e293b;
     --sidebar-border: #1e293b;
     --sidebar-heading: #f8fafc;
     --sidebar-label: #64748b;
@@ -43,16 +41,12 @@
     --track-bg: #e2e8f0;
     --footer-text: #94a3b8;
     --shadow: rgba(15,23,42,.05);
-    --shadow-strong: rgba(15,23,42,.08);
     --focus-ring: rgba(124,58,237,.14);
     --logo-shadow: rgba(124,58,237,.45);
     --green-bg: #dcfce7;
     --green-text: #166534;
     --green-border: #86efac;
     --green-pulse: rgba(22,101,52,.35);
-    --amber-bg: #fef3c7;
-    --amber-text: #92400e;
-    --amber-border: #fcd34d;
     --red-bg: #fee2e2;
     --red-text: #991b1b;
     --red-border: #fca5a5;
@@ -65,10 +59,8 @@
   }
   html[data-theme="dark"] {
     color-scheme: dark;
-    --accent-soft: #2e1065;
     --sidebar-bg: #0b1120;
     --sidebar-text: #94a3b8;
-    --sidebar-active-bg: #1e293b;
     --sidebar-border: #1e293b;
     --sidebar-heading: #f8fafc;
     --sidebar-label: #64748b;
@@ -90,16 +82,12 @@
     --track-bg: #334155;
     --footer-text: #64748b;
     --shadow: rgba(0,0,0,.35);
-    --shadow-strong: rgba(0,0,0,.5);
     --focus-ring: rgba(167,139,250,.35);
     --logo-shadow: rgba(0,0,0,.5);
     --green-bg: #14532d;
     --green-text: #86efac;
     --green-border: #166534;
     --green-pulse: rgba(134,239,172,.35);
-    --amber-bg: #451a03;
-    --amber-text: #fcd34d;
-    --amber-border: #92400e;
     --red-bg: #450a0a;
     --red-text: #fca5a5;
     --red-border: #7f1d1d;
@@ -168,7 +156,7 @@
   .topbar .user { font-size: 12.5px; color: var(--muted); }
   .theme-toggle {
     display: inline-flex; align-items: center; gap: 7px;
-    min-height: 36px; padding: 7px 12px; border-radius: 999px;
+    min-height: 44px; padding: 7px 12px; border-radius: 999px;
     background: var(--card-bg); color: var(--text);
     border: 1px solid var(--border-strong);
     font-size: 12.5px; font-weight: 600; cursor: pointer;
@@ -225,6 +213,7 @@
   textarea { min-height: 120px; font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; }
   button, .btn {
     background: var(--accent); color: #fff; border: none;
+    min-height: 44px;
     padding: 9px 16px; border-radius: 8px; font-weight: 600;
     cursor: pointer; font-size: 13.5px; text-decoration: none; display: inline-block;
     transition: background-color .2s ease, box-shadow .2s ease, transform .15s ease;

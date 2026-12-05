@@ -27,8 +27,19 @@ chmod 755 /etc/autoscriptvpn/webui/app.py /etc/autoscriptvpn/webui/telegram_bot.
 # ---------- admin credentials (asked, never defaulted) ----------
 if [[ ! -f /etc/vpn/webui.conf ]]; then
     WEBUI_USER="admin"
-    read -rp "Web UI admin username [admin]: " _u || true
-    [[ -n "$_u" ]] && WEBUI_USER="$_u"
+    # v2.52: validate the username — a name with spaces breaks the
+    # KEY=VALUE conf file (and the panel login). Re-prompt until it
+    # matches ^[A-Za-z0-9_-]{3,32}$; on EOF (read fails) keep the
+    # default "admin" instead of looping.
+    while true; do
+        read -rp "Web UI admin username [admin]: " _u || break
+        [[ -z "$_u" ]] && break
+        if [[ "$_u" =~ ^[A-Za-z0-9_-]{3,32}$ ]]; then
+            WEBUI_USER="$_u"
+            break
+        fi
+        err "Invalid username — use 3-32 letters, digits, _ or - (no spaces)."
+    done
     # Password: WEBUI_PASS env wins; on a terminal ask (retry until
     # non-empty); with no terminal (unattended run, stdin /dev/null)
     # generate a random one and print it. A bare prompt loop here
@@ -48,10 +59,22 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
     else
         WEBUI_PASS=""
         while [[ -z "$WEBUI_PASS" ]]; do
-            read -rsp "Web UI admin password: " WEBUI_PASS || true
+            # v2.52: break out on EOF (Ctrl-D / closed stdin) — the
+            # old loop never ended: read fails instantly with an
+            # empty value and the loop spins forever (v2.42).
+            read -rsp "Web UI admin password: " WEBUI_PASS || break
             echo "" >&2
             [[ -z "$WEBUI_PASS" ]] && err "Password must not be empty."
         done
+        # No password typed (EOF above): fall back to a random one,
+        # saved to a 600 file like the no-terminal path below.
+        if [[ -z "$WEBUI_PASS" ]]; then
+            WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
+            mkdir -p /root/accounts
+            printf '%s\n' "$WEBUI_PASS" > /root/accounts/webui-admin-password.txt
+            chmod 600 /root/accounts/webui-admin-password.txt
+            step "No password entered (input closed) — a random admin password was generated and saved to /root/accounts/webui-admin-password.txt (600). Change it after first login: Tools > Change Web UI password"
+        fi
     fi
     # v2.48: pass the password via stdin, never via argv (argv is
     # visible to every user in `ps`) and never echo it.
@@ -82,7 +105,7 @@ fi
 cp "$SCRIPT_DIR/webui/autovpn-webui.service" /etc/systemd/system/autovpn-webui.service
 chmod 644 /etc/systemd/system/autovpn-webui.service
 
-# ---------- Nginx /panel/ location (added to both server blocks) ----------
+# ---------- Nginx /panel/ location (TLS server block only) ----------
 ensure_panel_location
 
 enable_service autovpn-webui

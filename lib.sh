@@ -27,8 +27,19 @@ new_uuid() { cat /proc/sys/kernel/random/uuid; }
 
 # ---------- user records (shared by CLI, web UI and Telegram bot) ----------
 # user_record USERNAME PROTOCOL UUID EXPIRY DATA_GB CONN_LIMIT
+# v2.52: the old heredoc wrote the values raw — a quote in any field
+# corrupted the record (and a "/" in the username escaped the file
+# path). Validate the username/UUID and build the JSON with jq (or
+# python3 as a fallback) so values are always escaped; numeric
+# fields must be numbers (anything else becomes 0).
 user_record() {
     local user="$1" proto="$2" uuid="$3" exp="$4" gb="$5" conn="$6"
+    valid_username "$user" || { echo "ERROR: Invalid username '$user' — use 3-32 letters, digits, _ or -." >&2; return 1; }
+    if [[ -n "$uuid" ]]; then
+        valid_uuid "$uuid" || { echo "ERROR: Invalid UUID '$uuid'." >&2; return 1; }
+    fi
+    [[ "$gb" =~ ^[0-9]+(\.[0-9]+)?$ ]] || gb=0
+    [[ "$conn" =~ ^[0-9]+$ ]] || conn=0
     mkdir -p "$USERS_DIR"
     # One username, one protocol (v2.47): the same name in two
     # protocols used to silently overwrite the other record.
@@ -40,17 +51,28 @@ user_record() {
             return 1
         fi
     fi
-    cat > "$USERS_DIR/$user.json" <<EOF
-{
-  "username": "$user",
-  "protocol": "$proto",
-  "uuid": "$uuid",
-  "expiry": "$exp",
-  "data_limit_gb": ${gb:-0},
-  "conn_limit": ${conn:-0},
-  "created": "$(date +%F)"
-}
-EOF
+    local _created
+    _created="$(date +%F)"
+    if command -v jq >/dev/null 2>&1; then
+        jq -n --arg u "$user" --arg p "$proto" --arg id "$uuid" --arg e "$exp" \
+              --argjson gb "$gb" --argjson conn "$conn" --arg c "$_created" \
+              '{username: $u, protocol: $p, uuid: $id, expiry: $e,
+                data_limit_gb: $gb, conn_limit: $conn, created: $c}' \
+            > "$USERS_DIR/$user.json" || return 1
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 - "$user" "$proto" "$uuid" "$exp" "$gb" "$conn" "$_created" "$USERS_DIR/$user.json" <<'PYEOF' || return 1
+import json, sys
+user, proto, uuid, exp, gb, conn, created, path = sys.argv[1:9]
+rec = {"username": user, "protocol": proto, "uuid": uuid, "expiry": exp,
+       "data_limit_gb": float(gb), "conn_limit": int(conn), "created": created}
+with open(path, "w") as f:
+    json.dump(rec, f, indent=2)
+    f.write("\n")
+PYEOF
+    else
+        echo "ERROR: Neither jq nor python3 is available — cannot write the user record safely." >&2
+        return 1
+    fi
     chmod 600 "$USERS_DIR/$user.json"
 }
 
@@ -70,6 +92,46 @@ user_field() {  # user_field USERNAME FIELD -> value (or empty)
 }
 
 user_delete_record() { rm -f "$USERS_DIR/$1.json"; }
+
+# _db_user_live PROTO USER [UUID] -> 0 when the user is present in
+# the LIVE service config (not just the .db), 1 when absent.
+# v2.52 (M2): the .db protocol add/del/renew scripts use this so a
+# user is only reported added/deleted when the running service
+# agrees. Mieru has no on-disk live config; its check reads the
+# daemon via `mita describe config` and returns 2 when the daemon
+# cannot be read (callers treat 2 as "cannot verify", not "absent").
+_db_user_live() {
+    local proto="$1" user="$2" uuid="${3:-}"
+    case "$proto" in
+        anytls)
+            [[ -f /etc/sing-box/config.json ]] || return 1
+            jq -e --arg u "$user" '[.inbounds[] | select(.tag == "anytls-in") | .users[]? | select(.name == $u)] | length > 0' /etc/sing-box/config.json >/dev/null 2>&1
+            ;;
+        tuic)
+            [[ -f /etc/sing-box/config.json ]] || return 1
+            jq -e --arg u "$user" '[.inbounds[] | select(.tag == "tuic-in") | .users[]? | select(.name == $u)] | length > 0' /etc/sing-box/config.json >/dev/null 2>&1
+            ;;
+        hysteria)
+            [[ -f /etc/hysteria/config.yaml ]] || return 1
+            # Only the userpass: block counts (a user named "url"
+            # would otherwise match the masquerade proxy line).
+            awk '/^  userpass:/{f=1;next} /^[^ ]/{f=0} f' /etc/hysteria/config.yaml \
+                | grep -qE "^    (\"$user\"|$user):" 2>/dev/null
+            ;;
+        juicity)
+            [[ -f /etc/juicity/server.json ]] || return 1
+            [[ -n "$uuid" ]] || return 1
+            jq -e --arg k "$uuid" '.users | has($k)' /etc/juicity/server.json >/dev/null 2>&1
+            ;;
+        mieru)
+            command -v mita >/dev/null 2>&1 || return 2
+            local _cfg
+            _cfg=$(mita describe config 2>/dev/null) || return 2
+            printf '%s' "$_cfg" | grep -q "\"name\": \"$user\"" 2>/dev/null
+            ;;
+        *) return 1 ;;
+    esac
+}
 
 # list_users PROTOCOL -> "username|expiry|uuid" lines, one per user.
 # Reads the Xray config (source of truth for clients) and merges the
@@ -96,21 +158,11 @@ list_users() {
             e=$(user_field "$u" expiry)
             printf '%s|%s|\n' "$u" "${e:-unlimited}"
         done
-        # Also pick up SSH accounts that exist on the system but have
-        # no JSON record (created manually, or by an older installer
-        # that did not write one). A VPN SSH account is a regular
-        # user (UID >= 1000) with a real login shell. Without this,
-        # the SSH menu reports "No SSH users found" even though the
-        # account exists and can log in.
-        while IFS=: read -r u _ uid _ _ _ shell; do
-            [[ "$uid" -ge 1000 ]] 2>/dev/null || continue
-            case "$shell" in /bin/bash|/bin/sh|/usr/bin/bash|/usr/bin/sh) ;; *) continue ;; esac
-            [[ -f "$USERS_DIR/$u.json" ]] && continue
-            local e
-            e=$(chage -l "$u" 2>/dev/null | awk -F': ' '/Account expires/{print $2}')
-            [[ -z "$e" || "$e" == "never" ]] && e="unlimited"
-            printf '%s|%s|\n' "$u" "$e"
-        done < /etc/passwd
+        # v2.52: count ONLY users with a record in /etc/vpn/users/.
+        # The old fallback also listed any UID >= 1000 account with
+        # a login shell from /etc/passwd, so the cloud default user
+        # (e.g. `ubuntu`) was counted as a VPN SSH user. A system
+        # account with no VPN record is not a VPN user.
         return 0
     fi
     if [[ "$proto" == "wireguard" ]]; then
@@ -177,7 +229,7 @@ list_users() {
 
 # ---------- Xray config helpers ----------
 # xray_backup — copy config to .bak (called before every edit)
-xray_backup() { cp -f "$XRAY_CONFIG" "$XRAY_CONFIG.bak" 2>/dev/null || true; }
+xray_backup() { cp -f "$XRAY_CONFIG" "$XRAY_CONFIG.bak" 2>/dev/null || true; chmod 600 "$XRAY_CONFIG.bak" 2>/dev/null || true; }
 
 # xray_validate FILE -> 0 when the JSON is valid and xray accepts it.
 # NOTE: `xray -test` decides the config format from the file EXTENSION,
@@ -207,7 +259,7 @@ xray_apply() {
         return 1
     fi
     mv "$tmp" "$XRAY_CONFIG"
-    chmod 644 "$XRAY_CONFIG"
+    chmod 600 "$XRAY_CONFIG"
     systemctl restart xray 2>/dev/null || true
     if ! systemctl is-active --quiet xray 2>/dev/null; then
         echo "ERROR: Xray failed to start — restoring backup." >&2

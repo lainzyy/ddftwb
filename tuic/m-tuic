@@ -14,7 +14,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 TU=$(systemctl is-active sing-box 2>/dev/null)
 if [[ "$TU" == "active" ]]; then TU="${GREEN}ONLINE${NC}"; else TU="${RED}OFFLINE${NC}"; fi
-TOTAL=$(grep -vc '^$' /etc/sing-box/tuic-users.db 2>/dev/null || echo 0)
+TOTAL=$(grep -vc '^$' /etc/sing-box/tuic-users.db 2>/dev/null || true)
+[[ -z "$TOTAL" ]] && TOTAL=0
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
 
 theme_banner "TUIC MENU"

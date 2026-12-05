@@ -15,14 +15,51 @@ import (
 	"log"
 	"net"
 	"strings"
+	"time"
 )
 
 const (
 	ListenAddr  = "0.0.0.0:2096"
 	DefaultHost = "127.0.0.1:109"
+	// MaxHeaderBytes / MaxHeaderLines cap the handshake a client
+	// may send: without a cap a client can stream header lines
+	// indefinitely (same 64 KB ceiling as the Python WS proxies).
+	MaxHeaderBytes = 64 * 1024
+	MaxHeaderLines = 100
 	// RFC 6455 magic GUID for the Sec-WebSocket-Accept computation.
 	WebSocketGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+	// Idle timeout + connection cap: without them an idle or
+	// half-open connection is held forever and a connection flood
+	// exhausts goroutines/memory. The deadline is per-read (an
+	// active connection is never cut).
+	IdleTimeout    = 5 * time.Minute
+	MaxConnections = 256
 )
+
+// connSlots caps concurrent tunnels; a connection past the cap gets
+// a 503 instead of a goroutine.
+var connSlots = make(chan struct{}, MaxConnections)
+
+// idleConn resets the read deadline on every Read, so an idle
+// connection times out while an active one is never cut.
+type idleConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+func (c *idleConn) Read(b []byte) (int, error) {
+	_ = c.Conn.SetReadDeadline(time.Now().Add(c.timeout))
+	return c.Conn.Read(b)
+}
+
+// CloseWrite delegates to the underlying TCP connection so the
+// half-close in handle() keeps working through the wrapper.
+func (c *idleConn) CloseWrite() error {
+	if tcp, ok := c.Conn.(*net.TCPConn); ok {
+		return tcp.CloseWrite()
+	}
+	return nil
+}
 
 // websocketAccept computes the Sec-WebSocket-Accept value for a
 // Sec-WebSocket-Key, per RFC 6455.
@@ -70,23 +107,53 @@ func main() {
 
 func handle(client net.Conn) {
 	defer client.Close()
+	select {
+	case connSlots <- struct{}{}:
+		defer func() { <-connSlots }()
+	default:
+		_, _ = client.Write([]byte("HTTP/1.1 503 Service Unavailable\r\n\r\n"))
+		return
+	}
+	client = &idleConn{Conn: client, timeout: IdleTimeout}
 	reader := bufio.NewReader(client)
 	var headers []string
+	// Read the handshake line by line with ReadLine (not
+	// ReadString, which buffers a newline-less line without
+	// bound): cap both the line count and the total bytes.
+	total := 0
+	var cur []byte
 	for {
-		line, err := reader.ReadString('\n')
+		frag, isPrefix, err := reader.ReadLine()
 		if err != nil {
 			return
 		}
-		headers = append(headers, line)
-		if line == "\r\n" {
-			break
+		total += len(frag) + 1
+		if total > MaxHeaderBytes || len(headers) >= MaxHeaderLines {
+			return
 		}
+		cur = append(cur, frag...)
+		if isPrefix {
+			continue
+		}
+		if len(cur) == 0 {
+			break // blank line: end of headers
+		}
+		headers = append(headers, string(cur)+"\r\n")
+		cur = cur[:0]
 	}
 	hostPort := getHeader(strings.Join(headers, ""), "X-Real-Host")
 	if hostPort == "" {
 		hostPort = DefaultHost
 	}
-	if !strings.HasPrefix(hostPort, "127.0.0.1") && !strings.HasPrefix(hostPort, "localhost") {
+	// v2.52: the old check was a prefix match (HasPrefix "127.0.0.1"),
+	// which accepted "127.0.0.1.evil.com:443" (resolves via DNS to an
+	// attacker host) and any loopback port — the panel (18080), the
+	// unauthenticated Xray SOCKS (10808), the Xray API (10085). This
+	// service binds 0.0.0.0:2096 and is directly reachable, so the
+	// header was an unauthenticated tunnel to the whole loopback.
+	// Parse it and allow exactly one backend: Dropbear on 127.0.0.1:109.
+	host, port, err := net.SplitHostPort(hostPort)
+	if err != nil || (host != "127.0.0.1" && host != "localhost") || port != "109" {
 		client.Write([]byte("HTTP/1.1 403 Forbidden\r\n\r\n"))
 		return
 	}
@@ -95,13 +162,14 @@ func handle(client net.Conn) {
 		return
 	}
 	defer target.Close()
+	target = &idleConn{Conn: target, timeout: IdleTimeout}
 	if _, err := client.Write(buildResponse(headers)); err != nil {
 		return
 	}
 	go func() {
 		_, _ = io.Copy(target, reader)
-		if tcp, ok := target.(*net.TCPConn); ok {
-			_ = tcp.CloseWrite()
+		if cw, ok := target.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
 		}
 	}()
 	_, _ = io.Copy(client, target)

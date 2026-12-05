@@ -39,16 +39,20 @@ systemctl stop hysteria-server >/dev/null 2>&1 || true
 
 step "Downloading Hysteria2 binary..."
 ARCH="$(detect_arch)"
+# Pinned Hysteria version (v2.52): versioned URL so the SHA-256 in
+# install/checksums.sha256 is stable — the old "latest" URL could not
+# be pinned. Bump HY_VER + the hashes together.
+HY_VER="2.14.0"
 if [[ "$ARCH" == "amd64" ]]; then
-    HY_URL="https://github.com/HyNetworks/hysteria/releases/latest/download/hysteria-linux-amd64"
+    HY_URL="https://github.com/HyNetworks/hysteria/releases/download/app/v${HY_VER}/hysteria-linux-amd64"
 elif [[ "$ARCH" == "arm64" ]]; then
-    HY_URL="https://github.com/HyNetworks/hysteria/releases/latest/download/hysteria-linux-arm64"
+    HY_URL="https://github.com/HyNetworks/hysteria/releases/download/app/v${HY_VER}/hysteria-linux-arm64"
 else
-    HY_URL="https://github.com/HyNetworks/hysteria/releases/latest/download/hysteria-linux-arm"
+    HY_URL="https://github.com/HyNetworks/hysteria/releases/download/app/v${HY_VER}/hysteria-linux-arm"
 fi
 download "$HY_URL" /usr/local/bin/hysteria \
     || { err "Failed to download the Hysteria2 binary."; exit 1; }
-# "latest" URL: no stable hash can be pinned (TODO in checksums).
+# Versioned URL (v2.52): verify_sha256 fails loudly on a mismatch.
 verify_sha256 /usr/local/bin/hysteria "hysteria-$ARCH" || exit 1
 chmod +x /usr/local/bin/hysteria
 [[ -f /usr/local/bin/hysteria ]] || { err "Hysteria2 binary missing after download."; exit 1; }
@@ -81,6 +85,12 @@ fi
 # failed), write a minimal one directly so the service can start.
 # A fresh install has zero users, which is valid — the service runs
 # and users are added later (each add regenerates the config).
+# NOTE (v2.52): this fallback writes a RANDOM `placeholder` userpass
+# credential below. It is never shown to the admin, it is not a real
+# user, and it is valid only until the first rebuild (every add /
+# delete / renew regenerates the config from users.db and drops it).
+# It exists only so Hysteria2 starts with a non-empty auth list on a
+# fresh install with zero users.
 if [[ ! -f /etc/hysteria/config.yaml ]]; then
     _ph=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
     # Traffic Stats API secret (v2.49) — same file the rebuild script
@@ -103,6 +113,8 @@ if [[ ! -f /etc/hysteria/config.yaml ]]; then
         echo "auth:"
         echo "  type: userpass"
         echo "  userpass:"
+        # Placeholder credential — random, never shown to the admin,
+        # replaced on the first rebuild (see the NOTE above).
         echo "    placeholder: $_ph"
         if [[ -n "$_hy_secret" ]]; then
             echo "trafficStats:"

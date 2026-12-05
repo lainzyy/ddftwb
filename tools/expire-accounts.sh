@@ -15,6 +15,10 @@
 # ==========================================================
 set -u
 SCOPE="${1:-all}"
+case "$SCOPE" in
+    all|ssh|xray|zivpn) ;;
+    *) echo "Unknown scope: '$SCOPE' (expected: all, ssh, xray, zivpn)." >&2; exit 1 ;;
+esac
 USERS_DIR="/etc/vpn/users"
 XRAY_CONFIG="/etc/xray/config.json"
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh; do
@@ -23,6 +27,10 @@ done
 
 now=$(date +%s)
 removed=0
+# v2.52: batch collectors MUST be initialised here — under `set -u`
+# the first append ("${_XRAY_REMOVE} $user") aborts the whole script
+# (same latent bug check-limits.sh fixed for its own batches).
+_XRAY_REMOVE=""; _XRAY_PROTOS=""; _XRAY_DEFERRED=""
 
 for rec in "$USERS_DIR"/*.json; do
     [[ -f "$rec" ]] || continue
@@ -100,7 +108,10 @@ for rec in "$USERS_DIR"/*.json; do
             echo "Expired: removed IKEv2 user $user (expired $exp)."
             ;;
         wireguard)
-            sed -i "/# $user/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true
+            # v2.52: anchored pattern — the old unanchored "/# $user/"
+            # deleted the wrong peer when one username was a prefix of
+            # another (e.g. "ab" vs "abc"); same form as wg-del.sh.
+            sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true
             rm -f "/etc/wireguard/clients/$user.conf"
             _WG_RESTART=1  # v2.48: batch — one restart after the loop
             echo "Expired: removed WireGuard user $user (expired $exp)."
@@ -128,9 +139,22 @@ for rec in "$USERS_DIR"/*.json; do
         *)        _ldb="" ;;
     esac
     [[ -n "$_ldb" && -f "$_ldb" ]] && sed -i "/^$user /d" "$_ldb" 2>/dev/null || true
-    user_delete_record "$user"
-    rm -f "/etc/vpn/usage/$user.json" "$USERS_DIR/$user.locked"
-    removed=$((removed + 1))
+    case "$proto" in
+        vmess|vless|trojan|ssws|reality)
+            # v2.52: the Xray removal is batched AFTER the loop — the
+            # record is deleted only once that removal succeeds (see
+            # the batch-apply block below). Deleting it here would
+            # leave an expired user live in the config forever if
+            # the apply failed, with no record left to re-trigger
+            # the removal.
+            _XRAY_DEFERRED="$_XRAY_DEFERRED $user"
+            ;;
+        *)
+            user_delete_record "$user"
+            rm -f "/etc/vpn/usage/$user.json" "$USERS_DIR/$user.locked"
+            removed=$((removed + 1))
+            ;;
+    esac
 done
 
 # ---------- batch apply (v2.48): one validate + one restart per service ----------
@@ -139,17 +163,40 @@ if [[ -n "${_XRAY_REMOVE:-}" ]]; then
     tmp=$(mktemp --suffix=.json)
     # Build one jq program removing every collected user from its
     # protocol's inbounds (tags are per-user; duplicates are harmless).
+    # Usernames are passed with --arg, never interpolated into the
+    # program text.
     _jq_prog=""
+    _jq_args=()
+    _i=0
     for _u in $_XRAY_REMOVE; do
         _p=$(printf '%s' "$_XRAY_PROTOS" | awk '{print $1}'); _XRAY_PROTOS="${_XRAY_PROTOS#* }"
         _tags=$(printf '%s' "$(xray_tags_for "$_p")" | jq -R 'split(" ")')
-        _jq_prog="$_jq_prog | (.inbounds[] | select(.tag as \$t | $_tags | index(\$t)) | .settings.clients) |= map(select(.email != \"$_u\"))"
+        _i=$(( _i + 1 ))
+        _jq_args+=(--arg "_u$_i" "$_u")
+        _jq_prog="$_jq_prog | (.inbounds[] | select(.tag as \$t | $_tags | index(\$t)) | .settings.clients) |= map(select(.email != \$_u$_i))"
     done
     _jq_prog="${_jq_prog# | }"
-    if jq "$_jq_prog" "$XRAY_CONFIG" > "$tmp" 2>/dev/null; then
-        xray_apply "$tmp" || echo "WARNING: Xray config apply failed after batch expiry removal."
+    _XRAY_APPLIED=0
+    if jq "${_jq_args[@]}" "$_jq_prog" "$XRAY_CONFIG" > "$tmp" 2>/dev/null; then
+        if xray_apply "$tmp"; then
+            _XRAY_APPLIED=1
+        else
+            echo "WARNING: Xray config apply failed after batch expiry removal."
+        fi
     else
         rm -f "$tmp"; echo "WARNING: could not build the batched Xray config — expired Xray users were NOT removed from the config."
+    fi
+    # v2.52: delete the deferred Xray records only now that the
+    # batched removal succeeded. On failure the records survive so
+    # the next sweep retries the removal.
+    if [[ "$_XRAY_APPLIED" == "1" ]]; then
+        for _u in $_XRAY_DEFERRED; do
+            user_delete_record "$_u"
+            rm -f "/etc/vpn/usage/$_u.json" "$USERS_DIR/$_u.locked"
+            removed=$((removed + 1))
+        done
+    else
+        echo "WARNING: expired Xray users were NOT removed from the config — their records were kept so the next sweep retries."
     fi
 fi
 for _rb in zivpn hysteria anytls juicity mieru tuic ikev2; do

@@ -16,6 +16,13 @@ LISTEN_PORT = 2082
 TARGET_ADDR = ("127.0.0.1", 109)
 BUFFER_SIZE = 16384
 RESPONSE = b"HTTP/1.1 101 Switching Protocols\r\nContent-Length: 104857600000\r\n\r\n"
+# Idle timeout + connection cap: without them an idle or half-open
+# connection is held forever and a connection flood exhausts
+# threads/memory. The socket timeout is per-operation (an active
+# connection is never cut); the semaphore caps concurrent tunnels.
+IDLE_TIMEOUT = 300  # seconds
+MAX_CONNECTIONS = 256
+_connection_slots = threading.Semaphore(MAX_CONNECTIONS)
 
 
 def relay(source, target):
@@ -35,7 +42,18 @@ def relay(source, target):
 
 
 def handle(client):
+    if not _connection_slots.acquire(blocking=False):
+        try:
+            client.sendall(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
+        except OSError:
+            pass
+        try:
+            client.close()
+        except OSError:
+            pass
+        return
     try:
+        client.settimeout(IDLE_TIMEOUT)
         request = b""
         while b"\r\n\r\n" not in request:
             chunk = client.recv(BUFFER_SIZE)
@@ -45,6 +63,7 @@ def handle(client):
             if len(request) > 65536:
                 return
         target = socket.create_connection(TARGET_ADDR, timeout=10)
+        target.settimeout(IDLE_TIMEOUT)
         client.sendall(RESPONSE)
         t = threading.Thread(target=relay, args=(client, target), daemon=True)
         t.start()
@@ -53,6 +72,7 @@ def handle(client):
     except OSError:
         pass
     finally:
+        _connection_slots.release()
         try:
             client.close()
         except OSError:

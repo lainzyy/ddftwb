@@ -23,7 +23,10 @@ run_with_progress "Installing OpenVPN" apt install -y openvpn easy-rsa iptables 
 
 mkdir -p /etc/openvpn/server /etc/openvpn/easy-rsa
 domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
-[[ -n "$domain" ]] || domain="autovpn-pro"
+# v2.52: abort when the domain is missing — the old literal fallback
+# `remote autovpn-pro 1194` produced broken .ovpn files that could
+# never connect. Install Xray (which sets /root/domain) first.
+[[ -n "$domain" ]] || { err "No domain found in /root/domain — OpenVPN client files need a real domain for the 'remote' line. Run the Xray install first, then re-run this installer."; exit 1; }
 
 # ---------- PKI (easy-rsa, non-interactive) ----------
 # Rebuild when the server cert is missing OR the PKI that mints
@@ -109,15 +112,20 @@ chmod 644 /etc/openvpn/server/server.conf
 
 # ---------- forwarding + NAT ----------
 interface=$(ip route 2>/dev/null | grep default | awk '{print $5}' | head -n1)
+if [[ -z "$interface" ]]; then
+    # v2.52: without an interface the MASQUERADE rule below was
+    # silently skipped and OpenVPN clients connected but got no
+    # internet, with no error. Fail like install/ikev2.sh does.
+    err "Failed to detect the default network interface."
+    exit 1
+fi
 cat > /etc/sysctl.d/30-openvpn.conf <<'EOF'
 net.ipv4.ip_forward=1
 EOF
 sysctl --system >/dev/null 2>&1 || true
-if [[ -n "$interface" ]]; then
-    iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "$interface" -j MASQUERADE 2>/dev/null || \
-    iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o "$interface" -j MASQUERADE 2>/dev/null || true
-    netfilter-persistent save >/dev/null 2>&1 || true
-fi
+iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "$interface" -j MASQUERADE 2>/dev/null || \
+iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o "$interface" -j MASQUERADE 2>/dev/null || true
+netfilter-persistent save >/dev/null 2>&1 || true
 
 # Protect OpenVPN's UDP port from the udp-custom catch-all DNAT:
 # port 1194 falls inside the DNAT range (1:7299), so without this

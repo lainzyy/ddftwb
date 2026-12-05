@@ -45,8 +45,18 @@ cp "$SCRIPT_DIR/webui/autovpn-telegram.service" /etc/systemd/system/autovpn-tele
 chmod 644 /etc/systemd/system/autovpn-telegram.service
 
 if grep -q '^BOT_TOKEN=.\+' /etc/vpn/telegram.conf 2>/dev/null; then
-    enable_service autovpn-telegram
-    step "Telegram bot started. If notifications say 'chat not found', open the bot and press /start first."
+    # v2.52: the old code ignored enable_service's result and never
+    # checked the token — a bad token crash-looped silently behind
+    # an ok "Telegram bot installed." message. Fail the module if
+    # the service does not come up or the token does not authenticate.
+    enable_service autovpn-telegram \
+        || { err "Telegram bot service failed to start — check 'systemctl status autovpn-telegram'."; exit 1; }
+    _TG_TOKEN=$(grep '^BOT_TOKEN=' /etc/vpn/telegram.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]')
+    if [[ -z "$_TG_TOKEN" ]] || ! curl -fsS --max-time 15 "https://api.telegram.org/bot${_TG_TOKEN}/getMe" 2>/dev/null | grep -q '"ok":true'; then
+        err "Telegram token does not authenticate (getMe failed) — check the token from @BotFather and set it in Tools > Telegram Settings."
+        exit 1
+    fi
+    step "Telegram bot started and the token authenticates. If notifications say 'chat not found', open the bot and press /start first."
 else
     warn "Bot token is empty — autovpn-telegram was not started."
 fi

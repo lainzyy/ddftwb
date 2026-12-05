@@ -44,7 +44,12 @@ else
     base=$(date +%F)
 fi
 new_exp=$(date -d "$base + $days days" +%Y-%m-%d)
-sed -i "s/^$user .*/$user $new_exp/" "$DB"
+# A GB-locked user's line lives in users.db.locked, not users.db —
+# renewing only users.db silently did nothing for locked users.
+for _dbf in "$DB" "${DB}.locked"; do
+    [[ -f "$_dbf" ]] || continue
+    sed -i "s/^$user .*/$user $new_exp/" "$_dbf" 2>/dev/null || true
+done
 # v2.48: preserve the saved GB/connection limits (the old "0" "0"
 # wiped them on every renew) and rebuild the ZiVPN config so the
 # renewed expiry actually takes effect.

@@ -3,6 +3,8 @@
 [Unit]
 Description=AutoVPN-Pro Telegram Bot
 After=network.target xray.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple

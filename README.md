@@ -51,6 +51,16 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.52 — new in this version
+
+- **Full audit fix (156 findings: 16 HIGH, 56 MEDIUM, 84 LOW)** — the complete line-by-line review of v2.51 is fixed in this release, all portable (x86_64/Hostinger and ARM64/Oracle):
+  - **Security**: CLI backup restore now validates archive members (Zip Slip fixed, same allowlist as the panel restore); `/etc/xray/config.json` is `chmod 600` (it holds the Reality private key and every client UUID); `stunnel-ws` now requires an exact `127.0.0.1`/`localhost` host and an allowlisted port (was a prefix match — SSRF to the panel, Xray SOCKS and the Xray API); SSH passwords are no longer passed as subprocess argv from the panel/bot; the Python `ws-stunnel` fallback is allowlisted to port 109.
+  - **Services that stay up**: Mieru survives reboot/restart — a oneshot `mita-start.service` re-runs `mita start` at boot and after every restart; DNS Boost rollback now disables the router so SlowDNS cannot stay dead after reboot; Hysteria/Juicity rebuilds take the backup *before* writing the new config and validate it semantically; new SSH accounts get `chpasswd -c SHA512` (Dropbear cannot verify yescrypt, so new accounts failed on ports 109/143).
+  - **User management**: `expire-accounts.sh` no longer aborts on the first expired Xray user and no longer deletes the record before the Xray removal; deleting an IKEv2 user now terminates live sessions; panel/bot Delete and Renew now cover every protocol (was SSH/Xray only) and Renew updates the SSH system expiry (`chage`); the panel/bot call the real `addssh.sh`/`delssh.sh` (was the non-existent hyphenated names); WireGuard now has panel/bot (non-interactive) add/delete; GB-locked ZiVPN/IKEv2 users renew correctly in both `users.db` and `users.db.locked`.
+  - **Trials**: trial accounts now exist for the four Xray protocols (menu option 6) and for OpenVPN; Xray submenus also gained "List All Accounts" (menu option 7). Shadowsocks links now carry transport/path/TLS (plain `ss://` links could not connect).
+  - **Panel/bot**: dashboard shows all 15 protocols; the Tools dropdown and `SERVICES` lists are complete (incl. `stunnel4`, `dropbear-ws`, `stunnel-ws`, `hysteria-server`, `sing-box`, `juicity-server`, `mita`, `strongswan-starter`, `slipstream`); the speedtest button detects Ookla vs speedtest-cli and uses the matching syntax; backup/restore covers all config dirs and restarts the affected services.
+  - **Still open (need a decision)**: panel/bot still run as root (no dedicated service user yet); QR codes for Xray accounts and per-user subscription links are still unbuilt.
+
 ## v2.51 — new in this version
 
 - **Panel no longer shows the Python SSH-WS fallbacks as "Offline"**: `ws-dropbear` / `ws-stunnel` are installed but deliberately NOT started by default (the Go `dropbear-ws` / `stunnel-ws` already listen on 2082/2096), so listing them in the service status made the panel show "Offline" for services meant to be off. They are removed from the status displays (Web UI, Telegram bot, `tools/services.sh`, `tools/running.sh`) — the fallback files and units stay on disk for manual use.
@@ -96,7 +106,7 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 
 ## v2.46 — new in this version
 
-- **Every service is now verified listening after install/update, not just "active"**: the full-script review found 8 more cases of the same failure class (a service assumed running but never verified). All fixed portably (same pattern on x86_64/Hostinger and ARM64/Oracle):
+- **The services below are now verified listening after install/update, not just "active"**: the full-script review found 8 more cases of the same failure class (a service assumed running but never verified). All fixed portably (same pattern on x86_64/Hostinger and ARM64/Oracle). (nginx and Xray are the exception: they are only checked for active state via `enable_service` — neither verifies its listener after starting.)
   - **IKEv2**: the RSA certificate is now verified (exists, not expired, covers the domain) before strongSwan starts — a failed cert issue no longer leaves clients unable to authenticate while the install reports success.
   - **update.sh**: after restarting ~20 services it now checks each one's state + listener and reports exactly which ones failed, instead of printing "Updated" with a service down.
   - **HAProxy**: if `enable()` fails after nginx was moved to loopback, it now restores nginx to the public ports before exiting — public 80/443 no longer go dark on a failed enable.

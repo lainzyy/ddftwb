@@ -40,7 +40,7 @@ case $opt in
 3) bash "$DIR/renew-ikev2.sh" ;;
 4) bash "$DIR/del-ikev2.sh" ;;
 5) bash "$DIR/list-ikev2.sh" ;;
-6) systemctl restart strongswan-starter; echo ""; echo "IKEv2 service restarted."; sleep 2; exec "$0" ;;
+6) if systemctl restart strongswan-starter 2>/dev/null && systemctl is-active --quiet strongswan-starter 2>/dev/null; then echo ""; theme_ok "IKEv2 service restarted."; else echo ""; theme_err "IKEv2 failed to restart — check 'systemctl status strongswan-starter'."; fi; sleep 2; exec "$0" ;;
 7) journalctl -u strongswan-starter --no-pager -n 50; echo ""; pause; exec "$0" ;;
 x) exec menu ;;
 *) echo "Invalid option!"; sleep 1; exec "$0" ;;

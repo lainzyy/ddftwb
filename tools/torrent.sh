@@ -68,11 +68,22 @@ fi
 
 # ---------- helpers ----------
 save_rules() {
+    # Rules must survive a reboot: netfilter-persistent loads
+    # /etc/iptables/rules.v4 at boot. A bare `iptables-save >
+    # /etc/iptables/rules.v4` writes the file but nothing loads
+    # it, so install iptables-persistent first when it is missing.
+    if ! command -v netfilter-persistent >/dev/null 2>&1 \
+            && command -v apt-get >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent >/dev/null 2>&1 || true
+    fi
     if command -v netfilter-persistent >/dev/null 2>&1; then
+        mkdir -p /etc/iptables 2>/dev/null || true
         netfilter-persistent save >/dev/null 2>&1 || warn "Could not save iptables rules (netfilter-persistent save failed)."
     else
+        mkdir -p /etc/iptables 2>/dev/null || true
         iptables-save > /etc/iptables/rules.v4 2>/dev/null \
             || warn "Could not save iptables rules (iptables-save failed)."
+        warn "iptables-persistent is NOT installed, so the rules in /etc/iptables/rules.v4 are NOT loaded at boot — install iptables-persistent to make them survive a reboot."
     fi
 }
 
@@ -95,33 +106,35 @@ has_string_match() {
     [[ $rc -eq 0 || $rc -eq 1 ]]
 }
 
-# The exact block rules, as "CHAIN|spec" lines. Every rule
-# carries the marker comment so removal can find it.
-block_rules() {
-    echo 'FORWARD|-p tcp --dport 6881:6889 -m comment --comment "autovpn-torrent-block" -j DROP'
-    echo 'OUTPUT|-p tcp --dport 6881:6889 -m comment --comment "autovpn-torrent-block" -j DROP'
-    echo 'FORWARD|-p udp --dport 6881:6889 -m comment --comment "autovpn-torrent-block" -j DROP'
-    echo 'OUTPUT|-p udp --dport 6881:6889 -m comment --comment "autovpn-torrent-block" -j DROP'
-    if has_string_match; then
-        echo 'FORWARD|-p tcp -m string --algo bm --string "BitTorrent protocol" -m comment --comment "autovpn-torrent-block" -j DROP'
-        echo 'OUTPUT|-p tcp -m string --algo bm --string "BitTorrent protocol" -m comment --comment "autovpn-torrent-block" -j DROP'
+# Add one block rule, check-first so re-running never duplicates
+# it. The rule is passed as separate argv words (never as one
+# string that gets word-split): quotes inside an unquoted $spec
+# expansion are literal characters, not syntax, so the old
+# string-based form stored the comment WITH its double quotes
+# (and the "BitTorrent protocol" string WITH its quotes, so it
+# never matched a real handshake).
+_add_block_rule() {
+    local chain="$1"
+    shift
+    if ! iptables -C "$chain" "$@" >/dev/null 2>&1; then
+        # Insert at the TOP (-I 1): FORWARD already has ACCEPT
+        # rules for wg0 / IPsec, and an appended DROP would sit
+        # below them and never fire.
+        iptables -I "$chain" 1 "$@" 2>/dev/null \
+            || warn "Could not add iptables rule: $chain $*"
     fi
 }
 
 add_block_rules() {
-    local line chain spec
-    while IFS='|' read -r chain spec; do
-        # Check-first: never duplicate a rule on re-run.
-        # shellcheck disable=SC2086
-        if ! iptables -C "$chain" $spec >/dev/null 2>&1; then
-            # Insert at the TOP (-I 1): FORWARD already has
-            # ACCEPT rules for wg0 / IPsec, and an appended
-            # DROP would sit below them and never fire.
-            # shellcheck disable=SC2086
-            iptables -I "$chain" 1 $spec 2>/dev/null \
-                || warn "Could not add iptables rule: $chain $spec"
-        fi
-    done < <(block_rules)
+    local proto
+    for proto in tcp udp; do
+        _add_block_rule FORWARD -p "$proto" --dport 6881:6889 -m comment --comment "$MARKER" -j DROP
+        _add_block_rule OUTPUT -p "$proto" --dport 6881:6889 -m comment --comment "$MARKER" -j DROP
+    done
+    if has_string_match; then
+        _add_block_rule FORWARD -p tcp -m string --algo bm --string "BitTorrent protocol" -m comment --comment "$MARKER" -j DROP
+        _add_block_rule OUTPUT -p tcp -m string --algo bm --string "BitTorrent protocol" -m comment --comment "$MARKER" -j DROP
+    fi
 }
 
 # Remove every rule carrying the marker comment, from both

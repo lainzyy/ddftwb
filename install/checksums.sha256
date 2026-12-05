@@ -2,7 +2,10 @@
 # AutoVPN-Pro - install/checksums.sha256
 # Pinned SHA-256 hashes for downloaded binaries, verified 2026-12-04
 # against the upstream release bytes (Slipstream hashes cross-checked
-# against the upstream-published .sha256 files). install/common.sh
+# against the upstream-published .sha256 files). Xray v26.11.9,
+# Hysteria v2.14.0 and sing-box v1.14.7 hashes were verified 2026-12-05
+# against the same upstream release bytes (Xray amd64 cross-checked
+# against the upstream-published .dgst file). install/common.sh
 # verify_sha256() checks a download against its key here and FAILS
 # LOUDLY on a mismatch — never install a binary whose hash does not
 # match. A "TODO" line means the hash is not pinned yet (the download
@@ -25,12 +28,12 @@ e886b8f5788fbed5214e6a71898103f073070a77f2e165961fe678af10fdd934  dropbear-bin-a
 737ebc49a47070c24d92b3cd07ac302fb6b5ac5da24b9c1c92032395bc76130a  badvpn-udpgw
 2a1b5584c7947feb5a02e847e09795751024f63ce7137a353c2b9c2a4282d636  udp-custom-amd64
 36141eda96304e6d5268cd6a5aad87a0bea49ded631ff6ac8771d3ca5e9f8289  udp-custom-arm64
-TODO xray-amd64
-TODO xray-arm64
-TODO xray-armv7
-TODO hysteria-amd64
-TODO hysteria-arm64
-TODO hysteria-armv7
-TODO sing-box-amd64
-TODO sing-box-arm64
-TODO sing-box-armv7
+b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  xray-amd64
+64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be  xray-arm64
+19c51e08a6562705fb1cb032a84fd87df21d7e27b194f035be7e754dbe3a97b3  xray-armv7
+fc25edff9948708cb00a4ff01f3bccde677660aca050133bb1ad46c6860362d2  hysteria-amd64
+e7c52241299fe85aba11e9d36e85d8d88ddbb5799ac0e33d272219d20e313bab  hysteria-arm64
+50a7a9ac1ab0660ebfae0651f03faa234c7d99d0701806e10a7f5060857647ab  hysteria-armv7
+f75e976ec0159c7d4734708d66247303a3f5c923614aa37c5764bfd82e57b97a  sing-box-amd64
+281d1ac13395622b14c79db146403fdae6d16b1eb7ac421dfbc29e55a6e0d54a  sing-box-arm64
+3695bf5b0aad5479743337f300fe561c4334ea185ba83d4ac7579422386143d6  sing-box-armv7

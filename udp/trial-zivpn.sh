@@ -14,16 +14,20 @@ done
 clear
 theme_banner "TRIAL ZIVPN USER"
 echo ""
+# ZiVPN must be installed first (see add-zivpn.sh).
+[[ -d /etc/zivpn && -f /etc/zivpn/config.json ]] \
+    || { theme_err "ZiVPN is not installed — install it first (setup.sh)."; exit 1; }
 user="trial$(date +%H%M%S)"
 # v2.48: loop until the generated trial name is absent — two
 # trials in the same second (date-based) or a random collision
 # used to overwrite an existing trial account.
-while [[ -f "/etc/vpn/users/$user.json" ]] || id "$user" &>/dev/null 2>&1; do
+while [[ -f "/etc/vpn/users/$user.json" ]] || id "$user" &>/dev/null 2>&1 || grep -qw "^$user" "$DB" 2>/dev/null; do
     user="trial$(date +%H%M%S)"
 done
 exp=$(date -d "1 day" +%Y-%m-%d)
-echo "$user $exp" >> "$DB"
-user_record "$user" "zivpn" "" "$exp" "1" "1"
+echo "$user $exp" >> "$DB" || { theme_err "Failed to write the ZiVPN database."; exit 1; }
+user_record "$user" "zivpn" "" "$exp" "1" "1" \
+    || { theme_err "Failed to save the user record."; sed -i "/^$user /d" "$DB" 2>/dev/null || true; exit 1; }
 bash "$DIR/rebuild-config.sh"
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || get_public_ip)
 echo "Username : $user"

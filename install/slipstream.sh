@@ -149,7 +149,12 @@ if [[ ! -f /etc/vpn/slipstream/cert.pem || ! -f /etc/vpn/slipstream/key.pem ]]; 
     chmod 600 /etc/vpn/slipstream/key.pem /etc/vpn/slipstream/cert.pem
 fi
 if [[ ! -f /etc/vpn/slipstream/reset-seed ]]; then
-    head -c 16 /dev/urandom | xxd -p -c 32 | tr -d '\n' > /etc/vpn/slipstream/reset-seed
+    # v2.52: xxd is not guaranteed present (an empty seed file was
+    # never checked). Generate with od and fail loudly on an empty
+    # result instead of starting with a broken seed.
+    head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/vpn/slipstream/reset-seed
+    [[ -s /etc/vpn/slipstream/reset-seed ]] \
+        || { err "Failed to generate the Slipstream reset-seed (empty file)."; rm -f /etc/vpn/slipstream/reset-seed; exit 1; }
     chmod 600 /etc/vpn/slipstream/reset-seed
 fi
 
@@ -178,7 +183,7 @@ if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
            && xray -test -config "$tmpcfg" >/dev/null 2>&1; then
             cp -f /etc/xray/config.json /etc/xray/config.json.bak 2>/dev/null || true
             mv -f "$tmpcfg" /etc/xray/config.json
-            chmod 644 /etc/xray/config.json
+            chmod 600 /etc/xray/config.json
             systemctl restart xray 2>/dev/null || warn "Xray restart failed after adding the SOCKS inbound."
             # Verify Xray came back with the SOCKS inbound up — a
             # bad config (or a port conflict) can leave Xray down
@@ -249,11 +254,20 @@ if [[ -f /etc/systemd/system/dns-router.service ]]; then
     if ! grep -q -- "--slip-domain" /etc/systemd/system/dns-router.service 2>/dev/null; then
         sed -i -E "s|(ExecStart=/usr/bin/python3 /usr/local/bin/dns-router.py.*)|\1 --slip-domain $SLIP_DOMAIN --slip-backend 127.0.0.1:5303|" \
             /etc/systemd/system/dns-router.service
+        # v2.52: the old sed was unchecked — a failed edit left the
+        # router without the slip branch while the module reported
+        # success. Verify the branch landed before continuing.
+        grep -q -- "--slip-domain" /etc/systemd/system/dns-router.service \
+            || { err "Failed to add the Slipstream branch (--slip-domain) to dns-router.service — the tunnel would have no queries routed to it."; exit 1; }
         chmod 644 /etc/systemd/system/dns-router.service
         step "Slipstream branch added to the DNS router ($SLIP_DOMAIN -> 127.0.0.1:5303)."
     fi
 else
-    warn "dns-router.service not found — the router was not updated. Run install/dnsboost.sh first."
+    # v2.52: this used to only warn — but without the router the
+    # tunnel starts on 5303 with nothing routing queries to it, so
+    # the module must fail instead of reporting success.
+    err "dns-router.service not found — the router was not updated. Run install/dnsboost.sh first."
+    exit 1
 fi
 
 # ---------- start everything (slipstream first, router last) ----------
@@ -274,12 +288,16 @@ done
 if [[ "$SLIP_UP" == "1" ]]; then
     ok "slipstream-server is listening on UDP 127.0.0.1:5303."
 else
-    warn "Port 5303 (slipstream) is NOT listening — check 'systemctl status slipstream'."
+    # v2.52: a dead tunnel used to only warn and the module still
+    # printed "Slipstream installed." — fail instead.
+    err "Port 5303 (slipstream) is NOT listening — check 'systemctl status slipstream'."
+    exit 1
 fi
 if ss -uln 2>/dev/null | grep -q ":5300 "; then
     ok "DNS router is listening on UDP 5300 (old + new + slip branches)."
 else
-    warn "DNS router is NOT on 5300 — the old paths may be down. Check 'systemctl status dns-router'."
+    err "DNS router is NOT on 5300 — the old paths may be down. Check 'systemctl status dns-router'."
+    exit 1
 fi
 echo ""
 ok "Slipstream installed."

@@ -18,6 +18,22 @@ touch "$DB"
 # Build the users object with jq (handles escaping).
 USERS_JSON=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") | {(.[1]): .[2]}] | add // {}' "$DB" 2>/dev/null || echo "{}")
 
+# v2.52 (M5): JSON validity alone is not enough — a malformed .db
+# line (missing uuid or password) used to pass `jq empty` and go
+# live as a broken user. Reject it before writing anything.
+if command -v jq >/dev/null 2>&1; then
+    if ! printf '%s' "$USERS_JSON" | jq -e 'to_entries | all(.key != null and .key != "" and .key != "null" and .value != null and .value != "")' >/dev/null 2>&1; then
+        echo "ERROR: /etc/juicity/users.db has a malformed line (missing uuid or password) — keeping the previous config." >&2
+        exit 1
+    fi
+fi
+
+# v2.52: take the backup BEFORE writing the new config — the old
+# order backed up AFTER the write, so on validation failure the
+# "restore" copied the just-written broken config over itself and
+# the next restart failed with an invalid config on disk.
+[[ -f "$CFG" ]] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
+
 jq -n --argjson users "$USERS_JSON" '{
   listen: ":8443",
   users: $users,
@@ -35,12 +51,29 @@ chmod 600 "$CFG"
 # validation aborts (keeping the previous config) instead of
 # restarting on a broken config anyway. (juicity-server has no
 # config-test mode, so validation here is a JSON parse check.)
-[[ -f "$CFG" ]] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
+# v2.52: a JSON parse check is not enough — a user line with a
+# missing uuid/password builds valid JSON with a null key/value
+# (jq turns a null key into "null"), which the server rejects at
+# runtime. Require every user to have a non-empty uuid AND a
+# non-empty password.
 if command -v juicity-server >/dev/null 2>&1; then
-    if ! jq empty "$CFG" >/dev/null 2>&1; then
-        echo "ERROR: new Juicity config is not valid JSON — keeping the previous config." >&2
+    if ! jq empty "$CFG" >/dev/null 2>&1 \
+        || ! jq -e '.users | to_entries | all(.key != null and .key != "" and .value != null and .value != "")' "$CFG" >/dev/null 2>&1; then
+        echo "ERROR: new Juicity config is not valid (bad JSON, or a user with an empty uuid/password) — keeping the previous config." >&2
         [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
         exit 1
     fi
 fi
-systemctl restart juicity-server 2>/dev/null || true
+# v2.52 (M5): a failed restart used to be swallowed (|| true),
+# leaving the service down with exit 0. Fail loudly instead —
+# but only when the service actually exists.
+if systemctl cat juicity-server.service >/dev/null 2>&1; then
+    if ! systemctl restart juicity-server; then
+        echo "ERROR: juicity-server failed to restart." >&2
+        exit 1
+    fi
+    if ! systemctl is-active --quiet juicity-server; then
+        echo "ERROR: juicity-server is not active after restart." >&2
+        exit 1
+    fi
+fi

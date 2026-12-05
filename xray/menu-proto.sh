@@ -17,6 +17,8 @@ theme_item "2" "Delete $TITLE Account"
 theme_item "3" "Check $TITLE Login"
 theme_item "4" "Renew Account"
 theme_item "5" "Edit UUID"
+theme_item "6" "Trial Account (1 day)"
+theme_item "7" "List All $TITLE Accounts"
 theme_item "x" "Back to main menu"
 theme_footer
 
@@ -27,6 +29,8 @@ case $opt in
 3) clear; bash "$DIR/check-$PROTO.sh" ;;
 4) clear; bash "$DIR/renew-$PROTO.sh" ;;
 5) clear; bash "$DIR/edit-uuid.sh" "$PROTO" ;;
+6) clear; bash "$DIR/trial-$PROTO.sh" ;;
+7) clear; bash "$DIR/list-proto.sh" "$PROTO" ;;
 x) exec menu ;;
 *) echo "Invalid option!"; sleep 1; exec bash "$DIR/menu-proto.sh" "$PROTO" ;;
 esac

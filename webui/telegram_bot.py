@@ -33,14 +33,21 @@ XRAY_ACCESS_LOG = "/var/log/xray/access.log"
 WG_CONF = "/etc/wireguard/wg0.conf"
 OPENVPN_STATUS = "/etc/openvpn/server/openvpn-status.log"
 BACKUP_ZIP = "/root/backup-autovpn-pro.zip"
+# Directories a backup covers (v2.52): the same set as the CLI
+# backup.sh and the panel — the bot used to cover only xray/vpn/
+# wireguard, so OpenVPN PKI, ZiVPN users and the nginx config had
+# no backup.
+BACKUP_DIRS = ("/etc/xray", "/etc/vpn", "/etc/wireguard",
+               "/etc/zivpn", "/etc/openvpn", "/etc/nginx/conf.d")
 
-USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{2,31}$")
 UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
     re.IGNORECASE)
 
 SERVICES = [
     "xray", "nginx", "ssh", "dropbear", "dropbear-ws", "stunnel-ws",
+    "stunnel4",
     # NOTE (v2.51): ws-dropbear / ws-stunnel intentionally not listed —
     # they are the Python fallback services, installed but not started
     # by default (the Go dropbear-ws / stunnel-ws already listen on
@@ -127,8 +134,21 @@ def api_call(method, payload):
     return body.get("result")
 
 
+# Telegram caps message text at 4096 characters (v2.52): long user /
+# usage / service lists used to fail the editMessageText call and
+# leave the menu stuck on "Working...". Truncate with a note.
+TG_MAX_TEXT = 4000
+
+
+def _fit_text(text):
+    text = str(text)
+    if len(text) <= TG_MAX_TEXT:
+        return text
+    return text[:TG_MAX_TEXT] + "\n… (truncated)"
+
+
 def send_message(chat_id, text, reply_markup=None):
-    payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
+    payload = {"chat_id": chat_id, "text": _fit_text(text), "parse_mode": "HTML"}
     if reply_markup:
         payload["reply_markup"] = reply_markup
     return api_call("sendMessage", payload)
@@ -136,7 +156,7 @@ def send_message(chat_id, text, reply_markup=None):
 
 def edit_message(chat_id, message_id, text, reply_markup=None):
     payload = {"chat_id": chat_id, "message_id": message_id,
-               "text": text, "parse_mode": "HTML"}
+               "text": _fit_text(text), "parse_mode": "HTML"}
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
     return api_call("editMessageText", payload)
@@ -180,10 +200,16 @@ def main_menu_text():
 
 # -------------------------------------------------------------- shell out
 
-def run_cmd(args, timeout=30):
+def run_cmd(args, timeout=30, env=None):
     try:
+        # v2.52: `env` adds variables to the child's environment —
+        # used for secrets, which must never travel in argv (visible
+        # in `ps`).
+        child_env = dict(os.environ)
+        if env:
+            child_env.update(env)
         proc = subprocess.run(args, capture_output=True, text=True,
-                              timeout=timeout)
+                              timeout=timeout, env=child_env)
         return proc.returncode, proc.stdout, proc.stderr
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
         return 1, "", str(exc)
@@ -200,6 +226,11 @@ def service_action(unit, action):
         return False, "Unknown service or action."
     rc, out, err = run_cmd(["systemctl", action, unit], timeout=60)
     if rc == 0:
+        # v2.52: `mita start` is runtime-only state — a daemon
+        # (re)start wipes it, so the Mieru server stays down until
+        # it is re-run.
+        if unit == "mita" and action in ("start", "restart"):
+            run_cmd(["mita", "start"], timeout=30)
         return True, "Service %s: %s succeeded." % (unit, action)
     return False, "Service %s: %s failed: %s" % (unit, action, (err or out).strip())
 
@@ -224,6 +255,9 @@ def save_xray_config(cfg):
         with open(XRAY_CONFIG, "w", encoding="utf-8") as fh:
             json.dump(cfg, fh, indent=2)
             fh.write("\n")
+        # v2.52: the config holds the Reality private key + every
+        # client UUID — root-only, like the CLI writers (lib.sh).
+        os.chmod(XRAY_CONFIG, 0o600)
     except OSError as exc:
         return False, "Could not write Xray config: %s" % exc
     ok, msg = validate_xray_config()
@@ -233,7 +267,13 @@ def save_xray_config(cfg):
         except OSError:
             pass
         return False, "%s The previous config was restored." % msg
-    run_cmd(["systemctl", "restart", "xray"], timeout=60)
+    # v2.52: check the restart result — the old code ignored it and
+    # reported success while Xray was down.
+    rc, out, err = run_cmd(["systemctl", "restart", "xray"], timeout=60)
+    if rc != 0:
+        return False, "Xray config was written but xray failed to restart: %s" % (err or out).strip()
+    if service_status("xray") != "active":
+        return False, "Xray config was written but xray is not active after restart."
     return True, "Xray config updated and xray restarted."
 
 
@@ -248,24 +288,43 @@ def load_user_records():
             with open(os.path.join(USERS_DIR, name), "r", encoding="utf-8") as fh:
                 rec = json.load(fh)
             if isinstance(rec, dict) and rec.get("username"):
-                records[rec["username"]] = rec
+                # Key by filename, not by the record's username
+                # field: a field that disagrees with the filename
+                # used to shadow or hide another user.
+                records[os.path.splitext(name)[0]] = rec
         except (OSError, ValueError):
             continue
     return records
 
 
 def save_user_record(rec):
+    """Write /etc/vpn/users/<username>.json (mode 600 — records hold
+    UUIDs, like the CLI user_record() in lib.sh)."""
     os.makedirs(USERS_DIR, exist_ok=True)
     path = os.path.join(USERS_DIR, "%s.json" % rec["username"])
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(rec, fh, indent=2)
         fh.write("\n")
+    os.chmod(path, 0o600)
 
 
 def delete_user_record(username):
     path = os.path.join(USERS_DIR, "%s.json" % username)
     if os.path.exists(path):
         os.remove(path)
+
+
+def delete_user_files(username):
+    """Remove the per-user side files on delete (v2.52): the usage
+    file and the GB-lock marker (mirrors webui/app.py). Without this,
+    recreating the same username resurrects old GB usage, and a stale
+    .locked marker makes check-limits re-add a duplicate Xray client."""
+    for path in (os.path.join(USAGE_DIR, "%s.json" % username),
+                 os.path.join(USERS_DIR, "%s.locked" % username)):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def expiry_from_days(days):
@@ -290,7 +349,7 @@ def create_ssh_fallback(username, password, days):
                          + _ssh_expiry_args(days) + [username])
     if rc != 0:
         return False, err.strip()
-    proc = subprocess.run(["chpasswd"], input="%s:%s" % (username, password),
+    proc = subprocess.run(["chpasswd", "-c", "SHA512"], input="%s:%s" % (username, password),
                           capture_output=True, text=True)
     if proc.returncode != 0:
         return False, "password could not be set"
@@ -352,11 +411,11 @@ def find_cli_tool(name):
     return None
 
 
-def run_cli_tool(name, args, timeout=60):
+def run_cli_tool(name, args, timeout=60, env=None):
     path = find_cli_tool(name)
     if not path:
         return False, False, ""
-    rc, out, err = run_cmd(["bash", path] + [str(a) for a in args], timeout=timeout)
+    rc, out, err = run_cmd(["bash", path] + [str(a) for a in args], timeout=timeout, env=env)
     return True, rc == 0, (out + err).strip()
 
 
@@ -378,7 +437,13 @@ def online_xray(minutes=15):
     users = {}
     cutoff = time.time() - minutes * 60
     try:
+        # v2.52: read only the last ~512 KB — the old code scanned the
+        # whole log on every load (mirrors webui/app.py).
+        size = os.path.getsize(XRAY_ACCESS_LOG)
         with open(XRAY_ACCESS_LOG, "r", encoding="utf-8", errors="ignore") as fh:
+            if size > 512 * 1024:
+                fh.seek(size - 512 * 1024)
+                fh.readline()  # skip the possibly-partial first line
             for line in fh:
                 match = re.match(r"^(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})", line)
                 if not match:
@@ -393,7 +458,7 @@ def online_xray(minutes=15):
                 if email_match:
                     email = email_match.group(1)
                     users[email] = users.get(email, 0) + 1
-    except FileNotFoundError:
+    except OSError:
         pass
     return users
 
@@ -697,6 +762,7 @@ def start_create(chat_id, message_id, kind):
         kb = keyboard([
             [("VMess", "create:proto:vmess"), ("VLESS", "create:proto:vless")],
             [("Trojan", "create:proto:trojan"), ("Shadowsocks", "create:proto:ssws")],
+            [("Reality", "create:proto:reality")],
             [("Cancel", "menu:main")],
         ])
         edit_message(chat_id, message_id, "<b>Create V2Ray User</b>\n\nPick a protocol:", kb)
@@ -827,6 +893,31 @@ def handle_create_step(chat_id, message_id, text):
             show_error(chat_id, message_id, "User not found.", "menu:main")
             STATES.pop(chat_id, None)
             return True
+        _ssh_no_cli = False
+        if rec.get("protocol") == "ssh":
+            # v2.52: the system account expiry must move too, or the
+            # user still cannot log in while the bot shows a new
+            # expiry. tools/renew.sh owns both the record and the
+            # system expiry (chage -E) with the same expiry math —
+            # but it recomputes the expiry from the record, so call
+            # it BEFORE saving the new expiry here.
+            found, ok, out = run_cli_tool("renew.sh", ["ssh", data["username"], days])
+            if found:
+                STATES.pop(chat_id, None)
+                if not ok:
+                    show_error(chat_id, message_id,
+                               "Could not renew SSH user %s: %s" % (data["username"], out),
+                               "menu:main")
+                    return True
+                rec = load_user_records().get(data["username"]) or rec
+                edit_message(chat_id, message_id,
+                             "User %s renewed. New expiry: %s."
+                             % (esc(data["username"]), esc(rec.get("expiry", ""))),
+                             BACK_KEYBOARD)
+                return True
+            # CLI tool absent: fall through to the record update
+            # below, then update the system expiry directly.
+            _ssh_no_cli = True
         if rec.get("expiry") == "unlimited":
             rec["expiry"] = expiry_from_days(days)
         else:
@@ -840,6 +931,10 @@ def handle_create_step(chat_id, message_id, text):
             rec["expiry"] = (max(base, date.today())
                              + timedelta(days=days)).isoformat()
         save_user_record(rec)
+        if _ssh_no_cli:
+            rc, _, _ = run_cmd(["chage", "-E", rec["expiry"], data["username"]])
+            if rc != 0:
+                run_cmd(["usermod", "-e", rec["expiry"], data["username"]])
         STATES.pop(chat_id, None)
         edit_message(chat_id, message_id,
                      "User %s renewed. New expiry: %s."
@@ -866,16 +961,31 @@ def handle_create_step(chat_id, message_id, text):
                        "menu:tools")
             STATES.pop(chat_id, None)
             return True
+        # v2.52: update nginx server_name too (CLI domain.sh does
+        # this; the bot never did, so nginx kept the old name).
+        try:
+            with open("/etc/nginx/conf.d/xray.conf", "r", encoding="utf-8") as fh:
+                nginx_conf = fh.read()
+            nginx_conf = re.sub(r"server_name [^;]*;",
+                                "server_name %s;" % domain, nginx_conf)
+            with open("/etc/nginx/conf.d/xray.conf", "w", encoding="utf-8") as fh:
+                fh.write(nginx_conf)
+        except OSError:
+            pass
         # v2.48: trigger a certificate renewal for the new domain.
+        # v2.52: renew BEFORE restarting, and restart only on success.
         _found, _ok, _out = run_cli_tool("cert-renew.sh", [domain])
+        STATES.pop(chat_id, None)
+        if _found and not _ok:
+            edit_message(chat_id, message_id,
+                         "Domain changed to %s, but the certificate renewal failed. "
+                         "Xray and Nginx were NOT restarted — run Tools > Renew Certificate."
+                         % esc(domain), BACK_KEYBOARD)
+            return True
         service_action("xray", "restart")
         service_action("nginx", "restart")
-        STATES.pop(chat_id, None)
         if _found and _ok:
             note = "Domain changed to %s. Certificate renewed; Xray and Nginx restarted."
-        elif _found:
-            note = ("Domain changed to %s, but the certificate renewal failed. "
-                    "Run Tools > Renew Certificate.")
         else:
             note = "Domain changed to %s. Xray and Nginx restarted (cert-renew.sh not found)."
         edit_message(chat_id, message_id, note % esc(domain), BACK_KEYBOARD)
@@ -906,8 +1016,12 @@ def finish_create(chat_id, message_id):
         return
     if data["kind"] == "ssh":
         password = str(uuid.uuid4())[:12]
-        found, ok, out = run_cli_tool("add-ssh.sh",
-                                      [username, password, days, data_gb, conn_limit])
+        # v2.52: the password travels in the environment, not argv —
+        # argv is visible in `ps` to local users. addssh.sh reads
+        # AUTOVPN_SSH_PASSWORD when the password argument is "-".
+        found, ok, out = run_cli_tool(
+            "addssh.sh", [username, "-", days, data_gb, conn_limit],
+            env={"AUTOVPN_SSH_PASSWORD": password})
         if found and not ok:
             show_error(chat_id, message_id,
                        "Could not create SSH user %s: %s" % (username, out),
@@ -988,7 +1102,7 @@ def delete_user(chat_id, message_id, username):
         return
     working(chat_id, message_id)
     if rec.get("protocol") == "ssh":
-        found, ok, out = run_cli_tool("del-ssh.sh", [username])
+        found, ok, out = run_cli_tool("delssh.sh", [username])
         if found and not ok:
             show_error(chat_id, message_id,
                        "Could not delete SSH user %s: %s" % (username, out),
@@ -1001,8 +1115,31 @@ def delete_user(chat_id, message_id, username):
                            "menu:ssh")
                 return
         delete_user_record(username)
+        delete_user_files(username)
         edit_message(chat_id, message_id, "SSH user %s deleted." % esc(username),
                      BACK_KEYBOARD)
+        return
+    # v2.52: non-Xray protocols have their own deleters — route them
+    # to tools/delete-user.sh instead of the Xray config, where they
+    # were never found ("not found in the Xray config") and nothing
+    # was removed.
+    proto = rec.get("protocol") or ""
+    if proto in ("zivpn", "wireguard", "hysteria", "anytls", "juicity",
+                 "mieru", "tuic", "ikev2", "openvpn"):
+        found, ok, out = run_cli_tool("delete-user.sh", [proto, username])
+        if found and ok:
+            delete_user_record(username)
+            delete_user_files(username)
+            edit_message(chat_id, message_id, "User %s deleted." % esc(username),
+                         BACK_KEYBOARD)
+        elif found:
+            show_error(chat_id, message_id,
+                       "Could not delete %s user %s: %s" % (proto, username, out),
+                       "menu:main")
+        else:
+            show_error(chat_id, message_id,
+                       "Delete tool not found for protocol %s." % proto,
+                       "menu:main")
         return
     try:
         cfg = load_xray_config()
@@ -1027,6 +1164,7 @@ def delete_user(chat_id, message_id, username):
         show_error(chat_id, message_id, msg, "menu:v2ray")
         return
     delete_user_record(username)
+    delete_user_files(username)
     edit_message(chat_id, message_id, "User %s deleted." % esc(username),
                  BACK_KEYBOARD)
 
@@ -1080,7 +1218,7 @@ def do_backup(chat_id, message_id):
     working(chat_id, message_id)
     # v2.48: verify the source dirs first, like the panel's backup()
     # does — the old version zipped silently past a missing dir.
-    for target in ("/etc/xray", "/etc/vpn", "/etc/wireguard"):
+    for target in BACKUP_DIRS:
         if not os.path.exists(target):
             show_error(chat_id, message_id,
                        "Backup failed: %s does not exist." % target,
@@ -1091,7 +1229,7 @@ def do_backup(chat_id, message_id):
         if os.path.exists(BACKUP_ZIP):
             os.remove(BACKUP_ZIP)
         with zipfile.ZipFile(BACKUP_ZIP, "w", zipfile.ZIP_DEFLATED) as zf:
-            for target in ("/etc/xray", "/etc/vpn", "/etc/wireguard"):
+            for target in BACKUP_DIRS:
                 for root, _dirs, files in os.walk(target):
                     for fname in files:
                         fpath = os.path.join(root, fname)
@@ -1207,6 +1345,14 @@ def handle_callback(query):
         sub = parts[1]
         state = STATES.get(chat_id)
         if sub == "proto" and len(parts) > 2 and state:
+            # A forged callback value is not a protocol: reject it
+            # instead of storing it and failing later on a KeyError
+            # in finish_create (which left the user on "Working...").
+            if parts[2] not in XRAY_PROTOCOLS:
+                STATES.pop(chat_id, None)
+                show_error(chat_id, message_id,
+                           "Unknown protocol: %s." % parts[2], "menu:v2ray")
+                return
             state["data"]["protocol"] = parts[2]
             state["step"] = "username"
             edit_message(chat_id, message_id,
@@ -1222,6 +1368,13 @@ def handle_callback(query):
 
     if action == "svc" and len(parts) > 2:
         sub, unit = parts[1], parts[2]
+        # Only units in SERVICES may be shown or acted on: a forged
+        # callback with any other unit string used to reach
+        # service_detail / confirm dialogs unchecked.
+        if unit not in SERVICES:
+            show_error(chat_id, message_id,
+                       "Unknown service: %s." % unit, "menu:services")
+            return
         if sub == "pick":
             service_detail(chat_id, message_id, unit)
         elif sub in ("start", "stop", "restart"):
@@ -1248,7 +1401,8 @@ def handle_callback(query):
         sub = parts[1]
         if sub == "backup":
             ask_confirm(chat_id, message_id,
-                        "Create a backup of /etc/xray, /etc/vpn and /etc/wireguard "
+                        "Create a backup of /etc/xray, /etc/vpn, /etc/wireguard, "
+                        "/etc/zivpn, /etc/openvpn and /etc/nginx/conf.d "
                         "to %s?" % esc(BACKUP_ZIP), "tool:backup_confirm")
         elif sub == "backup_confirm":
             do_backup(chat_id, message_id)

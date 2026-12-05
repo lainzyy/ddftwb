@@ -32,8 +32,26 @@ read -rp "Delete IKEv2 user: $user ? Type YES to confirm: " confirm
 [[ "$confirm" == "YES" ]] || { echo "Cancelled."; pause; exec m-ikev2; }
 sed -i "/^$user /d" "$DB"
 user_delete_record "$user"
-rm -f "/etc/vpn/usage/$user.json"
+rm -f "/etc/vpn/usage/$user.json" "/etc/vpn/users/$user.locked"
+# Drop any GB-locked line for this user, so a re-added username
+# cannot inherit a stale lock (see tools/delete-user.sh:64-65).
+if [[ -f "${DB}.locked" ]]; then
+    sed -i "/^$user[[:space:]]/d" "${DB}.locked" 2>/dev/null || true
+fi
 bash "$DIR/rebuild-config.sh"
+# v2.52: terminate the user's live sessions. Removing the secret
+# only stops the next authentication — an established IKE SA lives
+# until its 24h lifetime ends. Same logic as
+# tools/check-limits.sh (_ikev2_terminate).
+if command -v ipsec >/dev/null 2>&1; then
+    ipsec statusall 2>/dev/null | grep -E '^[[:space:]]*[^ ]+\[[0-9]+\]: ESTABLISHED ' | while IFS= read -r _line; do
+        _id=$(printf '%s' "$_line" | sed -n 's/^[[:space:]]*[^[]*\[\([0-9]*\)\]:.*/\1/p')
+        _ident=$(printf '%s' "$_line" | sed -n 's/.*\[\([^]]*\)\][[:space:]]*$/\1/p')
+        _conn=$(printf '%s' "$_line" | sed -n 's/^[[:space:]]*\([^[]*\)\[.*/\1/p')
+        [[ "$_ident" == "$user" && -n "$_id" && -n "$_conn" ]] || continue
+        ipsec down "${_conn}[${_id}]" 2>/dev/null || true
+    done
+fi
 echo ""
 echo "Deleted IKEv2 user $user."
 if grep -qw "^$user" "$DB" 2>/dev/null; then

@@ -24,7 +24,7 @@ USAGE_DIR="/etc/vpn/usage"
 _gb_used() {
     local file="$USAGE_DIR/$1.json" bytes=0
     [[ -f "$file" ]] || { echo "0.00"; return; }
-    bytes=$(grep -o '"used_bytes"[[:space:]]*:[[:space:]]*[0-9]*' "$file" | grep -o '[0-9]*$' || echo 0)
+    bytes=$(grep -o '"used_bytes"[[:space:]]*:[[:space:]]*[0-9]*' "$file" | tail -n 1 | grep -o '[0-9]*$' || echo 0)
     [[ -z "$bytes" ]] && bytes=0
     awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1073741824 }'
 }
@@ -90,7 +90,7 @@ if [[ "${1:-}" == "set-limit" ]]; then
     show_usage
     echo "Set a data limit (GB-limit mode, 0 = Unlimited):"
     echo ""
-    mapfile -t _users < <(ls /etc/vpn/users/*.json 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/\.json$//')
+    mapfile -t _users < <(for _f in /etc/vpn/users/*.json; do [[ -f "$_f" ]] || continue; basename "$_f" .json; done)
     if [[ ${#_users[@]} -eq 0 ]]; then theme_err "No users found."; pause; exec menu; fi
     i=1
     for u in "${_users[@]}"; do printf '  %s) %s\n' "$i" "$u"; ((i++)); done

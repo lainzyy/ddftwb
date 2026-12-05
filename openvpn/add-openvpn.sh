@@ -130,26 +130,27 @@ cd "$OVPN_EASYRSA_DIR" || { theme_err "Cannot enter $OVPN_EASYRSA_DIR."; exit 1;
 # Rollback on bundle failure: revoke the fresh cert instead of
 # leaving an orphan that can connect with no account file.
 if ! ovpn_build_bundle "$user" "$domain"; then
-    ./easyrsa --batch revoke "$user" >/dev/null 2>&1 || true
-    ./easyrsa --batch gen-crl >/dev/null 2>&1 || true
-    theme_err "Failed to build the .ovpn file — the certificate was revoked again."
+    # Rollback via ovpn_revoke: revokes the cert, installs the fresh
+    # CRL to /etc/openvpn/server/crl.pem and restarts OpenVPN, so the
+    # revoked cert is actually rejected (a bare revoke + gen-crl
+    # without installing the CRL never bites).
+    ovpn_revoke "$user" || true
+    theme_err "Failed to build the .ovpn file — the certificate was revoked and the CRL was updated."
     exit 1
 fi
 # The bundle helper verifies the file, but never report success on
 # a missing/empty config — check once more here.
 [[ -s "$OVPN_ACCOUNTS_DIR/$user.ovpn" ]] \
-    || { theme_err "The .ovpn file is missing or empty — the certificate was revoked again.";
-         ./easyrsa --batch revoke "$user" >/dev/null 2>&1 || true
-         ./easyrsa --batch gen-crl >/dev/null 2>&1 || true
+    || { ovpn_revoke "$user" || true
+         theme_err "The .ovpn file is missing or empty — the certificate was revoked and the CRL was updated."
          exit 1; }
 
 # Save the record (shared with the web UI and Telegram bot). The
 # cert itself carries no password/UUID, so uuid stays empty.
 if ! user_record "$user" "openvpn" "" "$EXP" "$gb" "$conn"; then
-    ./easyrsa --batch revoke "$user" >/dev/null 2>&1 || true
-    ./easyrsa --batch gen-crl >/dev/null 2>&1 || true
+    ovpn_revoke "$user" || true
     rm -f "$OVPN_ACCOUNTS_DIR/$user.ovpn"
-    theme_err "Failed to save the user record — the certificate was revoked again."
+    theme_err "Failed to save the user record — the certificate was revoked and the CRL was updated."
     exit 1
 fi
 

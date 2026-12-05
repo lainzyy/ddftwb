@@ -50,10 +50,12 @@ if [[ "$ARCH" == "amd64" ]]; then
         || { err "Failed to download dropbear-bin."; exit 1; }
     download "${RELEASE_URL}/dropbear_2019.78-2build1_all.deb" dropbear.deb \
         || { err "Failed to download dropbear."; exit 1; }
-    verify_sha256 dropbear-bin.deb "dropbear-bin-amd64" || exit 1
-    verify_sha256 dropbear.deb "dropbear-all" || exit 1
+    verify_sha256 dropbear-bin.deb "dropbear-bin-amd64" || { rm -f /tmp/dropbear-bin.deb /tmp/dropbear.deb; exit 1; }
+    verify_sha256 dropbear.deb "dropbear-all" || { rm -f /tmp/dropbear-bin.deb /tmp/dropbear.deb; exit 1; }
     run_with_progress "Installing Dropbear (amd64 .deb)" dpkg -i dropbear-bin.deb dropbear.deb \
         || warn "dpkg reported an error for Dropbear."
+    # v2.52: remove the .deb files — they were left in /tmp on every run.
+    rm -f /tmp/dropbear-bin.deb /tmp/dropbear.deb
     DROPBEAR_VER=$(dropbear -V 2>&1 || true)
     echo "$DROPBEAR_VER" | grep -q "2019.78" || warn "Unexpected Dropbear version: $DROPBEAR_VER"
 else
@@ -261,7 +263,12 @@ if [[ -n "$_SSH_FAILED" ]]; then
     exit 1
 fi
 
-apt-mark hold dropbear dropbear-bin >/dev/null 2>&1 || true
+# v2.52: hold the pinned amd64 .deb versions ONLY on amd64. On ARM
+# Dropbear comes from the distro (apt), and holding it there blocked
+# its security updates.
+if [[ "$ARCH" == "amd64" ]]; then
+    apt-mark hold dropbear dropbear-bin >/dev/null 2>&1 || true
+fi
 
 cat >> /root/log-install.txt <<'EOF'
 

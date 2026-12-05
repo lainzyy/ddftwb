@@ -74,21 +74,16 @@ fi
 if [[ -x "$SCRIPT_DIR/udp/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/udp/rebuild-config.sh" 2>/dev/null \
         || warn "ZiVPN config rebuild failed."
+    # v2.52: the config lists usernames (passwords live in the 600
+    # users.db) — keep it root-only like the DB, for consistency.
+    chmod 600 /etc/zivpn/config.json 2>/dev/null || true
 else
-    USERS=$(awk '{print "\"" $1 "\""}' /etc/zivpn/users.db | paste -sd "," -)
-    cat > /etc/zivpn/config.json <<EOF
-{
-  "listen": ":5667",
-  "cert": "/etc/zivpn/zivpn.crt",
-  "key": "/etc/zivpn/zivpn.key",
-  "obfs": "zivpn",
-  "auth": {
-    "mode": "passwords",
-    "config": [ $USERS ]
-  }
-}
-EOF
-    chmod 644 /etc/zivpn/config.json
+    # v2.52: the old fallback wrote a usernames-only "config" list
+    # here, while the real builder writes passwords — that fallback
+    # auth list is the wrong schema and would silently break auth.
+    # Fail loudly instead of writing a suspect config.
+    err "udp/rebuild-config.sh is missing — cannot build /etc/zivpn/config.json. Re-clone the repo (or restore udp/rebuild-config.sh) and re-run this installer."
+    exit 1
 fi
 
 sysctl -w net.core.rmem_max=16777216 >/dev/null 2>&1 || true

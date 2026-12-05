@@ -14,7 +14,7 @@ WEBUI_USER=
 # Never put a plain-text password in this file.
 WEBUI_PASS_HASH=
 
-# Port the web UI listens on. Default: 8080.
+# Port the web UI listens on. Default: 18080.
 WEBUI_PORT=
 
 # Address the web UI binds to. Default: 127.0.0.1 (local only).

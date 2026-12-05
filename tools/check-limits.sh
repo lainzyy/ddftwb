@@ -87,6 +87,9 @@ _db_file() {
 # _lock_db PROTO USER -> 0 when the line was moved to users.db.locked.
 # Returns 1 when the user is not in the database (already locked, or
 # never added) — the caller treats that as "already locked out".
+# The append + delete run under an flock on <db>.flock, so two
+# concurrent runs cannot both append the line (duplicate) or delete
+# a line the other just appended.
 _lock_db() {
     local proto="$1" user="$2" db locked line
     db=$(_db_file "$proto")
@@ -96,11 +99,17 @@ _lock_db() {
     [[ -n "$line" ]] || return 1
     touch "$locked" 2>/dev/null || return 1
     chmod 600 "$locked" 2>/dev/null || true
-    grep -q "^$user[[:space:]]" "$locked" 2>/dev/null || printf '%s\n' "$line" >> "$locked"
-    sed -i "/^$user[[:space:]]/d" "$db"
-    return 0
+    (
+        flock -x 9 || exit 1
+        # Re-check inside the lock: another run may have moved it
+        # already, and the line above was read before locking.
+        grep -q "^$user[[:space:]]" "$db" 2>/dev/null || exit 1
+        grep -q "^$user[[:space:]]" "$locked" 2>/dev/null || printf '%s\n' "$line" >> "$locked"
+        sed -i "/^$user[[:space:]]/d" "$db"
+    ) 9>"${db}.flock"
 }
 # _unlock_db PROTO USER -> 0 when the line was moved back to users.db.
+# Same flock discipline as _lock_db (append + delete must be atomic).
 _unlock_db() {
     local proto="$1" user="$2" db locked line
     db=$(_db_file "$proto")
@@ -109,14 +118,17 @@ _unlock_db() {
     [[ -f "$locked" ]] || return 1
     line=$(grep "^$user[[:space:]]" "$locked" 2>/dev/null | head -n1)
     [[ -n "$line" ]] || return 1
-    # Re-created while locked: do not duplicate the line.
-    if grep -q "^$user[[:space:]]" "$db" 2>/dev/null; then
+    (
+        flock -x 9 || exit 1
+        grep -q "^$user[[:space:]]" "$locked" 2>/dev/null || exit 1
+        # Re-created while locked: do not duplicate the line.
+        if grep -q "^$user[[:space:]]" "$db" 2>/dev/null; then
+            sed -i "/^$user[[:space:]]/d" "$locked"
+            exit 0
+        fi
+        printf '%s\n' "$line" >> "$db"
         sed -i "/^$user[[:space:]]/d" "$locked"
-        return 0
-    fi
-    printf '%s\n' "$line" >> "$db"
-    sed -i "/^$user[[:space:]]/d" "$locked"
-    return 0
+    ) 9>"${db}.flock"
 }
 # _db_rebuild PROTO — rebuild one .db protocol's config (one rebuild
 # per protocol per run, not one per user — same batching as Xray).
@@ -135,13 +147,31 @@ _db_rebuild() {
 # bites immediately. Removing the secret alone only stops the next
 # authentication; an established SA lives until its 24h lifetime
 # ends. No-op when charon is down or the user has no SA.
+# Parsing is done with one awk pass (connection name, SA id and
+# remote identity per ESTABLISHED line); a line that does not match
+# the expected shape is skipped, never acted on.
 _ikev2_terminate() {
     local user="$1"
     command -v ipsec >/dev/null 2>&1 || return 0
-    ipsec statusall 2>/dev/null | grep -E '^[[:space:]]*[^ ]+\[[0-9]+\]: ESTABLISHED ' | while IFS= read -r _line; do
-        _id=$(printf '%s' "$_line" | sed -n 's/^[[:space:]]*[^[]*\[\([0-9]*\)\]:.*/\1/p')
-        _ident=$(printf '%s' "$_line" | sed -n 's/.*\[\([^]]*\)\][[:space:]]*$/\1/p')
-        _conn=$(printf '%s' "$_line" | sed -n 's/^[[:space:]]*\([^[]*\)\[.*/\1/p')
+    ipsec statusall 2>/dev/null | awk '/ESTABLISHED / {
+        line = $0
+        # Connection name: text before the first "[".
+        n = index(line, "[")
+        if (n == 0) next
+        conn = substr(line, 1, n - 1)
+        sub(/^[[:space:]]+/, "", conn)
+        sub(/[[:space:]]+$/, "", conn)
+        # SA id: digits between the first "[" and "]".
+        rest = substr(line, n + 1)
+        id = rest
+        sub(/\].*/, "", id)
+        # Remote identity: text inside the LAST "[...]" group.
+        ident = line
+        sub(/.*\[/, "", ident)
+        sub(/\].*/, "", ident)
+        if (conn == "" || id !~ /^[0-9]+$/ || ident == "") next
+        print conn "\t" id "\t" ident
+    }' | while IFS=$'\t' read -r _conn _id _ident; do
         [[ "$_ident" == "$user" && -n "$_id" && -n "$_conn" ]] || continue
         ipsec down "${_conn}[${_id}]" 2>/dev/null || true
     done
@@ -161,6 +191,13 @@ for rec in "$USERS_DIR"/*.json; do
     gb_limit=$(user_field "$user" data_limit_gb)
     conn_limit=$(user_field "$user" conn_limit)
     [[ -z "$gb_limit" ]] && gb_limit=0
+    # A corrupt (non-numeric) limit must never silently skip
+    # enforcement: warn and treat it as unlimited for this run so
+    # the account is neither locked nor unlocked on bad data.
+    if [[ ! "$gb_limit" =~ ^[0-9]+$ ]]; then
+        echo "WARNING: user $user has a non-numeric data limit ('$gb_limit') — data-limit enforcement skipped for this user." >&2
+        gb_limit=0
+    fi
     [[ -z "$conn_limit" ]] && conn_limit=0
 
     # ---------- data limit ----------

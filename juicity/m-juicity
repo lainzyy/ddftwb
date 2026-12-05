@@ -14,7 +14,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 JU=$(systemctl is-active juicity-server 2>/dev/null)
 if [[ "$JU" == "active" ]]; then JU="${GREEN}ONLINE${NC}"; else JU="${RED}OFFLINE${NC}"; fi
-TOTAL=$(grep -vc '^$' /etc/juicity/users.db 2>/dev/null || echo 0)
+TOTAL=$(grep -vc '^$' /etc/juicity/users.db 2>/dev/null || true)
+[[ -z "$TOTAL" ]] && TOTAL=0
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
 
 theme_banner "JUICITY MENU"

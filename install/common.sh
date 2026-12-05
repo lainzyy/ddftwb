@@ -163,7 +163,7 @@ print_ports_warning() {
     echo "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     echo "  IMPORTANT — OPEN THESE PORTS IN YOUR CLOUD FIREWALL"
     echo "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    echo "  TCP : 22, 80, 443, 109, 143, 9443 (Mieru)"
+    echo "  TCP : 22, 80, 443, 109, 143, 8443 (Reality), 9443 (Mieru)"
     echo "  UDP : 53 (SlowDNS), 1194 (OpenVPN), 51820 (WireGuard),"
     echo "        5667 (ZiVPN), 36712 (UDP Custom), 443 (Hysteria2),"
     echo "        500 + 4500 (IKEv2), 8443 (Juicity), 9443 (TUIC),"
@@ -436,7 +436,11 @@ snippet = """    # AutoVPN-Pro Web UI (HTTPS only — never on port 80)
         proxy_pass http://127.0.0.1:18080/;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # v2.52: $remote_addr (overwrite), NOT $proxy_add_x_forwarded_for
+        # (append) — ProxyFix trusts the first XFF entry, so appending
+        # the real IP to a client-supplied value let the login rate
+        # limit be evaded by rotating spoofed XFF values.
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         # Flask needs this so url_for() generates /panel/... links and
         # redirects. Without it every redirect points at /login and

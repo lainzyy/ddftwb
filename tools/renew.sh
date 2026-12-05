@@ -29,7 +29,13 @@ case "$proto" in
             || { echo "Failed to update the account expiry."; exit 1; }
         ;;
     zivpn)
-        sed -i "s/^$user .*/$user $new_exp/" /etc/zivpn/users.db 2>/dev/null || true
+        # A GB-locked user's line lives in users.db.locked, not
+        # users.db — renewing only users.db silently did nothing
+        # for locked users (same fix as udp/renew-zivpn.sh).
+        for _dbf in /etc/zivpn/users.db /etc/zivpn/users.db.locked; do
+            [[ -f "$_dbf" ]] || continue
+            sed -i "s/^$user .*/$user $new_exp/" "$_dbf" 2>/dev/null || true
+        done
         ;;
     openvpn)
         # v2.50: renew-openvpn.sh (argv mode) owns the expiry math

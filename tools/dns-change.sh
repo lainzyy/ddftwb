@@ -242,7 +242,10 @@ push \"dhcp-option DNS $DNS_SECONDARY\""
     if [[ "$_old_push" != "$_new_push" ]]; then
         # Drop the old pushed DNS lines, then add the new ones
         # right after the redirect-gateway push (same place the
-        # installer puts them).
+        # installer puts them). The rewrite goes through a temp
+        # file, so restore the original permissions afterwards —
+        # a plain awk redirect would reset them to the umask.
+        _ovpn_mode=$(stat -c %a "$OVPN_CONF" 2>/dev/null || echo 600)
         awk -v p="$DNS_PRIMARY" -v s="$DNS_SECONDARY" '
             /^push "dhcp-option DNS / { next }
             { print }
@@ -257,6 +260,7 @@ push \"dhcp-option DNS $DNS_SECONDARY\""
                     if (s != "") print "push \"dhcp-option DNS " s "\""
                 }
             }' "$OVPN_CONF" > "$OVPN_CONF.tmp" && mv "$OVPN_CONF.tmp" "$OVPN_CONF"
+        chmod "$_ovpn_mode" "$OVPN_CONF" 2>/dev/null || true
         ovpn_changed=1
     fi
 fi
@@ -268,9 +272,11 @@ fi
 # ---------- Xray: only if it has an explicit dns section ----------
 # Xray normally has no dns section and uses the system resolver,
 # which was already changed above. Only touch the config if a
-# dns section exists.
+# top-level "dns": key exists — a bare '"dns"' match fires on the
+# word anywhere (e.g. inside a string value) and Python would
+# then ADD a dns section to a config that never had one.
 xray_changed=0
-if [[ -f "$XRAY_CONF" ]] && grep -q '"dns"' "$XRAY_CONF"; then
+if [[ -f "$XRAY_CONF" ]] && grep -qE '^[[:space:]]*"dns"[[:space:]]*:' "$XRAY_CONF"; then
     if command -v python3 >/dev/null 2>&1; then
         DNS_PRIMARY="$DNS_PRIMARY" DNS_SECONDARY="$DNS_SECONDARY" \
         python3 - "$XRAY_CONF" <<'PYEOF' 2>/dev/null && xray_changed=1
@@ -278,10 +284,14 @@ import json, os, sys
 path = sys.argv[1]
 with open(path) as f:
     cfg = json.load(f)
+# The grep above can still match a nested "dns" key (e.g. inside
+# an outbound); only update a real top-level dns section.
+if "dns" not in cfg:
+    sys.exit(2)
 servers = [os.environ["DNS_PRIMARY"]]
 if os.environ.get("DNS_SECONDARY"):
     servers.append(os.environ["DNS_SECONDARY"])
-cfg.setdefault("dns", {})["servers"] = servers
+cfg["dns"]["servers"] = servers
 with open(path, "w") as f:
     json.dump(cfg, f, indent=2)
     f.write("\n")

@@ -37,7 +37,7 @@ case $opt in
 4) bash "$DIR/del-zivpn.sh" ;;
 5) bash "$DIR/check-zivpn.sh" ;;
 6) bash "$DIR/monitor-zivpn.sh" ;;
-7) systemctl restart zivpn; echo ""; echo "ZiVPN service restarted."; sleep 2; exec "$0" ;;
+7) if systemctl restart zivpn 2>/dev/null && systemctl is-active --quiet zivpn 2>/dev/null; then echo ""; theme_ok "ZiVPN service restarted."; else echo ""; theme_err "ZiVPN failed to restart — check 'systemctl status zivpn'."; fi; sleep 2; exec "$0" ;;
 8) journalctl -u zivpn --no-pager -n 20; echo ""; pause; exec "$0" ;;
 x) exec menu ;;
 *) echo "Invalid option!"; sleep 1; exec m-zivpn ;;

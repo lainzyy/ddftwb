@@ -63,8 +63,25 @@ pass_esc=$(printf '%s' "$pass" | sed -e 's/[|&\\]/\\&/g')
 sed -i "s|^$user .*|$user $uuid $pass_esc $new_exp|" "$DB"
 gb=$(user_field "$user" data_limit_gb)
 conn=$(user_field "$user" conn_limit)
-user_record "$user" "juicity" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}"
-bash "$DIR/rebuild-config.sh"
+# v2.52 (M2): a failed record write or rebuild rolls the renewal
+# back (restore the old expiry in the .db and the record) instead
+# of leaving the .db and the record out of sync.
+if ! user_record "$user" "juicity" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}"; then
+    sed -i "s|^$user .*|$user $uuid $pass_esc $old_exp|" "$DB"
+    theme_err "Failed to write the user record — renewal aborted."
+    exit 1
+fi
+if ! bash "$DIR/rebuild-config.sh"; then
+    sed -i "s|^$user .*|$user $uuid $pass_esc $old_exp|" "$DB"
+    user_record "$user" "juicity" "$uuid" "${old_exp:-unlimited}" "${gb:-0}" "${conn:-0}"
+    theme_err "Failed to rebuild the Juicity config — renewal aborted."
+    exit 1
+fi
+# v2.52 (M2): the renewed user must still be present in the live config.
+if ! _db_user_live "juicity" "$user" "$uuid"; then
+    theme_err "The user is not in the live Juicity config after renewal — check the service."
+    exit 1
+fi
 
 echo ""
 theme_ok "Renewed: $user now expires $new_exp."

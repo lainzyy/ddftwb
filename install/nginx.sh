@@ -57,5 +57,5 @@ if ! nginx -t >/dev/null 2>&1; then
     nginx -t || true
     exit 1
 fi
-enable_service nginx
+enable_service nginx || exit 1
 ok "Nginx installed. Main config: /etc/nginx/nginx.conf"

@@ -17,8 +17,7 @@
 #  frontend makes `haproxy -c` reject the whole config
 #  ("incompatible http backend"), the mirror of the v2.8 bug
 #  where a TCP backend behind an HTTP frontend took ports
-#  80/443 down. The webui backend stays mode http because it
-#  is only referenced by documentation, never by a frontend.
+#  80/443 down.
 # ==========================================================
 set -u
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
@@ -60,7 +59,7 @@ regen() {
         anytls_domain=$(grep -o '^ANYTLS_DOMAIN=.*' /etc/vpn/anytls.conf 2>/dev/null | cut -d= -f2)
     fi
     if [[ -n "$anytls_domain" ]]; then
-        anytls_rule="    use_backend anytls if { req_ssl_sni -i $anytls_domain }"$'\n'
+        anytls_rule="    use_backend anytls if { req_ssl_sni -i \"$anytls_domain\" }"$'\n'
         anytls_backend=$'\nbackend anytls\n    mode tcp\n    server anytls 127.0.0.1:14443 check\n'
     fi
     cat > "$CFG" <<EOF
@@ -125,9 +124,6 @@ backend stunnel-raw
     mode tcp
     server stunnel-raw 127.0.0.1:10444 check
 $anytls_backend
-backend webui
-    mode http
-    server webui 127.0.0.1:18080 check
 EOF
     chmod 644 "$CFG"
     if haproxy -c -f "$CFG" >/dev/null 2>&1; then
@@ -151,7 +147,6 @@ routes() {
     echo "  443  any SNI, no ALPN -> stunnel (raw SSH) 127.0.0.1:10444 -> Dropbear 109"
     echo "  80   all traffic (TCP passthrough) -> Nginx HTTP 127.0.0.1:10080"
     echo "       (nginx routes /vmess /vless /ss-ws /panel/ and / -> SSH WS 127.0.0.1:2082)"
-    echo "  (Web UI backend 127.0.0.1:18080 is defined for /panel/ use.)"
     echo ""
     echo "Routing is by ALPN, not by SNI: any host the user types works for both SSH and V2Ray."
     echo "Status: haproxy=$(systemctl is-active haproxy 2>/dev/null) stunnel=$(systemctl is-active stunnel4 2>/dev/null)"

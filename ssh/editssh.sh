@@ -58,7 +58,16 @@ sync_account_file() {
 }
 
 save_record() {
-    user_record "$user" "ssh" "$cur_uuid" "$cur_exp" "$cur_gb" "$cur_conn"
+    # A failed record must abort the change: without this check the
+    # menu printed "ok" for values that were never saved. On
+    # failure the on-screen values are reloaded from disk so the
+    # menu shows what is actually stored, not the unsaved change.
+    if ! user_record "$user" "ssh" "$cur_uuid" "$cur_exp" "$cur_gb" "$cur_conn"; then
+        cur_exp=$(user_field "$user" expiry); [[ -z "$cur_exp" ]] && cur_exp="unlimited"
+        cur_gb=$(user_field "$user" data_limit_gb); [[ -z "$cur_gb" ]] && cur_gb="0"
+        cur_conn=$(user_field "$user" conn_limit); [[ -z "$cur_conn" ]] && cur_conn="0"
+        return 1
+    fi
     sync_account_file
 }
 
@@ -88,7 +97,7 @@ while true; do
                 newpass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 12)
                 echo "Generated password: $newpass"
             fi
-            echo "$user:$newpass" | chpasswd 2>/dev/null \
+            echo "$user:$newpass" | chpasswd -c SHA512 2>/dev/null \
                 || { theme_err "Failed to change password."; pause; continue; }
             theme_ok "Password changed for $user."
             pause
@@ -98,8 +107,11 @@ while true; do
             read -rp "New data limit in GB (0 = Unlimited) [current: $cur_gb]: " newgb
             [[ "$newgb" =~ ^[0-9]+$ ]] || { theme_err "Invalid data limit."; pause; continue; }
             cur_gb="$newgb"
-            save_record
-            theme_ok "Data limit for $user set to $cur_gb GB."
+            if save_record; then
+                theme_ok "Data limit for $user set to $cur_gb GB."
+            else
+                theme_err "Failed to save the user record — the data limit was not changed."
+            fi
             pause
             ;;
         3)
@@ -107,8 +119,11 @@ while true; do
             read -rp "New max connections (0 = Unlimited) [current: $cur_conn]: " newconn
             [[ "$newconn" =~ ^[0-9]+$ ]] || { theme_err "Invalid connection limit."; pause; continue; }
             cur_conn="$newconn"
-            save_record
-            theme_ok "Max connections for $user set to $cur_conn."
+            if save_record; then
+                theme_ok "Max connections for $user set to $cur_conn."
+            else
+                theme_err "Failed to save the user record — the connection limit was not changed."
+            fi
             pause
             ;;
         4)
@@ -139,8 +154,11 @@ while true; do
                     || { theme_err "Failed to update the account expiry."; pause; continue; }
             fi
             cur_exp="$new_exp"
-            save_record
-            theme_ok "Expiry for $user set to $cur_exp."
+            if save_record; then
+                theme_ok "Expiry for $user set to $cur_exp."
+            else
+                theme_err "Failed to save the user record — the system expiry was updated but the record was not."
+            fi
             pause
             ;;
         x|X) exec m-ssh ;;

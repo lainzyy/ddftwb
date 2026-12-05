@@ -14,17 +14,21 @@ done
 clear
 theme_banner "TRIAL IKEV2 USER"
 echo ""
+# IKEv2 must be installed first (see add-ikev2.sh).
+[[ -d /etc/ikev2 && -f /etc/ikev2/users.db ]] \
+    || { theme_err "IKEv2 is not installed — install it first (setup.sh)."; exit 1; }
 user="trial$(tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
 # v2.48: loop until the generated trial name is absent — two
 # trials in the same second (date-based) or a random collision
 # used to overwrite an existing trial account.
-while [[ -f "/etc/vpn/users/$user.json" ]] || id "$user" &>/dev/null 2>&1; do
+while [[ -f "/etc/vpn/users/$user.json" ]] || id "$user" &>/dev/null 2>&1 || grep -qw "^$user" "$DB" 2>/dev/null; do
     user="trial$(tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
 done
 pass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)
 exp=$(date -d "1 days" +"%Y-%m-%d")
-echo "$user $pass $exp" >> "$DB"
-user_record "$user" "ikev2" "" "$exp" "0" "0"
+echo "$user $pass $exp" >> "$DB" || { theme_err "Failed to write the IKEv2 database."; exit 1; }
+user_record "$user" "ikev2" "" "$exp" "1" "1" \
+    || { theme_err "Failed to save the user record."; sed -i "/^$user /d" "$DB" 2>/dev/null || true; exit 1; }
 bash "$DIR/rebuild-config.sh"
 
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || get_public_ip)

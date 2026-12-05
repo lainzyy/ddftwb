@@ -32,7 +32,12 @@ read -rp "Delete ZiVPN user: $user ? Type YES to confirm: " confirm
 [[ "$confirm" == "YES" ]] || { echo "Cancelled."; pause; exec m-zivpn; }
 sed -i "/^$user /d" "$DB"
 user_delete_record "$user"
-rm -f "/etc/vpn/usage/$user.json"
+rm -f "/etc/vpn/usage/$user.json" "/etc/vpn/users/$user.locked"
+# Drop any GB-locked line for this user, so a re-added username
+# cannot inherit a stale lock (see tools/delete-user.sh:64-65).
+if [[ -f "${DB}.locked" ]]; then
+    sed -i "/^$user[[:space:]]/d" "${DB}.locked" 2>/dev/null || true
+fi
 bash "$DIR/rebuild-config.sh"
 echo ""
 echo "Deleted ZiVPN user $user."

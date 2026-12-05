@@ -26,7 +26,12 @@ Q_SLIP=$(python3 -c "import json;print(json.load(open('/run/dns-router-stats.jso
 Q_OLD=$(python3 -c "import json;print(json.load(open('/run/dns-router-stats.json')).get('old',0))" 2>/dev/null || echo 0)
 Q_NEW=$(python3 -c "import json;print(json.load(open('/run/dns-router-stats.json')).get('new',0))" 2>/dev/null || echo 0)
 SOCKS=$(jq -e '.inbounds[] | select(.tag=="dns-socks")' /etc/xray/config.json >/dev/null 2>&1 && echo "${GREEN}PRESENT${NC}" || echo "${RED}MISSING${NC}")
-BIN_VER=$(/usr/local/bin/slipstream-server --help 2>&1 | head -1 | sed 's/ - A high-performance.*//' || echo "not installed")
+if [[ -x /usr/local/bin/slipstream-server ]]; then
+    BIN_VER=$(/usr/local/bin/slipstream-server --help 2>&1 | head -1 | sed 's/ - A high-performance.*//')
+    [[ -n "$BIN_VER" ]] || BIN_VER="installed (version unknown)"
+else
+    BIN_VER="not installed"
+fi
 
 theme_banner "SLIPSTREAM MENU"
 theme_section "INFO"
@@ -98,7 +103,9 @@ case $opt in
     pause
     exec "$0" ;;
 2)
-    systemctl restart slipstream dns-router xray 2>/dev/null
+    # Only the DNS daemons changed — restarting Xray here dropped
+    # every live VPN session for no reason.
+    systemctl restart slipstream dns-router 2>/dev/null
     echo ""
     echo "Slipstream services restarted."
     sleep 2

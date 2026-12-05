@@ -22,12 +22,13 @@
           <input type="hidden" name="action" value="start">
           <button type="submit" class="ghost">Start</button>
         </form>
-        <form class="inline" method="post" action="{{ url_for('service_action_route') }}" onsubmit="return confirm('Stop service {{ unit }}?');">
+        <form class="inline" method="post" action="{{ url_for('service_action_route') }}" onsubmit="return confirm({% if unit == 'autovpn-webui' %}'Stop the web panel itself? You will be logged out and the panel will stop responding.'{% else %}'Stop service ' + {{ unit|tojson }} + '?'{% endif %});">
           <input type="hidden" name="service" value="{{ unit }}">
           <input type="hidden" name="action" value="stop">
+          {% if unit == 'autovpn-webui' %}<input type="hidden" name="confirm_self" value="yes">{% endif %}
           <button type="submit" class="danger">Stop</button>
         </form>
-        <form class="inline" method="post" action="{{ url_for('service_action_route') }}" onsubmit="return confirm('Restart service {{ unit }}?');">
+        <form class="inline" method="post" action="{{ url_for('service_action_route') }}" onsubmit="return confirm('Restart service ' + {{ unit|tojson }} + '?');">
           <input type="hidden" name="service" value="{{ unit }}">
           <input type="hidden" name="action" value="restart">
           <button type="submit">Restart</button>
@@ -37,9 +38,10 @@
           <input type="hidden" name="action" value="enable">
           <button type="submit" class="ghost">Enable</button>
         </form>
-        <form class="inline" method="post" action="{{ url_for('service_action_route') }}">
+        <form class="inline" method="post" action="{{ url_for('service_action_route') }}" onsubmit="return confirm({% if unit == 'autovpn-webui' %}'Disable the web panel itself? It will not start again at boot.'{% else %}'Disable service ' + {{ unit|tojson }} + '?'{% endif %});">
           <input type="hidden" name="service" value="{{ unit }}">
           <input type="hidden" name="action" value="disable">
+          {% if unit == 'autovpn-webui' %}<input type="hidden" name="confirm_self" value="yes">{% endif %}
           <button type="submit" class="ghost">Disable</button>
         </form>
       </td>

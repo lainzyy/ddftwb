@@ -17,7 +17,7 @@ if [[ -z "$user" ]]; then
     clear
     theme_banner "SET USER LIMITS"
     echo ""
-    mapfile -t _users < <(ls /etc/vpn/users/*.json 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/\.json$//')
+    mapfile -t _users < <(for _f in /etc/vpn/users/*.json; do [[ -f "$_f" ]] || continue; basename "$_f" .json; done)
     [[ ${#_users[@]} -eq 0 ]] && { theme_err "No users found."; pause; exec menu; }
     i=1
     for u in "${_users[@]}"; do printf '  %s) %s\n' "$i" "$u"; ((i++)); done

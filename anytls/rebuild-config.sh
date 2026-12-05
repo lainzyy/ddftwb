@@ -91,11 +91,21 @@ chmod 600 "$CFG"
 # Validate + restart if sing-box exists. v2.48: a failed validation
 # now aborts (restoring the previous config) instead of restarting
 # sing-box on a broken config anyway.
-if command -v sing-box >/dev/null 2>&1; then
-    if ! /usr/local/bin/sing-box check -c "$CFG" >/dev/null 2>&1; then
+# Use the PATH-resolved binary (not a hardcoded path) for validation.
+_SING_BOX_BIN=$(command -v sing-box 2>/dev/null || true)
+if [[ -n "$_SING_BOX_BIN" ]]; then
+    if ! "$_SING_BOX_BIN" check -c "$CFG" >/dev/null 2>&1; then
         echo "ERROR: new sing-box config failed validation — keeping the previous config." >&2
         [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
         exit 1
     fi
 fi
-systemctl restart sing-box 2>/dev/null || true
+# A failed restart must not be swallowed: report it and exit non-zero.
+if ! systemctl restart sing-box 2>/dev/null; then
+    echo "ERROR: failed to restart sing-box." >&2
+    exit 1
+fi
+if [[ "$(systemctl is-active sing-box 2>/dev/null)" != "active" ]]; then
+    echo "ERROR: sing-box is not active after restart." >&2
+    exit 1
+fi

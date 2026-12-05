@@ -46,4 +46,15 @@ grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
     echo "net.core.wmem_max=16777216" >> /etc/sysctl.conf
 sysctl -p >/dev/null 2>&1 || true
 
+# Verify the inbounds are actually listening — the ACCEPT rules above
+# are useless if Xray never opened the ports. (v2.52: this module used
+# to print success without checking.) Xray runs before this module in
+# setup.sh, so the inbounds must be up by now.
+for _p in 16491 16492 16493; do
+    if ! ss -uln 2>/dev/null | grep -q ":$_p "; then
+        err "mKCP/XHTTP-H3 inbound UDP $_p is NOT listening — check 'systemctl status xray'."
+        exit 1
+    fi
+done
+
 ok "mKCP + XHTTP-H3 ports open. VMess-mKCP UDP 16491 | VLESS-mKCP UDP 16492 | VLESS-XHTTP-H3 UDP 16493"

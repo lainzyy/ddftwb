@@ -11,6 +11,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha1"
 	"encoding/base64"
@@ -18,6 +19,7 @@ import (
 	"log"
 	"net"
 	"strings"
+	"time"
 )
 
 const (
@@ -26,7 +28,38 @@ const (
 	BufLen     = 4096 * 4
 	// RFC 6455 magic GUID for the Sec-WebSocket-Accept computation.
 	WebSocketGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+	// Idle timeout + connection cap: without them an idle or
+	// half-open connection is held forever and a connection flood
+	// exhausts goroutines/memory. The deadline is per-read (an
+	// active connection is never cut).
+	IdleTimeout    = 5 * time.Minute
+	MaxConnections = 256
 )
+
+// connSlots caps concurrent tunnels; a connection past the cap gets
+// a 503 instead of a goroutine.
+var connSlots = make(chan struct{}, MaxConnections)
+
+// idleConn resets the read deadline on every Read, so an idle
+// connection times out while an active one is never cut.
+type idleConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+func (c *idleConn) Read(b []byte) (int, error) {
+	_ = c.Conn.SetReadDeadline(time.Now().Add(c.timeout))
+	return c.Conn.Read(b)
+}
+
+// CloseWrite delegates to the underlying TCP connection so the
+// half-close in handle() keeps working through the wrapper.
+func (c *idleConn) CloseWrite() error {
+	if tcp, ok := c.Conn.(*net.TCPConn); ok {
+		return tcp.CloseWrite()
+	}
+	return nil
+}
 
 // websocketAccept computes the Sec-WebSocket-Accept value for a
 // Sec-WebSocket-Key, per RFC 6455.
@@ -73,11 +106,39 @@ func main() {
 
 func handle(client net.Conn) {
 	defer client.Close()
-	buf := make([]byte, BufLen)
-	n, err := client.Read(buf)
-	if err != nil {
-		log.Printf("read error: %v", err)
+	select {
+	case connSlots <- struct{}{}:
+		defer func() { <-connSlots }()
+	default:
+		_, _ = client.Write([]byte("HTTP/1.1 503 Service Unavailable\r\n\r\n"))
 		return
+	}
+	client = &idleConn{Conn: client, timeout: IdleTimeout}
+	// Read the request headers until the blank line. The request
+	// can arrive in several TCP segments — a single Read() used to
+	// forward the leftover header bytes to Dropbear as SSH protocol
+	// bytes (breaking the handshake) and a Sec-WebSocket-Key in a
+	// later segment was missed. The bufio.Reader is kept for the
+	// relay so any bytes already buffered are not lost.
+	reader := bufio.NewReader(client)
+	var req bytes.Buffer
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			// A normal client disconnect is io.EOF — not an error
+			// worth spamming the journal with on every connection.
+			if err != io.EOF {
+				log.Printf("read error: %v", err)
+			}
+			return
+		}
+		req.WriteString(line)
+		if req.Len() > 65536 {
+			return
+		}
+		if line == "\r\n" {
+			break
+		}
 	}
 	target, err := net.Dial("tcp", TargetAddr)
 	if err != nil {
@@ -85,16 +146,17 @@ func handle(client net.Conn) {
 		return
 	}
 	defer target.Close()
-	if _, err := client.Write(buildResponse(buf[:n])); err != nil {
+	target = &idleConn{Conn: target, timeout: IdleTimeout}
+	if _, err := client.Write(buildResponse(req.Bytes())); err != nil {
 		log.Printf("response write error: %v", err)
 		return
 	}
 	go func() {
-		if _, err := io.Copy(target, client); err != nil {
+		if _, err := io.Copy(target, reader); err != nil {
 			log.Printf("client->target error: %v", err)
 		}
-		if tcp, ok := target.(*net.TCPConn); ok {
-			_ = tcp.CloseWrite()
+		if cw, ok := target.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
 		}
 	}()
 	if _, err := io.Copy(client, target); err != nil {

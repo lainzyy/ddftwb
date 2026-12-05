@@ -71,7 +71,7 @@ else
 fi
 echo ""
 echo "Get a token from @BotFather and your chat ID from @userinfobot."
-echo "Press Enter to keep the current value."
+echo "Press Enter to keep the current chat ID (the token must always be typed)."
 echo ""
 
 # ---------- ask for the token ----------
@@ -82,9 +82,6 @@ while true; do
     if ! read -rp "Bot Token (from @BotFather): " new_token; then
         theme_err "No input (stdin is closed). Run this from a terminal."
         exit 1
-    fi
-    if [[ -z "$new_token" ]]; then
-        new_token="$BOT_TOKEN"
     fi
     if [[ -z "$new_token" ]]; then
         theme_err "Bot token must not be empty."

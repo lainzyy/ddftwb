@@ -20,7 +20,7 @@ done
 # Display name + systemd unit, in menu order. sing-box serves
 # both AnyTLS and TUIC, so it is listed once.
 NAMES=(
-    "Xray" "HAProxy" "Nginx" "SSH TLS (stunnel4)" "Dropbear"
+    "SSH (sshd)" "Xray" "HAProxy" "Nginx" "SSH TLS (stunnel4)" "Dropbear"
     "SSH WS (dropbear-ws)" "WSS (stunnel-ws)" "UDP Gateway (udpgw)" "WireGuard"
     "OpenVPN" "ZiVPN" "UDP Custom" "SlowDNS (DNSTT)"
     "DNS Router (DNS Boost)" "SlowDNS 2" "Slipstream"
@@ -28,7 +28,7 @@ NAMES=(
     "IKEv2" "Web Panel" "Telegram Bot"
 )
 UNITS=(
-    "xray" "haproxy" "nginx" "stunnel4" "dropbear"
+    "ssh" "xray" "haproxy" "nginx" "stunnel4" "dropbear"
     "dropbear-ws" "stunnel-ws" "udpgw" "wg-quick@wg0"
     "openvpn-server@server" "zivpn" "udp-custom" "slowdns"
     "dns-router" "slowdns2" "slipstream"

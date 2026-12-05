@@ -26,12 +26,24 @@ NONINTERACTIVE=0
 if [[ $# -ge 5 ]]; then
     NONINTERACTIVE=1
     user="$1"; pass="$2"; days="$3"; gb="$4"; conn="$5"
+    # v2.52: the panel/bot pass "-" as the password and send the real
+    # password in AUTOVPN_SSH_PASSWORD — argv is visible in `ps`.
+    if [[ "$pass" == "-" ]]; then
+        pass="${AUTOVPN_SSH_PASSWORD:-}"
+        [[ -n "$pass" ]] || { theme_err "No SSH password supplied (AUTOVPN_SSH_PASSWORD)."; exit 1; }
+    fi
 fi
 
 [[ "$NONINTERACTIVE" == "1" ]] || clear
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || true)
 IP=$(get_public_ip)
 [[ -z "$DOMAIN" ]] && DOMAIN="$IP"
+# get_public_ip prints "N/A" when it cannot reach any IP service —
+# that is not a usable domain (same guard as ovpn_domain()).
+if [[ -z "$DOMAIN" || "$DOMAIN" == "N/A" ]]; then
+    theme_err "No domain or public IP found — write the server domain to /etc/xray/domain first."
+    exit 1
+fi
 
 # SlowDNS (DNSTT) details, shown with every SSH account so the user
 # can copy them into the app. The app must use SSH port 22 for the
@@ -113,10 +125,15 @@ fi
 # v2.48: trap/rollback — if anything after useradd fails, remove
 # the orphan system user instead of leaving a half-created account.
 trap 'userdel -f "$user" 2>/dev/null || true' ERR
-echo "$user:$pass" | chpasswd || { theme_err "Failed to set password."; userdel -f "$user" 2>/dev/null || true; exit 1; }
+echo "$user:$pass" | chpasswd -c SHA512 || { theme_err "Failed to set password."; userdel -f "$user" 2>/dev/null || true; exit 1; }
 
-# Save the record (shared with the web UI and Telegram bot).
-user_record "$user" "ssh" "" "$EXP" "$gb" "$conn"
+# Save the record (shared with the web UI and Telegram bot). A
+# failed record must abort here: without this check the account
+# file and the "SSH ACCOUNT" box below printed success for a user
+# with no record. The ERR trap above does not fire for a command
+# guarded by ||, so the orphan system user is removed explicitly.
+user_record "$user" "ssh" "" "$EXP" "$gb" "$conn" \
+    || { theme_err "Failed to save the user record."; userdel -f "$user" 2>/dev/null || true; exit 1; }
 
 # iptables accounting: count this user's outbound bytes (see README).
 if command -v iptables >/dev/null 2>&1; then

@@ -25,9 +25,13 @@ echo ""
 echo -e " Service    : $(systemctl is-active slowdns 2>/dev/null || echo unknown)"
 echo -e " NS domain  : ${NS_DOMAIN:-not configured}"
 echo -e " Public key : ${PUBKEY:-not generated}"
-echo -e " UDP port   : 53 (redirected to DNSTT on 5300)"
 if [[ -f /etc/vpn/dnsboost.conf ]]; then
+    # With DNS Boost the old tunnel moves to 5302 behind the
+    # dns-router; 5300 is the router itself (see tools/update.sh).
+    echo -e " UDP port   : 53 (redirected to DNSTT on 5302 via the DNS router)"
     echo -e " DNS Boost  : installed — new tunnel in menu 24 (DNS BOOST)"
+else
+    echo -e " UDP port   : 53 (redirected to DNSTT on 5300)"
 fi
 echo ""
 echo " Client settings:"

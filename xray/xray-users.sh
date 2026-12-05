@@ -105,7 +105,7 @@ _pick_user() {
 # ---------- public operations ----------
 
 xray_add_user() {
-    local proto="$1" domain uuid exp days user field
+    local proto="$1" domain uuid exp days user field _rp
     domain=$(xray_domain)
     [[ -n "$domain" ]] || { theme_err "Domain is not set."; return 1; }
     read -rp "Username : " user
@@ -135,6 +135,34 @@ xray_add_user() {
     fi
     user_record "$user" "$proto" "$uuid" "$exp" "0" "0"
     xray_show_links "$proto" "$user" "$uuid" "$domain" "$exp"
+}
+
+# xray_trial_user PROTO — create a 1-day trial user (random name).
+# v2.52 (M8): the four Xray protocols had no Trial option while
+# Reality and all five .db protocols did.
+xray_trial_user() {
+    local proto="$1" domain uuid exp user field
+    domain=$(xray_domain)
+    [[ -n "$domain" ]] || { theme_err "Domain is not set."; return 1; }
+    user="trial$(tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
+    # v2.48: loop until the generated trial name is absent.
+    while [[ -f "$USERS_DIR/$user.json" ]]; do
+        user="trial$(tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
+    done
+    exp=$(date -d "1 days" +%Y-%m-%d)
+    uuid=$(new_uuid)
+    field=$(xray_client_field "$proto")
+    xray_backup
+    if ! _jq_add "$proto" "$uuid" "$user" "$field"; then
+        theme_err "Failed to add the trial user to the Xray config."
+        return 1
+    fi
+    if ! user_record "$user" "$proto" "$uuid" "$exp" "0" "0"; then
+        _jq_remove "$proto" "$user" 2>/dev/null || true
+        theme_err "Failed to write the user record — trial user removed."
+        return 1
+    fi
+    xray_show_links "$proto" "$user" "$uuid" "$domain" "$exp (1 day)"
 }
 
 xray_del_user() {
@@ -215,7 +243,18 @@ xray_edit_uuid() {
     [[ -z "$new_uuid" ]] && new_uuid=$(new_uuid)
     # v2.48: Trojan/SSWS use a plain password, not a UUID — the
     # UUID-format check rejected every password change for them.
-    if [[ "$proto" != "trojan" && "$proto" != "ssws" ]] && ! valid_uuid "$new_uuid"; then
+    # v2.52 (M7): the password still needs validation — a space
+    # breaks the emitted trojan:// link, and a quote, backslash,
+    # dollar or backtick corrupts the shared JSON record
+    # (user_record writes it via an unescaped heredoc).
+    if [[ "$proto" == "trojan" || "$proto" == "ssws" ]]; then
+        case "$new_uuid" in
+            *[[:space:]]*|*\"*|*\'*|*\\*|*\$*|*\`*)
+                theme_err "Invalid password: spaces, quotes, backslash, dollar and backtick are not allowed."
+                return 1
+                ;;
+        esac
+    elif ! valid_uuid "$new_uuid"; then
         theme_err "Invalid UUID format. Expected: 8-4-4-4-12 hex digits."
         return 1
     fi
@@ -257,6 +296,25 @@ xray_check_user() {
     [[ "$count" == "0" ]] && echo "No $proto users online right now."
     echo ""
     echo "Online $proto users: $count"
+}
+
+# xray_list_users PROTO — list ALL users of this protocol (not just
+# the online ones), from the Xray config clients + user records.
+xray_list_users() {
+    local proto="$1" count=0
+    echo "All $proto users (from the Xray config and user records):"
+    echo ""
+    printf ' %-18s %-12s %s\n' "USERNAME" "EXPIRES" "UUID"
+    echo " ------------------------------------------------------------"
+    while IFS='|' read -r u exp uuid; do
+        [[ -n "$u" ]] || continue
+        printf ' %-18s %-12s %s\n' "$u" "${exp:-unlimited}" "${uuid:-?}"
+        ((count++))
+    done < <(list_users "$proto")
+    echo " ------------------------------------------------------------"
+    [[ "$count" == "0" ]] && echo "No $proto users found."
+    echo ""
+    echo "Total $proto users: $count"
 }
 
 # ---------- Reality helpers ----------
@@ -310,7 +368,10 @@ xray_show_links() {
             j1=$(printf '{"v":"2","ps":"%s","add":"%s","port":"443","id":"%s","aid":"0","net":"ws","type":"none","host":"%s","path":"/vmess","tls":"tls","sni":"%s"}' "$user" "$domain" "$uuid" "$domain" "$domain")
             j2=$(printf '{"v":"2","ps":"%s","add":"%s","port":"80","id":"%s","aid":"0","net":"ws","type":"none","host":"%s","path":"/vmess","tls":"none"}' "$user" "$domain" "$uuid" "$domain")
             j3=$(printf '{"v":"2","ps":"%s","add":"%s","port":"443","id":"%s","aid":"0","net":"grpc","type":"gun","host":"%s","path":"vmess-grpc","tls":"tls","sni":"%s"}' "$user" "$domain" "$uuid" "$domain" "$domain")
-            j4=$(printf '{"v":"2","ps":"%s","add":"%s","port":"16491","id":"%s","aid":"0","scy":"auto","net":"kcp","type":"none","host":"","path":"%s","tls":"tls","sni":"%s","alpn":"h2,http/1.1","fp":"chrome"}' "$user" "$domain" "$uuid" "$mkcp_seed" "$domain")
+            # No mKCP link without a seed: an empty seed makes a broken link.
+            if [[ -n "$mkcp_seed" ]]; then
+                j4=$(printf '{"v":"2","ps":"%s","add":"%s","port":"16491","id":"%s","aid":"0","scy":"auto","net":"kcp","type":"none","host":"","path":"%s","tls":"tls","sni":"%s","alpn":"h2,http/1.1","fp":"chrome"}' "$user" "$domain" "$uuid" "$mkcp_seed" "$domain")
+            fi
             echo -e "Remarks        : $user"
             echo -e "Domain         : $domain"
             echo -e "Wildcard       : (bug.com).$domain"
@@ -335,7 +396,11 @@ xray_show_links() {
             echo -e "vmess://$(printf '%s' "$j3" | base64 -w 0)"
             echo -e "$line"
             echo -e "Link mKCP (UDP, v2rayNG / v2rayN / Hiddify) :"
-            echo -e "vmess://$(printf '%s' "$j4" | base64 -w 0)"
+            if [[ -n "$mkcp_seed" ]]; then
+                echo -e "vmess://$(printf '%s' "$j4" | base64 -w 0)"
+            else
+                echo -e "(not available — MKCP_SEED is not set in /etc/vpn/mkcp.conf)"
+            fi
             echo -e "$line"
             echo -e "Expired On     : $exp"
             echo -e "$line"
@@ -368,7 +433,11 @@ xray_show_links() {
             echo -e "vless://$uuid@$domain:443?encryption=none&security=tls&sni=$domain&type=grpc&serviceName=vless-grpc#$user"
             echo -e "$line"
             echo -e "Link mKCP (UDP, v2rayNG / v2rayN / Hiddify) :"
-            echo -e "vless://$uuid@$domain:16492?encryption=none&security=tls&sni=$domain&fp=chrome&type=kcp&seed=$mkcp_seed&headerType=none#$user"
+            if [[ -n "$mkcp_seed" ]]; then
+                echo -e "vless://$uuid@$domain:16492?encryption=none&security=tls&sni=$domain&fp=chrome&type=kcp&seed=$mkcp_seed&headerType=none#$user"
+            else
+                echo -e "(not available — MKCP_SEED is not set in /etc/vpn/mkcp.conf)"
+            fi
             echo -e "$line"
             echo -e "Link XHTTP-H3 (QUIC, v2rayNG / v2rayN / Hiddify) :"
             echo -e "vless://$uuid@$domain:16493?encryption=none&security=tls&sni=$domain&fp=chrome&alpn=h3&type=xhttp&mode=stream-one&path=%2Fvless-xhttp#$user"
@@ -443,13 +512,12 @@ xray_show_links() {
             echo -e "Expired On     : $exp"
             echo -e "$line"
             echo -e "Link TLS       :"
-            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:443' "$uuid" "$domain" | base64 -w 0)#$user (path /ss-ws)"
+            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:443' "$uuid" "$domain" | base64 -w 0 | tr '+/' '-_' | tr -d '=')/?plugin=v2ray-plugin%3Btls%3Bhost%3D$domain%3Bpath%3D%2Fss-ws#$user"
             echo -e "$line"
             echo -e "Link None TLS  :"
-            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:80' "$uuid" "$domain" | base64 -w 0)#$user (path /ss-ws)"
+            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:80' "$uuid" "$domain" | base64 -w 0 | tr '+/' '-_' | tr -d '=')/?plugin=v2ray-plugin%3Bhost%3D$domain%3Bpath%3D%2Fss-ws#$user"
             echo -e "$line"
-            echo -e "Link gRPC      :"
-            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:443' "$uuid" "$domain" | base64 -w 0)#$user (path /ss-ws, gRPC ss-grpc)"
+            echo -e "Link gRPC      : (no client link form for Shadowsocks over gRPC — use the WS TLS link above, or set network grpc + serviceName ss-grpc manually)"
             echo -e "$line"
             ;;
     esac

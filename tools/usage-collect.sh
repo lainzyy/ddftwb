@@ -75,6 +75,14 @@ USERS_DIR="/etc/vpn/users"
 XRAY_CONFIG="/etc/xray/config.json"
 mkdir -p "$USAGE_DIR" 2>/dev/null || true
 
+# v2.52: serialize runs (cron overlap / manual run) — the
+# read-modify-write below is not atomic, so two concurrent runs could
+# clobber each other and lose increments. A second run exits quietly.
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"$USAGE_DIR/.collect.lock"
+    flock -n 9 2>/dev/null || exit 0
+fi
+
 # _save_usage USER USED_BYTES [KEY VALUE]... — write the usage file,
 # preserving EVERY existing last_* counter except the keys being
 # updated. The old _add_bytes / _store_counter rewrote the file with
@@ -83,10 +91,13 @@ mkdir -p "$USAGE_DIR" 2>/dev/null || true
 # delta became the FULL cumulative counter — users were falsely
 # GB-locked (v2.47).
 _save_usage() {
-    local user="$1" used="$2" file="$USAGE_DIR/$1.json"
+    local user="$1" used="$2" file="$USAGE_DIR/$1.json" _tmp
     shift 2
     local pairs=("$@") updated=" " i k v
     for (( i=0; i+1 < ${#pairs[@]}; i+=2 )); do updated="$updated${pairs[$i]} "; done
+    # v2.52: unique temp name (mktemp) — the fixed "$file.tmp" let two
+    # concurrent runs overwrite each other's in-progress file.
+    _tmp=$(mktemp "$file.XXXXXX.tmp" 2>/dev/null) || _tmp="$file.tmp"
     {
         printf '{\n  "username": "%s",\n  "used_bytes": %s,\n  "updated": "%s"' \
             "$user" "$used" "$(date '+%Y-%m-%d %H:%M')"
@@ -108,8 +119,8 @@ _save_usage() {
             [[ -n "$_avail" ]] && printf ',\n  "usage_available": %s' "$_avail"
         fi
         printf '\n}\n'
-    } > "$file.tmp"
-    mv "$file.tmp" "$file" 2>/dev/null || true
+    } > "$_tmp"
+    mv "$_tmp" "$file" 2>/dev/null || rm -f "$_tmp"
     chmod 600 "$file" 2>/dev/null || true
 }
 
@@ -195,6 +206,10 @@ if command -v xray >/dev/null 2>&1 && [[ -f "$XRAY_CONFIG" ]]; then
         printf '%s\n' "$stats" | while IFS= read -r line; do
             name=$(printf '%s' "$line" | sed -n 's/^user>>>\([^>]*\)>>>traffic>>>\(uplink\|downlink\):[[:space:]]*\([0-9]*\).*/\1/p')
             [[ -n "$name" ]] || continue
+            # No user record for this email (stale client left in the
+            # config, or a typo): skip it instead of creating an
+            # orphan usage file for a user that does not exist.
+            [[ -f "$USERS_DIR/$name.json" ]] || continue
             kind=$(printf '%s' "$line" | sed -n 's/^user>>>[^>]*>>>traffic>>>\(uplink\|downlink\):.*/\1/p')
             value=$(printf '%s' "$line" | grep -o '[0-9]*$')
             [[ "$value" =~ ^[0-9]+$ ]] || continue
@@ -230,10 +245,16 @@ fi
 # purpose: the delta logic above (last_hysteria) is the same as for
 # Xray/SSH, so a failed collector run loses nothing (the ?clear=1
 # variant would lose traffic if this script died mid-run).
+# The secret is NEVER passed on the curl command line (it would be
+# visible in `ps`): it goes in a mode-600 curl config file instead.
 HY_STATS_SECRET_FILE="/etc/hysteria/traffic-stats.secret"
 if [[ -s "$HY_STATS_SECRET_FILE" ]] && command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     _hy_secret=$(cat "$HY_STATS_SECRET_FILE" 2>/dev/null | tr -d '[:space:]')
-    _hy_json=$(curl -fsSL -m 10 -H "Authorization: $_hy_secret" http://127.0.0.1:10294/traffic 2>/dev/null || true)
+    _hy_cfg=$(mktemp)
+    chmod 600 "$_hy_cfg" 2>/dev/null || true
+    printf 'header = "Authorization: %s"\n' "$_hy_secret" > "$_hy_cfg"
+    _hy_json=$(curl -fsSL -m 10 -K "$_hy_cfg" http://127.0.0.1:10294/traffic 2>/dev/null || true)
+    rm -f "$_hy_cfg"
     if printf '%s' "$_hy_json" | jq -e 'type == "object"' >/dev/null 2>&1; then
         printf '%s' "$_hy_json" | jq -r 'to_entries[] | "\(.key) \(.value.tx // 0) \(.value.rx // 0)"' 2>/dev/null | while read -r _user _tx _rx; do
             [[ "$_tx" =~ ^[0-9]+$ && "$_rx" =~ ^[0-9]+$ ]] || continue
@@ -276,7 +297,9 @@ if command -v mita >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
                 | if type == "number" then . elif type == "object" then (.Total // .Value // 0) else 0 end) as $down |
             ((.value.UploadBytes // .value.traffic.UploadBytes // 0)
                 | if type == "number" then . elif type == "object" then (.Total // .Value // 0) else 0 end) as $up |
-            "\($u) \($down + $up)"
+            # mita may report the counters as floats (e.g. 12345.0):
+            # floor the total so the integer-only check below accepts it.
+            "\($u) \(($down + $up) | floor)"
         ' 2>/dev/null | while read -r _user _total; do
             [[ "$_total" =~ ^[0-9]+$ ]] || continue
             grep -q "^$_user[[:space:]]" /etc/mieru/users.db 2>/dev/null || continue

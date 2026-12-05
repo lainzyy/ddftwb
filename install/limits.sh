@@ -25,13 +25,22 @@ step "Installing account-limit enforcement..."
 
 # The tool scripts must exist in the installed location.
 mkdir -p /etc/autoscriptvpn/tools
+# v2.52: a missing tool used to only warn, yet the cron files were
+# still written and `ok` printed unconditionally — cron then ran a
+# script that does not exist. Track missing tools and fail instead.
+_MISSING_TOOLS=""
 for t in expire-accounts.sh check-limits.sh usage-collect.sh notify.sh; do
     if [[ -f "$SCRIPT_DIR/tools/$t" ]]; then
         install -m 755 "$SCRIPT_DIR/tools/$t" "/etc/autoscriptvpn/tools/$t"
     else
         warn "tools/$t not found in the repo — limit enforcement is incomplete."
+        _MISSING_TOOLS="$_MISSING_TOOLS $t"
     fi
 done
+if [[ -n "$_MISSING_TOOLS" ]]; then
+    err "Missing limit-enforcement tools:${_MISSING_TOOLS} — aborting instead of installing cron jobs that call scripts that do not exist."
+    exit 1
+fi
 
 cat > /etc/cron.d/autovpn-expire <<'EOF'
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
@@ -59,6 +68,9 @@ cat > /etc/cron.d/autovpn-notify <<'EOF'
 EOF
 
 chmod 644 /etc/cron.d/autovpn-expire /etc/cron.d/autovpn-limits /etc/cron.d/autovpn-usage /etc/cron.d/autovpn-notify
-systemctl restart cron 2>/dev/null || true
+# v2.52: the old `|| true` hid a failed cron restart — the new cron
+# files would never run while the module still printed ok.
+systemctl restart cron 2>/dev/null \
+    || { err "Failed to restart cron — the limit-enforcement cron jobs are installed but may not run. Check 'systemctl status cron'."; exit 1; }
 
 ok "Account limits installed (expiry daily 03:00, limits every 10 min, usage every 5 min, notifications every 6 h)."

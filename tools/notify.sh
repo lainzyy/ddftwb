@@ -25,7 +25,7 @@ USERS_DIR="/etc/vpn/users"
 USAGE_DIR="/etc/vpn/usage"
 STATE_DIR="/etc/vpn/notify-state"
 TG_CONF="/etc/vpn/telegram.conf"
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh; do
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done
 
@@ -70,7 +70,11 @@ _once() {
 }
 
 TODAY_EPOCH=$(date +%s)
-for rec in "$USERS_DIR"/*.json; do
+# The glob covers *.locked too, so the *.locked check below actually
+# runs: locked users are skipped (they already got a "limit reached"
+# alert when they were locked). A bare *.json glob never yields a
+# name ending in .locked, so the check used to be dead code.
+for rec in "$USERS_DIR"/*.json "$USERS_DIR"/*.locked; do
     [[ -f "$rec" ]] || continue
     user=$(basename "$rec" .json)
     [[ "$user" == *.locked ]] && continue

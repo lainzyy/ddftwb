@@ -109,10 +109,22 @@ else
        && xray -test -config "$tmpcfg" >/dev/null 2>&1; then
         cp -f /etc/xray/config.json /etc/xray/config.json.bak 2>/dev/null || true
         mv -f "$tmpcfg" /etc/xray/config.json
-        chmod 644 /etc/xray/config.json
+        chmod 600 /etc/xray/config.json
         systemctl restart xray 2>/dev/null || warn "Xray restart failed after adding the Reality inbound."
-        systemctl is-active --quiet xray 2>/dev/null \
-            || { err "Xray failed to start — restoring backup."; cp -f /etc/xray/config.json.bak /etc/xray/config.json; systemctl restart xray 2>/dev/null || true; exit 1; }
+        # v2.52: poll up to ~10s for Xray to come back — the old
+        # immediate is-active check fired on a slow start and
+        # triggered a spurious backup restore + FAILED.
+        _XR_OK=0
+        for _i in $(seq 1 10); do
+            if systemctl is-active --quiet xray 2>/dev/null; then _XR_OK=1; break; fi
+            sleep 1
+        done
+        if (( _XR_OK == 0 )); then
+            err "Xray failed to start — restoring backup."
+            cp -f /etc/xray/config.json.bak /etc/xray/config.json
+            systemctl restart xray 2>/dev/null || true
+            exit 1
+        fi
     else
         rm -f "$tmpcfg"
         err "Could not add the VLESS Reality inbound — check the Xray config."

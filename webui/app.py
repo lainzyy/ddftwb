@@ -9,8 +9,10 @@
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
+import tempfile
 import time
 import uuid
 from datetime import date, datetime, timedelta
@@ -53,6 +55,15 @@ XRAY_ACCESS_LOG = "/var/log/xray/access.log"
 WG_CONF = "/etc/wireguard/wg0.conf"
 OPENVPN_STATUS = "/etc/openvpn/server/openvpn-status.log"
 BACKUP_ZIP = "/root/backup-autovpn-pro.zip"
+# Directories a backup covers (v2.52): the same set as the CLI
+# backup.sh — the panel/bot used to cover only xray/vpn/wireguard,
+# so OpenVPN PKI, ZiVPN users and the nginx config had no backup.
+BACKUP_DIRS = ("/etc/xray", "/etc/vpn", "/etc/wireguard",
+               "/etc/zivpn", "/etc/openvpn", "/etc/nginx/conf.d")
+# Upload size limit for backup restore (100 MB). A backup of
+# /etc/xray + /etc/vpn + /etc/wireguard is far smaller; anything
+# bigger is rejected before it is written to disk.
+RESTORE_MAX_BYTES = 100 * 1024 * 1024
 IP_CACHE = "/etc/autoscriptvpn/cache/ip"
 SLOWDNS_CONF = "/etc/vpn/slowdns.conf"
 DNSTT_PUBKEY = "/etc/vpn/dnstt.pub"
@@ -60,7 +71,7 @@ DNSBOOST_CONF = "/etc/vpn/dnsboost.conf"
 DNSTT2_PUBKEY = "/etc/vpn/dnstt2.pub"
 SLIPSTREAM_CONF = "/etc/vpn/slipstream.conf"
 
-USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{2,31}$")
 UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
     re.IGNORECASE)
@@ -73,6 +84,7 @@ UUID_RE = re.compile(
 # meant to be off. The fallback files/units stay on disk for manual use.
 SERVICES = [
     "xray", "nginx", "ssh", "dropbear", "dropbear-ws", "stunnel-ws",
+    "stunnel4",
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
     "hysteria-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
@@ -132,7 +144,7 @@ def load_webui_config():
     # setdefault() only fills absent keys, so a blank WEBUI_PORT used
     # to reach int() and crash the panel at startup.
     if not str(cfg.get("WEBUI_PORT") or "").strip():
-        cfg["WEBUI_PORT"] = "8080"
+        cfg["WEBUI_PORT"] = "18080"
     if not str(cfg.get("WEBUI_BIND") or "").strip():
         cfg["WEBUI_BIND"] = "127.0.0.1"
     return cfg
@@ -150,6 +162,23 @@ def load_secret_key():
         raise RuntimeError(
             "Web UI secret file %s is empty." % WEBUI_SECRET)
     return secret
+
+
+def rotate_secret_key():
+    """Generate a fresh Flask secret key, persist it to
+    /etc/vpn/webui-secret (mode 600) and apply it in memory.
+    Flask verifies the session cookie signature against the
+    current secret on every request, so every session signed
+    with the old key stops verifying at once — all other
+    sessions are invalidated. The caller must re-issue its own
+    session afterwards. Raises OSError if the file cannot be
+    written."""
+    new_secret = secrets.token_hex(32)
+    with open(WEBUI_SECRET, "w", encoding="utf-8") as fh:
+        fh.write(new_secret + "\n")
+    os.chmod(WEBUI_SECRET, 0o600)
+    app.secret_key = new_secret
+    return new_secret
 
 
 WEBUI_CFG = load_webui_config()
@@ -173,6 +202,24 @@ LOGIN_MAX_ATTEMPTS = 5
 LOGIN_WINDOW_SECONDS = 900
 LOGIN_LOCKOUT_SECONDS = 900
 _FAILED_LOGINS = {}  # ip -> [first_attempt_epoch, count, locked_until_epoch]
+# Bound on the table: without a cap one entry per probing IP grows
+# the dict without limit. Entries older than the window + lockout
+# are stale, and the table never needs more than this many IPs.
+_MAX_FAILED_LOGIN_IPS = 1000
+
+
+def _prune_failed_logins(now=None):
+    """Drop stale entries (older than window + lockout) and, if the
+    table is still over the cap, drop the oldest first-attempt IPs."""
+    now = time.time() if now is None else now
+    stale = [ip for ip, entry in _FAILED_LOGINS.items()
+             if now - entry[0] > LOGIN_WINDOW_SECONDS + LOGIN_LOCKOUT_SECONDS]
+    for ip in stale:
+        _FAILED_LOGINS.pop(ip, None)
+    if len(_FAILED_LOGINS) > _MAX_FAILED_LOGIN_IPS:
+        oldest = sorted(_FAILED_LOGINS.items(), key=lambda kv: kv[1][0])
+        for ip, _entry in oldest[:len(_FAILED_LOGINS) - _MAX_FAILED_LOGIN_IPS]:
+            _FAILED_LOGINS.pop(ip, None)
 
 
 def _login_allowed(ip):
@@ -189,6 +236,7 @@ def _login_allowed(ip):
 
 def _login_failed(ip):
     now = time.time()
+    _prune_failed_logins(now)
     entry = _FAILED_LOGINS.get(ip)
     if not entry or now - entry[0] > LOGIN_WINDOW_SECONDS:
         entry = [now, 0, 0]
@@ -219,11 +267,16 @@ def inject_globals():
 
 # ---------------------------------------------------------------- helpers
 
-def run_cmd(args, timeout=30):
-    """Run a command, return (returncode, stdout, stderr)."""
+def run_cmd(args, timeout=30, env=None):
+    """Run a command, return (returncode, stdout, stderr). `env`
+    (v2.52) adds variables to the child's environment — used for
+    secrets, which must never travel in argv (visible in `ps`)."""
     try:
+        child_env = dict(os.environ)
+        if env:
+            child_env.update(env)
         proc = subprocess.run(args, capture_output=True, text=True,
-                              timeout=timeout)
+                              timeout=timeout, env=child_env)
         return proc.returncode, proc.stdout, proc.stderr
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
         return 1, "", str(exc)
@@ -296,6 +349,11 @@ def service_action(unit, action):
         return False, "Unknown action: %s" % action
     rc, out, err = run_cmd(["systemctl", action, unit], timeout=60)
     if rc == 0:
+        # v2.52: `mita start` is runtime-only state — a daemon
+        # (re)start wipes it, so the Mieru server stays down until
+        # it is re-run.
+        if unit == "mita" and action in ("start", "restart"):
+            run_cmd(["mita", "start"], timeout=30)
         return True, "Service %s: %s succeeded." % (unit, action)
     return False, "Service %s: %s failed: %s" % (unit, action, (err or out).strip())
 
@@ -323,6 +381,9 @@ def save_xray_config(cfg):
         with open(XRAY_CONFIG, "w", encoding="utf-8") as fh:
             json.dump(cfg, fh, indent=2)
             fh.write("\n")
+        # v2.52: the config holds the Reality private key + every
+        # client UUID — root-only, like the CLI writers (lib.sh).
+        os.chmod(XRAY_CONFIG, 0o600)
     except OSError as exc:
         return False, "Could not write Xray config: %s" % exc
     ok, msg = validate_xray_config()
@@ -332,29 +393,48 @@ def save_xray_config(cfg):
         except OSError:
             pass
         return False, "%s The previous config was restored." % msg
-    run_cmd(["systemctl", "restart", "xray"], timeout=60)
+    # v2.52: check the restart result — the old code ignored it and
+    # reported success while Xray was down.
+    rc, out, err = run_cmd(["systemctl", "restart", "xray"], timeout=60)
+    if rc != 0:
+        return False, "Xray config was written but xray failed to restart: %s" % (err or out).strip()
+    if service_status("xray") != "active":
+        return False, "Xray config was written but xray is not active after restart."
     return True, "Xray config updated and xray restarted."
 
 
 def xray_clients(cfg):
-    """Return {protocol: [(username, uuid), ...]} from the Xray config."""
+    """Return {protocol: [(username, uuid), ...]} from the Xray config.
+    Counted by inbound tag: a client on vless-reality belongs to
+    "reality" only. The "reality" entry lists the same tags as
+    "vless", so without this the same client was counted under
+    both protocols."""
     found = {proto: [] for proto in XRAY_PROTOCOLS}
+    tag_owner = {}
+    for proto, tags in XRAY_PROTOCOLS.items():
+        for tag in tags:
+            if tag == "vless-reality":
+                tag_owner[tag] = "reality"
+            else:
+                tag_owner.setdefault(tag, proto)
     for inbound in cfg.get("inbounds", []):
-        tag = inbound.get("tag", "")
-        for proto, tags in XRAY_PROTOCOLS.items():
-            if tag not in tags:
-                continue
-            settings = inbound.get("settings", {})
-            for client in settings.get("clients", []):
-                email = client.get("email", "")
-                ident = client.get("id") or client.get("password") or ""
-                if email and (email, ident) not in found[proto]:
-                    found[proto].append((email, ident))
+        proto = tag_owner.get(inbound.get("tag", ""))
+        if proto is None:
+            continue
+        settings = inbound.get("settings", {})
+        for client in settings.get("clients", []):
+            email = client.get("email", "")
+            ident = client.get("id") or client.get("password") or ""
+            if email and (email, ident) not in found[proto]:
+                found[proto].append((email, ident))
     return found
 
 
 def load_user_records():
-    """Load all /etc/vpn/users/*.json records. Returns {username: record}."""
+    """Load all /etc/vpn/users/*.json records. Returns {username: record},
+    keyed by the record filename (the username) — not by the
+    record's "username" field, which could disagree with the
+    filename and shadow or hide another user."""
     records = {}
     if not os.path.isdir(USERS_DIR):
         return records
@@ -366,25 +446,40 @@ def load_user_records():
             with open(path, "r", encoding="utf-8") as fh:
                 rec = json.load(fh)
             if isinstance(rec, dict) and rec.get("username"):
-                records[rec["username"]] = rec
+                records[os.path.splitext(name)[0]] = rec
         except (OSError, ValueError):
             continue
     return records
 
 
 def save_user_record(rec):
-    """Write /etc/vpn/users/<username>.json."""
+    """Write /etc/vpn/users/<username>.json (mode 600 — records hold
+    UUIDs, like the CLI user_record() in lib.sh)."""
     os.makedirs(USERS_DIR, exist_ok=True)
     path = os.path.join(USERS_DIR, "%s.json" % rec["username"])
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(rec, fh, indent=2)
         fh.write("\n")
+    os.chmod(path, 0o600)
 
 
 def delete_user_record(username):
     path = os.path.join(USERS_DIR, "%s.json" % username)
     if os.path.exists(path):
         os.remove(path)
+
+
+def delete_user_files(username):
+    """Remove the per-user side files on delete (v2.52): the usage
+    file and the GB-lock marker. Without this, recreating the same
+    username resurrects old GB usage, and a stale .locked marker
+    makes check-limits re-add a duplicate Xray client."""
+    for path in (os.path.join(USAGE_DIR, "%s.json" % username),
+                 os.path.join(USERS_DIR, "%s.locked" % username)):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------- usage accounting
@@ -497,13 +592,14 @@ def find_cli_tool(name):
     return None
 
 
-def run_cli_tool(name, args, timeout=60):
-    """Run a shared CLI tool if present. Returns (found, ok, output)."""
+def run_cli_tool(name, args, timeout=60, env=None):
+    """Run a shared CLI tool if present. Returns (found, ok, output).
+    `env` is passed to the child (see run_cmd) for secrets."""
     path = find_cli_tool(name)
     if not path:
         return False, False, ""
     rc, out, err = run_cmd(["bash", path] + [str(a) for a in args],
-                           timeout=timeout)
+                           timeout=timeout, env=env)
     return True, rc == 0, (out + err).strip()
 
 
@@ -523,7 +619,7 @@ def create_ssh_fallback(username, password, days):
                          + _ssh_expiry_args(days) + [username])
     if rc != 0:
         return False, err.strip()
-    proc = subprocess.run(["chpasswd"], input="%s:%s" % (username, password),
+    proc = subprocess.run(["chpasswd", "-c", "SHA512"], input="%s:%s" % (username, password),
                           capture_output=True, text=True)
     if proc.returncode != 0:
         return False, "password could not be set"
@@ -608,11 +704,17 @@ def online_ssh():
 
 
 def online_xray(minutes=15):
-    """Distinct client emails in the Xray access log, last N minutes."""
+    """Distinct client emails in the Xray access log, last N minutes.
+    Reads only the last ~512 KB (v2.52) — the old code scanned the
+    whole log on every dashboard load."""
     users = {}
     cutoff = time.time() - minutes * 60
     try:
+        size = os.path.getsize(XRAY_ACCESS_LOG)
         with open(XRAY_ACCESS_LOG, "r", encoding="utf-8", errors="ignore") as fh:
+            if size > 512 * 1024:
+                fh.seek(size - 512 * 1024)
+                fh.readline()  # skip the possibly-partial first line
             for line in fh:
                 # 2026/11/30 07:00:00 1.2.3.4:12345 accepted ... [user@example.com >> direct]
                 match = re.match(r"^(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})", line)
@@ -628,7 +730,7 @@ def online_xray(minutes=15):
                 if email_match:
                     email = email_match.group(1)
                     users[email] = users.get(email, 0) + 1
-    except FileNotFoundError:
+    except OSError:
         pass
     return users
 
@@ -752,6 +854,9 @@ def login():
         if (username == WEBUI_CFG["WEBUI_USER"]
                 and check_password_hash(WEBUI_CFG["WEBUI_PASS_HASH"], password)):
             _login_succeeded(client_ip)
+            # Session regeneration (fixation defence): discard any
+            # pre-login session data before issuing the authed one.
+            session.clear()
             session["logged_in"] = True
             session["username"] = username
             flash("Welcome, %s." % username, "success")
@@ -910,18 +1015,37 @@ def delete_user():
     records = load_user_records()
     rec = records.get(username)
     if protocol == "ssh" or (rec and rec.get("protocol") == "ssh"):
-        found, ok, out = run_cli_tool("del-ssh.sh", [username])
+        found, ok, out = run_cli_tool("delssh.sh", [username])
         if not found:
             if delete_ssh_fallback(username):
                 delete_user_record(username)
+                delete_user_files(username)
                 flash("SSH user %s deleted." % username, "success")
             else:
                 flash("Could not delete SSH user %s: userdel failed." % username, "error")
         elif ok:
             delete_user_record(username)
+            delete_user_files(username)
             flash("SSH user %s deleted." % username, "success")
         else:
             flash("Could not delete SSH user %s: %s" % (username, out), "error")
+        return redirect(url_for("users_page"))
+    # v2.52: non-Xray protocols have their own deleters — route them
+    # to tools/delete-user.sh instead of the Xray config, where they
+    # were never found ("not found in the Xray config") and nothing
+    # was removed.
+    proto = protocol or (rec.get("protocol") if rec else "")
+    if proto in ("zivpn", "wireguard", "hysteria", "anytls", "juicity",
+                 "mieru", "tuic", "ikev2", "openvpn"):
+        found, ok, out = run_cli_tool("delete-user.sh", [proto, username])
+        if found and ok:
+            delete_user_record(username)
+            delete_user_files(username)
+            flash("User %s deleted." % username, "success")
+        elif found:
+            flash("Could not delete %s user %s: %s" % (proto, username, out), "error")
+        else:
+            flash("Delete tool not found for protocol %s." % proto, "error")
         return redirect(url_for("users_page"))
     # Xray user: remove the client from every inbound of its protocol.
     try:
@@ -942,6 +1066,7 @@ def delete_user():
     ok, msg = save_xray_config(cfg)
     if ok:
         delete_user_record(username)
+        delete_user_files(username)
         flash("User %s deleted." % username, "success")
     else:
         flash(msg, "error")
@@ -972,9 +1097,38 @@ def renew_user():
                 except ValueError:
                     base = date.today()
                 new_expiry = (max(base, date.today()) + timedelta(days=days)).isoformat()
-            rec["expiry"] = new_expiry
-            save_user_record(rec)
-            flash("User %s renewed: %s -> %s." % (username, old, new_expiry), "success")
+            if rec.get("protocol") == "ssh":
+                # v2.52: the system account expiry must move too, or
+                # the user still cannot log in while the panel shows
+                # a new expiry. tools/renew.sh owns both the record
+                # and the system expiry (chage -E) with the same
+                # expiry math — but it recomputes the expiry from
+                # the record, so call it BEFORE saving the new
+                # expiry here.
+                found, ok, out = run_cli_tool("renew.sh", ["ssh", username, days])
+                if found:
+                    if not ok:
+                        flash("Could not renew SSH user %s: %s" % (username, out), "error")
+                    else:
+                        rec = load_user_records().get(username) or rec
+                        new_expiry = rec.get("expiry", new_expiry)
+                        flash("User %s renewed: %s -> %s." % (username, old, new_expiry), "success")
+                    return redirect(url_for("users_page"))
+                # CLI tool absent: update the record and the system
+                # expiry directly.
+                rec["expiry"] = new_expiry
+                save_user_record(rec)
+                rc, _, _ = run_cmd(["chage", "-E", new_expiry, username])
+                if rc != 0:
+                    rc, _, _ = run_cmd(["usermod", "-e", new_expiry, username])
+                if rc != 0:
+                    flash("User %s renewed in the record, but the system expiry could not be updated." % username, "error")
+                else:
+                    flash("User %s renewed: %s -> %s." % (username, old, new_expiry), "success")
+            else:
+                rec["expiry"] = new_expiry
+                save_user_record(rec)
+                flash("User %s renewed: %s -> %s." % (username, old, new_expiry), "success")
     return redirect(url_for("users_page"))
 
 
@@ -1042,8 +1196,19 @@ def create_ssh_user():
     elif conn_limit is None or conn_limit < 0:
         flash("Max connections must be a number, or 0 for Unlimited.", "error")
     else:
-        found, ok, out = run_cli_tool("add-ssh.sh",
-                                      [username, password, days, data_gb, conn_limit])
+        # v2.52: refuse a name already used by another protocol's
+        # record — the old code overwrote that record silently (the
+        # bot's finish_create and CLI addssh.sh both check already).
+        records = load_user_records()
+        if username in records:
+            flash("User %s already exists." % username, "error")
+            return redirect(url_for("users_page"))
+        # v2.52: the password travels in the environment, not argv —
+        # argv is visible in `ps` to local users. addssh.sh reads
+        # AUTOVPN_SSH_PASSWORD when the password argument is "-".
+        found, ok, out = run_cli_tool(
+            "addssh.sh", [username, "-", days, data_gb, conn_limit],
+            env={"AUTOVPN_SSH_PASSWORD": password})
         if found and ok:
             save_user_record({
                 "username": username, "protocol": "ssh", "uuid": "",
@@ -1086,6 +1251,13 @@ def services_page():
 def service_action_route():
     unit = request.form.get("service", "").strip()
     action = request.form.get("action", "").strip()
+    # L78: stopping/disabling the panel itself kills the session that
+    # issued the request — require an explicit confirmation flag.
+    if unit == "autovpn-webui" and action in ("stop", "disable"):
+        if request.form.get("confirm_self") != "yes":
+            flash("Refusing to %s the web panel itself without "
+                  "confirmation." % action, "error")
+            return redirect(url_for("services_page"))
     ok, msg = service_action(unit, action)
     flash(msg, "success" if ok else "error")
     return redirect(url_for("services_page"))
@@ -1122,7 +1294,8 @@ def tools_page():
     return render_template(
         "tools.html", banner=banner, domain=domain,
         telegram_configured=bool(telegram.get("BOT_TOKEN")),
-        speedtest_available=speedtest_available)
+        speedtest_available=speedtest_available,
+        services=SERVICES)
 
 
 # NOTE (v2.47): the old Tools -> Edit Ports form was a placebo — it
@@ -1169,7 +1342,16 @@ def speedtest():
               "apt install speedtest-cli (or download the official "
               "Speedtest CLI) and try again.", "error")
         return redirect(url_for("tools_page"))
-    rc, out, err = run_cmd(["speedtest", "--simple"], timeout=180)
+    # v2.52 (L79): two different programs share the `speedtest`
+    # name and take different flags — speedtest-cli (apt) accepts
+    # --simple, while Ookla's official binary rejects it. Detect
+    # which one is installed (same check as tools/speedtest.sh)
+    # and use the matching syntax; default to --simple if the
+    # version probe fails.
+    _rc, _vout, _verr = run_cmd(["speedtest", "--version"], timeout=30)
+    _is_ookla = _rc == 0 and "ookla" in (_vout + _verr).lower()
+    _args = ["speedtest"] if _is_ookla else ["speedtest", "--simple"]
+    rc, out, err = run_cmd(_args, timeout=180)
     if rc == 0:
         flash("Speed test result: %s" % out.strip().replace("\n", " | "), "success")
     else:
@@ -1243,6 +1425,19 @@ def change_webui_password():
             flash("Could not save the new password: %s" % exc, "error")
             return redirect(url_for("tools_page"))
         WEBUI_CFG["WEBUI_PASS_HASH"] = cfg["WEBUI_PASS_HASH"]
+        # Invalidate every other session: rotate the secret key so
+        # cookies signed with the old key stop verifying, then
+        # re-issue this session so the admin stays logged in.
+        try:
+            rotate_secret_key()
+        except OSError as exc:
+            flash("Password changed, but the session key could not "
+                  "be rotated (%s). Other sessions stay valid until "
+                  "the panel restarts." % exc, "error")
+            return redirect(url_for("tools_page"))
+        session.clear()
+        session["logged_in"] = True
+        session["username"] = WEBUI_CFG["WEBUI_USER"]
         flash("Web UI password changed. It takes effect immediately.",
               "success")
     return redirect(url_for("tools_page"))
@@ -1266,15 +1461,29 @@ def edit_domain():
     except OSError as exc:
         flash("Could not write the domain file: %s" % exc, "error")
         return redirect(url_for("tools_page"))
+    # v2.52: update nginx server_name too (CLI domain.sh does this;
+    # the panel never did, so nginx kept answering the old name).
+    try:
+        with open("/etc/nginx/conf.d/xray.conf", "r", encoding="utf-8") as fh:
+            nginx_conf = fh.read()
+        nginx_conf = re.sub(r"server_name [^;]*;",
+                            "server_name %s;" % domain, nginx_conf)
+        with open("/etc/nginx/conf.d/xray.conf", "w", encoding="utf-8") as fh:
+            fh.write(nginx_conf)
+    except OSError:
+        pass
     # v2.48: offer/trigger a certificate renewal for the new domain
     # — without it Xray keeps serving the old domain's cert.
+    # v2.52: renew BEFORE restarting, and restart only on success —
+    # the old code restarted unconditionally even when renewal failed.
     _found, _ok, _out = run_cli_tool("cert-renew.sh", [domain])
+    if _found and not _ok:
+        flash("Domain changed to %s, but the certificate renewal failed (%s). Xray and Nginx were NOT restarted — run Tools > Renew Certificate." % (domain, _out.strip()), "error")
+        return redirect(url_for("tools_page"))
     service_action("xray", "restart")
     service_action("nginx", "restart")
     if _found and _ok:
         flash("Domain changed to %s. Certificate renewed; Xray and Nginx restarted." % domain, "success")
-    elif _found:
-        flash("Domain changed to %s, but the certificate renewal failed (%s). Run Tools > Renew Certificate." % (domain, _out.strip()), "error")
     else:
         flash("Domain changed to %s. Xray and Nginx restarted (cert-renew.sh not found — renew the certificate manually)." % domain, "success")
     return redirect(url_for("tools_page"))
@@ -1283,7 +1492,7 @@ def edit_domain():
 @app.route("/tools/backup", methods=["POST"])
 @login_required
 def backup():
-    for target in ("/etc/xray", "/etc/vpn", "/etc/wireguard"):
+    for target in BACKUP_DIRS:
         if not os.path.exists(target):
             flash("Backup failed: %s does not exist." % target, "error")
             return redirect(url_for("tools_page"))
@@ -1292,7 +1501,7 @@ def backup():
             os.remove(BACKUP_ZIP)
         import zipfile
         with zipfile.ZipFile(BACKUP_ZIP, "w", zipfile.ZIP_DEFLATED) as zf:
-            for target in ("/etc/xray", "/etc/vpn", "/etc/wireguard"):
+            for target in BACKUP_DIRS:
                 for root, _dirs, files in os.walk(target):
                     for fname in files:
                         fpath = os.path.join(root, fname)
@@ -1314,15 +1523,27 @@ def restore():
     if not uploaded.filename.lower().endswith(".zip"):
         flash("Only .zip backup files are accepted.", "error")
         return redirect(url_for("tools_page"))
-    tmp_path = "/tmp/autovpn-restore.zip"
+    if request.content_length and request.content_length > RESTORE_MAX_BYTES:
+        flash("Backup file is too large (limit %d MB)."
+              % (RESTORE_MAX_BYTES // (1024 * 1024)), "error")
+        return redirect(url_for("tools_page"))
+    # Unique temp path (mkstemp), not a fixed /tmp path — a fixed
+    # path lets another local user pre-place or swap the file.
+    fd, tmp_path = tempfile.mkstemp(prefix="autovpn-restore-",
+                                    suffix=".zip", dir="/tmp")
+    os.close(fd)
     try:
         uploaded.save(tmp_path)
+        if os.path.getsize(tmp_path) > RESTORE_MAX_BYTES:
+            raise ValueError("Backup file is too large (limit %d MB)."
+                             % (RESTORE_MAX_BYTES // (1024 * 1024)))
         # v2.47: no shutil.unpack_archive to "/" — a crafted zip could
         # write anywhere (Zip Slip). Validate every member: relative
-        # path, no "..", inside etc/xray | etc/vpn | etc/wireguard,
-        # and no symlinks.
+        # path, no "..", inside the backup dirs, and no symlinks.
+        # v2.52: the allowlist follows BACKUP_DIRS (backup now covers
+        # zivpn, openvpn and nginx/conf.d too).
         import zipfile
-        allowed = ("etc/xray/", "etc/vpn/", "etc/wireguard/")
+        allowed = tuple(d.lstrip("/") + "/" for d in BACKUP_DIRS)
         with zipfile.ZipFile(tmp_path) as zf:
             for member in zf.infolist():
                 name = member.filename
@@ -1332,9 +1553,6 @@ def restore():
                     raise ValueError("Backup member outside allowed paths: %s" % name)
                 if (member.external_attr >> 16) & 0o170000 == 0o120000:
                     raise ValueError("Symlink member in backup: %s" % name)
-                target = os.path.abspath(os.path.join("/", name))
-                if os.path.commonpath([target, "/"]) != "/":
-                    raise ValueError("Unsafe member in backup: %s" % name)
             zf.extractall("/")
     except Exception as exc:  # noqa: BLE001 - report any restore failure
         flash("Restore failed: %s" % exc, "error")
@@ -1342,8 +1560,16 @@ def restore():
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
-    service_action("xray", "restart")
-    flash("Backup restored and Xray restarted.", "success")
+    # v2.52: restart every service whose files a restore touches, not
+    # just Xray — restored WireGuard/OpenVPN/panel configs do not take
+    # effect until those services restart. The panel (and bot)
+    # restart themselves last, delayed, so this HTTP response is
+    # sent before the process dies.
+    for unit in ("xray", "nginx", "wg-quick@wg0", "openvpn-server@server"):
+        service_action(unit, "restart")
+    run_cmd(["bash", "-c",
+             "nohup bash -c 'sleep 2; systemctl restart autovpn-webui autovpn-telegram' >/dev/null 2>&1 &"])
+    flash("Backup restored; Xray, Nginx, WireGuard and OpenVPN restarted (panel and bot will restart in a few seconds).", "success")
     return redirect(url_for("tools_page"))
 
 
@@ -1361,8 +1587,8 @@ def service_toggle():
 
 if __name__ == "__main__":
     try:
-        port = int(WEBUI_CFG.get("WEBUI_PORT", "8080"))
+        port = int(WEBUI_CFG.get("WEBUI_PORT", "18080"))
     except ValueError:
-        port = 8080
+        port = 18080
     bind = WEBUI_CFG.get("WEBUI_BIND", "127.0.0.1")
     app.run(host=bind, port=port)

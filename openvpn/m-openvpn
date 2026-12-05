@@ -26,6 +26,7 @@ theme_item "5" "Show Account Config (.ovpn)"
 theme_item "6" "Check OpenVPN Status"
 theme_item "7" "Restart OpenVPN"
 theme_item "8" "Repair OpenVPN PKI (rebuild CA + server cert)"
+theme_item "9" "Trial OpenVPN Account (1 day)"
 theme_item "x" "Back to main menu"
 theme_footer
 read -rp "$(echo -e "${GOLD}Select option: ${NC}")" opt
@@ -72,11 +73,16 @@ clear
 echo "Repair OpenVPN PKI"
 echo "----------------------------------------"
 if ovpn_installed; then
+    # The PKI is complete — go back to the menu instead of
+    # offering a rebuild that would destroy a working CA and kill
+    # every client on one mistaken YES.
     echo "The PKI looks complete — nothing to repair."
-else
-    echo "What is missing:"
-    ovpn_pki_status
+    echo ""
+    pause
+    exec m-openvpn
 fi
+echo "What is missing:"
+ovpn_pki_status
 echo ""
 echo "Rebuilding creates a NEW certificate authority: the server"
 echo "certificate is re-issued and every existing OpenVPN client"
@@ -98,6 +104,7 @@ echo ""
 pause
 exec m-openvpn
 ;;
+9) clear; bash "$DIR/trial-openvpn.sh" ;;
 x) exec menu ;;
 *)
 echo "Invalid option!"

@@ -88,7 +88,9 @@ case $opt in
     pause
     exec "$0" ;;
 2)
-    systemctl restart slowdns slowdns2 dns-router xray 2>/dev/null
+    # Only the DNS daemons changed — restarting Xray here dropped
+    # every live VPN session for no reason.
+    systemctl restart slowdns slowdns2 dns-router 2>/dev/null
     echo ""
     echo "DNS Boost services restarted."
     sleep 2
@@ -105,7 +107,7 @@ case $opt in
     pause
     exec "$0" ;;
 4)
-    journalctl -u dns-router -u slowdns2 --no-pager -n 50
+    journalctl -u dns-router -u slowdns -u slowdns2 --no-pager -n 50
     echo ""
     pause
     exec "$0" ;;

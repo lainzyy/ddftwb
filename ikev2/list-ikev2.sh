@@ -17,11 +17,14 @@ if [[ ! -s "$DB" ]]; then
     pause
     exec m-ikev2
 fi
-printf ' %-16s %-14s %s\n' "USERNAME" "EXPIRES" "PROTOCOL"
-echo " ------------------------------------------------"
+printf ' %-16s %-14s %-10s %s\n' "USERNAME" "EXPIRES" "STATUS" "PROTOCOL"
+echo " ------------------------------------------------------"
 while read -r u _p exp; do
     [[ -z "$u" ]] && continue
-    printf ' %-16s %-14s %s\n' "$u" "$exp" "ikev2"
+    exp_ts=$(date -d "$exp" +%s 2>/dev/null || echo 0)
+    now_ts=$(date +%s)
+    if (( now_ts > exp_ts )); then STATUS="EXPIRED"; else STATUS="ACTIVE"; fi
+    printf ' %-16s %-14s %-10s %s\n' "$u" "$exp" "$STATUS" "ikev2"
 done < "$DB"
 echo ""
 pause

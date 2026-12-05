@@ -50,16 +50,24 @@ systemctl status udp-custom --no-pager
 echo ""
 systemctl status udpgw --no-pager
 pause
-exec menu
+exec m-ssh
 ;;
 9)
 clear
 systemctl restart ssh dropbear dropbear-ws stunnel-ws udp-custom udpgw 2>/dev/null
 echo ""
-theme_ok "All SSH services restarted."
+_failed=""
+for _s in ssh dropbear dropbear-ws stunnel-ws udp-custom udpgw; do
+    systemctl is-active --quiet "$_s" 2>/dev/null || _failed="$_failed $_s"
+done
+if [[ -n "$_failed" ]]; then
+    theme_err "These SSH services are not active after restart:${_failed} — check 'systemctl status <service>'."
+else
+    theme_ok "All SSH services restarted."
+fi
 echo ""
 pause
-exec menu
+exec m-ssh
 ;;
 10) clear; bash "$DIR/editssh.sh" ;;
 x) exec menu ;;

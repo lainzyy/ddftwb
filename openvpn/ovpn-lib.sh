@@ -123,8 +123,10 @@ ovpn_verify_bundle() {
         grep -q "^</$_b>$" "$file" || { echo "Bundle has an unclosed <$_b> block." >&2; return 1; }
     done
     grep -q '^remote [^ ]* 1194$' "$file" || { echo "Bundle has no usable 'remote ... 1194' line." >&2; return 1; }
-    command -v openssl >/dev/null 2>&1 || return 0
-    tmpdir=$(mktemp -d 2>/dev/null) || return 0
+    # Fail closed: without openssl the embedded cert/key cannot be
+    # verified, so the bundle must not be accepted unchecked.
+    command -v openssl >/dev/null 2>&1 || { echo "openssl is not installed — cannot verify the bundle." >&2; return 1; }
+    tmpdir=$(mktemp -d 2>/dev/null) || { echo "Cannot create a temporary directory — cannot verify the bundle." >&2; return 1; }
     cert="$tmpdir/cert.pem"; key="$tmpdir/key.pem"; ca="$tmpdir/ca.pem"
     awk '/^<cert>$/{f=1;next}/^<\/cert>$/{f=0}f' "$file" > "$cert"
     awk '/^<key>$/{f=1;next}/^<\/key>$/{f=0}f' "$file" > "$key"
@@ -197,7 +199,7 @@ ovpn_build_bundle() {
     # client config matching server.conf (UDP 1194, AES-256-GCM,
     # SHA256, tls-auth key-direction 1).
     if [[ -f "$OVPN_TEMPLATE" ]]; then
-        grep -v '^remote ' "$OVPN_TEMPLATE" >> "$out" \
+        grep -v '^[[:space:]]*remote[[:space:]]' "$OVPN_TEMPLATE" >> "$out" \
             || { echo "Failed to write $out." >&2; [[ -n "$tmpdir" ]] && rm -rf "$tmpdir"; return 1; }
     else
         cat >> "$out" <<EOF
@@ -388,6 +390,17 @@ ovpn_repair_pki() {
         || { echo "Failed to copy OpenVPN certificates." >&2; return 1; }
     chmod 644 "$OVPN_SERVER_DIR/ca.crt" "$OVPN_SERVER_DIR/server.crt" "$OVPN_SERVER_DIR/dh.pem"
     chmod 600 "$OVPN_SERVER_DIR/server.key" "$OVPN_SERVER_DIR/ta.key"
+    # v2.52: the old CA's CRL is still in the server dir and
+    # server.conf still has crl-verify — a new-CA certificate fails
+    # verification against the old CA's CRL, so the restart succeeds
+    # while every client connection is rejected. Generate a fresh
+    # (empty) CRL for the NEW CA and install it, like ovpn_revoke.
+    ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch gen-crl >/dev/null 2>&1 ) \
+        || { echo "Failed to generate a CRL for the new CA." >&2; return 1; }
+    [[ -f "$OVPN_PKI/crl.pem" ]] || { echo "CRL not found after gen-crl." >&2; return 1; }
+    cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" \
+        || { echo "Failed to install the CRL." >&2; return 1; }
+    chmod 644 "$OVPN_SERVER_DIR/crl.pem"
     # The client template may be gone too — recreate it from the
     # current domain so new accounts get a working remote line.
     if [[ ! -f "$OVPN_TEMPLATE" ]]; then
@@ -413,6 +426,32 @@ EOF
     if ! ovpn_restart; then
         echo "PKI rebuilt, but OpenVPN did not restart — check 'systemctl status openvpn-server@server'." >&2
         return 1
+    fi
+    # A rebuild creates a new CA, so every old client certificate is
+    # gone — the old records and .ovpn files only show up as
+    # "NO CERT" afterwards. Offer to purge them instead of leaving
+    # dead entries behind (interactive only; never from panel/bot).
+    if [[ -t 0 ]]; then
+        local _stale=() _f="" _u="" _purge=""
+        for _f in "$_users_dir"/*.json; do
+            [[ -f "$_f" ]] || continue
+            _u=$(basename "$_f" .json)
+            grep -q '"protocol"[[:space:]]*:[[:space:]]*"openvpn"' "$_f" 2>/dev/null || continue
+            ovpn_cert_exists "$_u" && continue
+            _stale+=("$_u")
+        done
+        if [[ ${#_stale[@]} -gt 0 ]]; then
+            echo ""
+            echo "These OpenVPN accounts no longer have a certificate (${#_stale[@]}): ${_stale[*]}"
+            echo "Their records and .ovpn files no longer work with the new CA."
+            read -rp "Delete their records and .ovpn files now? Type YES to confirm: " _purge
+            if [[ "$_purge" == "YES" ]]; then
+                for _u in "${_stale[@]}"; do
+                    rm -f "$_users_dir/$_u.json" "$OVPN_ACCOUNTS_DIR/$_u.ovpn" "/etc/vpn/usage/$_u.json" "$_users_dir/$_u.locked"
+                    echo "Deleted stale OpenVPN account: $_u"
+                done
+            fi
+        fi
     fi
     return 0
 }

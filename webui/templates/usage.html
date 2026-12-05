@@ -11,7 +11,9 @@
   strongSwan CHILD_SA counters for IKEv2 — collected every 5 minutes by tools/usage-collect.sh.
   Nothing here is estimated. Protocols with no per-user counter (AnyTLS, TUIC, Juicity, ZiVPN)
   show n/a instead of a false 0.00 GB, and no GB limit can be enforced for them. A user with no
-  usage file yet shows 0.00 GB used (collection has not run yet).</p>
+  usage file yet shows 0.00 GB used when their protocol has a real counter (SSH, V2Ray);
+  users whose usage comes from a collector file (Hysteria2, Mieru, IKEv2) show n/a until
+  the collector writes their first file.</p>
   <div class="table-wrap">
   <table>
     <tr><th>Username</th><th>Protocol</th><th>GB Limit</th><th>GB Used</th><th>GB Remaining</th><th>Usage</th><th>Status</th></tr>

@@ -43,6 +43,10 @@ mkdir -p /etc/xray /var/log/xray /usr/local/bin
 # amd64 zip, which cannot run on ARM (Exec format error). detect_arch
 # picks the matching official XTLS release for this CPU — amd64 keeps
 # the exact old URL; arm64/armv7 use the same XTLS source.
+# Pinned Xray version (v2.52): the download URL is versioned so the
+# SHA-256 in install/checksums.sha256 is stable — the old "latest"
+# URL could not be pinned. Bump XRAY_VER + the hashes together.
+XRAY_VER="26.11.9"
 step "Downloading Xray Core..."
 ARCH="$(detect_arch)"
 case "$ARCH" in
@@ -51,12 +55,11 @@ case "$ARCH" in
     *)     XRAY_ZIP="Xray-linux-64.zip" ;;
 esac
 mkdir -p /tmp/xray
-if ! download "https://github.com/XTLS/Xray-core/releases/latest/download/${XRAY_ZIP}" /tmp/xray.zip; then
+if ! download "https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VER}/${XRAY_ZIP}" /tmp/xray.zip; then
     err "Failed to download Xray Core."
     exit 1
 fi
-# Xray is downloaded from "latest", so no stable hash can be pinned
-# (TODO in install/checksums.sha256): verify warns and continues.
+# Versioned URL (v2.52): verify_sha256 fails loudly on a mismatch.
 verify_sha256 /tmp/xray.zip "xray-$ARCH" || exit 1
 unzip -o /tmp/xray.zip -d /tmp/xray >/dev/null 2>&1 || { err "Failed to extract the Xray archive."; exit 1; }
 [[ -x /tmp/xray/xray ]] || { err "Xray binary missing from the downloaded archive."; exit 1; }
@@ -193,10 +196,14 @@ if [[ -z "${REALITY_PRIVKEY:-}" ]]; then
         REALITY_PUBKEY=$(xray x25519 -i "$REALITY_PRIVKEY" 2>/dev/null | awk '/PublicKey/{print $NF}' | tr -d '[:space:]')
     fi
     REALITY_SHORTID=$(tr -dc 'a-f0-9' < /dev/urandom | head -c 8)
+    # Guard the public key BEFORE writing the file — a Reality inbound
+    # with an empty public key breaks every client. (v2.52: this guard
+    # used to sit inside the heredoc below, where it was written into
+    # the config file as a literal line and never executed.)
+    [[ -n "${REALITY_PUBKEY:-}" ]] || { err "Could not derive the VLESS Reality public key — aborting (a Reality inbound with an empty public key would break every client)."; exit 1; }
     cat > /etc/vpn/reality.conf <<EOF
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 REALITY_PRIVATE_KEY="$REALITY_PRIVKEY"
-[[ -n "${REALITY_PUBKEY:-}" ]] || { err "Could not derive the VLESS Reality public key — aborting (a Reality inbound with an empty public key would break every client)."; exit 1; }
 REALITY_PUBLIC_KEY="$REALITY_PUBKEY"
 REALITY_SHORT_ID="$REALITY_SHORTID"
 REALITY_DEST="$REALITY_DEST"
@@ -215,8 +222,15 @@ if [[ -n "${REALITY_PRIVKEY:-}" ]]; then
     if [[ -z "${REALITY_SHORTID:-}" ]]; then
         REALITY_SHORTID=$(tr -dc 'a-f0-9' < /dev/urandom | head -c 8)
     fi
+    # Rewrite the file when a line is missing OR its value is empty
+    # (v2.52: the old check only looked for the line, so a file with
+    # REALITY_PUBLIC_KEY="" — exactly what the heredoc bug wrote —
+    # was never repaired and grep-based readers showed broken links).
+    _pub_val=$(grep "^REALITY_PUBLIC_KEY=" /etc/vpn/reality.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]' | tr -d '"')
+    _sid_val=$(grep "^REALITY_SHORT_ID=" /etc/vpn/reality.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]' | tr -d '"')
     if ! grep -q "^REALITY_PUBLIC_KEY=" /etc/vpn/reality.conf 2>/dev/null || \
-       ! grep -q "^REALITY_SHORT_ID=" /etc/vpn/reality.conf 2>/dev/null; then
+       ! grep -q "^REALITY_SHORT_ID=" /etc/vpn/reality.conf 2>/dev/null || \
+       [[ -z "$_pub_val" ]] || [[ -z "$_sid_val" ]]; then
         {
             printf '# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.\n'
             printf 'REALITY_PRIVATE_KEY="%s"\n' "$REALITY_PRIVKEY"
@@ -255,7 +269,8 @@ sed -e "s/__DOMAIN__/$domain/g" -e "s/__MKCP_SEED__/$MKCP_SEED/g" \
     -e "s|__REALITY_SNI__|${REALITY_SNI:-www.google.com}|g" \
     "$BASE_DIR/config/xray.json" > /etc/xray/config.json
 sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" > /etc/nginx/conf.d/xray.conf
-chmod 644 /etc/xray/config.json /etc/nginx/conf.d/xray.conf
+chmod 600 /etc/xray/config.json
+chmod 644 /etc/nginx/conf.d/xray.conf
 # Regenerating xray.conf from the template wipes the /panel/ location
 # the Web UI installer added — put it back when the Web UI exists.
 ensure_panel_location
@@ -294,7 +309,7 @@ if [[ -n "${OLD_XRAY_CFG:-}" && -f "$OLD_XRAY_CFG" ]]; then
         )
     ' /etc/xray/config.json > "$tmpcfg" 2>/dev/null; then
         mv -f "$tmpcfg" /etc/xray/config.json
-        chmod 644 /etc/xray/config.json
+        chmod 600 /etc/xray/config.json
     else
         rm -f "$tmpcfg"
         warn "Could not preserve existing Xray users — the new config has empty client lists."
@@ -333,7 +348,7 @@ xray -test -config /etc/xray/config.json >/dev/null 2>&1 \
     || { err "Invalid Xray configuration."; exit 1; }
 
 systemctl daemon-reload
-enable_service xray
+enable_service xray || exit 1
 systemctl restart nginx 2>/dev/null || warn "Nginx restart failed."
 
 cat >> /root/log-install.txt <<EOF

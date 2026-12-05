@@ -24,11 +24,18 @@ echo "Rolling back DNS Boost — old SlowDNS tunnel only..."
 systemctl stop dns-router slowdns2 2>/dev/null || true
 systemctl disable dns-router slowdns2 2>/dev/null || true
 
-if grep -q "dnstt-server -udp 127.0.0.1:5302" /etc/systemd/system/slowdns.service 2>/dev/null; then
-    sed -i -E 's|/usr/local/bin/dnstt-server -udp 127.0.0.1:5302|/usr/local/bin/dnstt-server -udp :5300|' \
+# Move the old tunnel back to :5300. The match is on the -udp
+# port only, not the whole ExecStart line: an exact-match sed
+# silently no-opped when the line carried extra flags.
+if grep -q -- "-udp " /etc/systemd/system/slowdns.service 2>/dev/null; then
+    sed -i -E 's|(-udp[[:space:]]+[^[:space:]]*:)5302|\15300|' \
         /etc/systemd/system/slowdns.service
     chmod 644 /etc/systemd/system/slowdns.service
-    echo "Old SlowDNS tunnel moved back to :5300."
+    if grep -q -- ":5302" /etc/systemd/system/slowdns.service 2>/dev/null; then
+        echo "WARNING: could not move the old SlowDNS tunnel back to :5300 — check /etc/systemd/system/slowdns.service."
+    else
+        echo "Old SlowDNS tunnel moved back to :5300."
+    fi
 fi
 
 # The REDIRECT must still be there (it was never removed), but
@@ -41,9 +48,12 @@ systemctl daemon-reload 2>/dev/null || true
 systemctl restart slowdns 2>/dev/null || true
 
 echo ""
-if systemctl is-active --quiet slowdns 2>/dev/null; then
+# Verify the actual end state, not just the unit: slowdns must be
+# listening on UDP 5300, or the old path is not restored.
+if systemctl is-active --quiet slowdns 2>/dev/null \
+    && ss -uln 2>/dev/null | grep -q ':5300 '; then
     echo "Rollback done: slowdns is ACTIVE on UDP 5300 (old path restored)."
 else
-    echo "WARNING: slowdns is not active — check 'systemctl status slowdns'."
+    echo "WARNING: slowdns is not active on UDP 5300 — check 'systemctl status slowdns' and 'ss -uln'."
 fi
 echo "DNS Boost is off. Re-install any time with: bash /etc/autoscriptvpn/install/dnsboost.sh"

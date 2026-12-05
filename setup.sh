@@ -153,7 +153,9 @@ print_ports_warning
 # ---------- /etc/hosts fix ----------
 localip=$(hostname -I 2>/dev/null | awk '{print $1}')
 hostname_now=$(hostname)
-if ! grep -qw "$hostname_now" /etc/hosts 2>/dev/null; then
+# v2.52: only add the line when hostname -I actually returned an
+# address — an empty $localip wrote a malformed " hostname" line.
+if [[ -n "$localip" ]] && ! grep -qw "$hostname_now" /etc/hosts 2>/dev/null; then
     printf '%s %s\n' "$localip" "$hostname_now" >> /etc/hosts
 fi
 
@@ -206,6 +208,15 @@ clear
 theme_banner "DOMAIN SETUP"
 echo ""
 domain="$(cat /etc/xray/domain 2>/dev/null | tr -d '[:space:]')"
+# v2.52: a saved domain was trusted as-is — a stale/corrupt value
+# (e.g. a typo from an old install) broke every later step. Validate
+# it; when invalid, drop the saved value and fall through to
+# setup_domain(), which prompts (or reuses a valid /root/domain).
+if [[ -n "$domain" ]] && ! valid_domain "$domain"; then
+    warn "Saved domain '$domain' in /etc/xray/domain is not a valid domain — ignoring it."
+    rm -f /etc/xray/domain /root/domain
+    domain=""
+fi
 if [[ -z "$domain" ]]; then
     domain="$(setup_domain)" || { err "No valid domain — aborting the install."; exit 1; }
 else

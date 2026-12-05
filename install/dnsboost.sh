@@ -127,7 +127,7 @@ if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
            && xray -test -config "$tmpcfg" >/dev/null 2>&1; then
             cp -f /etc/xray/config.json /etc/xray/config.json.bak 2>/dev/null || true
             mv -f "$tmpcfg" /etc/xray/config.json
-            chmod 644 /etc/xray/config.json
+            chmod 600 /etc/xray/config.json
             systemctl restart xray 2>/dev/null || warn "Xray restart failed after adding the SOCKS inbound."
             # Verify Xray came back with the SOCKS inbound up — a
             # bad config (or a port conflict) can leave Xray down
@@ -246,6 +246,13 @@ done
 if [[ "$ROUTER_UP" != "1" ]]; then
     warn "DNS router did not start — restoring the old tunnel to 5300."
     systemctl stop dns-router slowdns2 2>/dev/null || true
+    # v2.52: stopping is not enough — enabled units come back at the
+    # next reboot and re-bind :5300 while slowdns also tries to bind
+    # it, so SlowDNS (users' only free path) can stay dead. Disable
+    # them and remove their unit files so the rollback survives a
+    # reboot.
+    systemctl disable dns-router slowdns2 2>/dev/null || true
+    rm -f /etc/systemd/system/dns-router.service /etc/systemd/system/slowdns2.service 2>/dev/null || true
     sed -i -E 's|/usr/local/bin/dnstt-server -udp 127.0.0.1:5302|/usr/local/bin/dnstt-server -udp :5300|' \
         /etc/systemd/system/slowdns.service
     systemctl daemon-reload 2>/dev/null || true
@@ -257,14 +264,20 @@ fi
 # ---------- verify ----------
 echo ""
 step "DNS Boost status:"
+_VERIFY_FAIL=0
 for _p in "5300 dns-router" "5301 slowdns2" "5302 slowdns" "10808 xray-socks"; do
     set -- $_p
     if ss -uln 2>/dev/null | grep -q ":$1 " || ss -tln 2>/dev/null | grep -q ":$1 "; then
         printf '  UDP/TCP %-6s %-12s listening\n' "$1" "$2" >&2
     else
         warn "Port $1 ($2) is NOT listening — check 'systemctl status $2'."
+        _VERIFY_FAIL=1
     fi
 done
+if [[ "$_VERIFY_FAIL" != "0" ]]; then
+    err "DNS Boost install failed — one or more ports are not listening (see above)."
+    exit 1
+fi
 echo ""
 ok "DNS Boost installed."
 echo "  Old tunnel : $NS_DOMAIN -> SSH (unchanged, now via the router)"

@@ -13,7 +13,6 @@ for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && { source "$_t"; break; }
 done
 # Real installed version (was a static "V2.0"); theme.sh reads it from VERSION.
-PANEL_VERSION="${THEME_EDITION:-unknown}"
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done
@@ -109,14 +108,11 @@ JUICITY_USER=$(grep -c . /etc/juicity/users.db 2>/dev/null); JUICITY_USER=${JUIC
 MIERU_USER=$(grep -c . /etc/mieru/users.db 2>/dev/null); MIERU_USER=${MIERU_USER:-0}
 TUIC_USER=$(grep -c . /etc/sing-box/tuic-users.db 2>/dev/null); TUIC_USER=${TUIC_USER:-0}
 IKEV2_USER=$(grep -c . /etc/ikev2/users.db 2>/dev/null); IKEV2_USER=${IKEV2_USER:-0}
-# v2.48: count only VPN SSH users — a record in /etc/vpn/users/
-# or a login shell (system users created by other software, and
-# service accounts, inflated TOTAL before).
-SSH_USER=$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd 2>/dev/null | while read -r _u; do
-    if [[ -f "/etc/vpn/users/$_u.json" ]]; then echo "$_u"; continue; fi
-    _sh=$(awk -F: -v u="$_u" '$1 == u {print $7}' /etc/passwd)
-    case "$_sh" in /bin/bash|/bin/sh|/usr/bin/bash|/usr/bin/sh) echo "$_u" ;; esac
-done | wc -l)
+# v2.52: count only VPN SSH users — users with a record in
+# /etc/vpn/users/ (list_users ssh, lib.sh). The old loop also counted
+# any UID >= 1000 account with a login shell, so the cloud default
+# user (e.g. `ubuntu`) inflated the SSH total.
+SSH_USER=$(list_users ssh 2>/dev/null | wc -l)
 TOTAL=$(( VMESS + VLESS + TROJAN + SSWS + ZIVPN_USER + HYSTERIA_USER + ANYTLS_USER + JUICITY_USER + MIERU_USER + TUIC_USER + IKEV2_USER + SSH_USER ))
 
 # ---------- REAL online users (see lib.sh for the method) ----------
@@ -236,7 +232,24 @@ run_submenu() {
     exec "$0"
 }
 
-read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" menu
+# run_tool PATH — run a tool script. Same guard as run_submenu: if the
+# file is missing (incomplete install), warn and show this menu again
+# instead of exiting — the login shell runs `exec menu`, so an exit
+# here closes the whole SSH session. (v2.52)
+run_tool() {
+    if [[ -f "$1" ]]; then
+        bash "$1"
+    else
+        echo -e "${RED}Tool '$1' is not installed. Re-run the installer to restore it.${NC}"
+        sleep 2
+    fi
+    exec "$0"
+}
+
+# v2.52: exit on EOF (stdin closed) — the old bare `read` left
+# $menu empty, printed "Invalid menu!" and re-exec'd this script,
+# spinning forever with stdin closed.
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" menu || exit 0
 
 case $menu in
 1) run_submenu m-ssh ;;
@@ -247,15 +260,15 @@ case $menu in
 6) run_submenu m-wg ;;
 7) run_submenu m-zivpn ;;
 8) run_submenu tools-menu ;;
-9) bash /etc/autoscriptvpn/tools/running.sh ;;
+9) run_tool /etc/autoscriptvpn/tools/running.sh ;;
 10) sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null; echo "RAM cache cleared."; sleep 1; exec "$0" ;;
 11) reboot ;;
 12) bash /etc/autoscriptvpn/uninstall.sh ;;
 13) systemctl status udp-custom --no-pager; echo ""; pause; exec "$0" ;;
 14) run_submenu m-openvpn ;;
-15) bash /etc/autoscriptvpn/tools/slowdns-info.sh ;;
-16) bash /etc/autoscriptvpn/tools/online.sh ;;
-17) bash /etc/autoscriptvpn/tools/usage.sh ;;
+15) run_tool /etc/autoscriptvpn/tools/slowdns-info.sh ;;
+16) run_tool /etc/autoscriptvpn/tools/online.sh ;;
+17) run_tool /etc/autoscriptvpn/tools/usage.sh ;;
 18) run_submenu m-hysteria ;;
 19) run_submenu m-anytls ;;
 20) run_submenu m-juicity ;;
@@ -265,7 +278,7 @@ case $menu in
 24) run_submenu m-dnsboost ;;
 25) run_submenu m-reality ;;
 26) run_submenu m-slipstream ;;
-27) bash /etc/autoscriptvpn/tools/services.sh ;;
+27) run_tool /etc/autoscriptvpn/tools/services.sh ;;
 x) exit 0 ;;
 *)
 echo -e "${RED}Invalid menu!${NC}"

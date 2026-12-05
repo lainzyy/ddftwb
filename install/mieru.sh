@@ -159,4 +159,26 @@ if (( _MI_OK == 0 )); then
     # server install was run); the listener check above is the guard.
     exit 1
 fi
+# v2.52: `mita start` is runtime-only state — a daemon restart (or a
+# reboot) wipes it, so the Mieru server stays down until it is
+# re-run. A oneshot unit runs it at boot, after the daemon is up;
+# tools/update.sh and the panel/bot re-run it after every restart.
+cat > /etc/systemd/system/mita-start.service <<'EOF'
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+[Unit]
+Description=Start the Mieru server (runtime state lost on daemon restart)
+After=mita.service
+Wants=mita.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mita start
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 644 /etc/systemd/system/mita-start.service
+systemctl daemon-reload 2>/dev/null || true
+systemctl enable mita-start.service 2>/dev/null || true
 ok "Mieru installed ($MI_VER_OUT). TCP port 9443 | Users: /etc/mieru/users.db"

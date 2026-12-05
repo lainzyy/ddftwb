@@ -39,6 +39,7 @@
 # ==========================================================
 import argparse
 import json
+import os
 import socket
 import sys
 import threading
@@ -117,8 +118,12 @@ class Router:
             try:
                 with self.lock:
                     snapshot = dict(self.counters)
-                with open(STATS_PATH, "w") as fh:
+                # Atomic write: a concurrent menu read must never
+                # see a half-written stats file.
+                tmp_path = STATS_PATH + ".tmp"
+                with open(tmp_path, "w") as fh:
                     json.dump(snapshot, fh)
+                os.replace(tmp_path, STATS_PATH)
             except OSError:
                 pass
 
@@ -138,7 +143,19 @@ class Router:
                 try:
                     out.settimeout(BACKEND_TIMEOUT)
                     out.sendto(packet, backend)
-                    response, _ = out.recvfrom(65535)
+                    # Only accept a reply from the selected backend:
+                    # a spoofed first reply from any other sender
+                    # must not win the race (drop it, keep waiting).
+                    deadline = time.monotonic() + BACKEND_TIMEOUT
+                    response = None
+                    while response is None:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise socket.timeout
+                        out.settimeout(remaining)
+                        response, sender = out.recvfrom(65535)
+                        if sender != backend:
+                            response = None
                 finally:
                     out.close()
             except socket.timeout:

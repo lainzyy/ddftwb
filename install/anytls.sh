@@ -79,13 +79,14 @@ case "$ARCH" in
     arm64) SB_ARCH="arm64" ;;
     *)     SB_ARCH="armv7" ;;
 esac
-SB_VER=$(curl -fsSL -m 20 "https://api.github.com/repos/SagerNet/sing-box/releases/latest" 2>/dev/null \
-    | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n1 | sed 's/.*"v\([0-9.]*\)".*/\1/')
-[[ -z "$SB_VER" ]] && SB_VER="1.14.6"
+# Pinned sing-box version (v2.52): versioned URL so the SHA-256 in
+# install/checksums.sha256 is stable — the old API "latest" lookup
+# could not be pinned. Bump SB_VER + the hashes together.
+SB_VER="1.14.7"
 SB_TGZ="/tmp/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz"
 download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" \
     || { err "Failed to download sing-box $SB_VER."; _sb_restore; exit 1; }
-# sing-box tracks "latest", so no stable hash can be pinned (TODO).
+# Versioned URL (v2.52): verify_sha256 fails loudly on a mismatch.
 verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || { _sb_restore; exit 1; }
 tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; _sb_restore; exit 1; }
 install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/sing-box \
@@ -166,6 +167,11 @@ bash /etc/autoscriptvpn/tools/haproxy.sh regen 2>/dev/null \
 # re-install on a live server).
 if systemctl is-active --quiet haproxy 2>/dev/null; then
     systemctl restart haproxy 2>/dev/null || true
+    # v2.52: the old `|| true` never verified the restart — a failed
+    # restart left the front door down while the module reported
+    # success. Check it is active and fail loudly if it is not.
+    systemctl is-active --quiet haproxy 2>/dev/null \
+        || { err "HAProxy failed to restart after the AnyTLS regen — ports 80/443 may be down. Check 'systemctl status haproxy'."; _sb_restore; exit 1; }
 fi
 
 # AnyTLS needs the Let's Encrypt cert covering the AnyTLS subdomain
@@ -184,9 +190,9 @@ if ! openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS
 fi
 if ! /usr/local/bin/sing-box check -c /etc/sing-box/config.json >/dev/null 2>&1; then
     err "sing-box config check failed for /etc/sing-box/config.json."
-    exit 1
+    _sb_restore; exit 1
 fi
-enable_service sing-box || { err "sing-box (AnyTLS) failed to start."; exit 1; }
+enable_service sing-box || { err "sing-box (AnyTLS) failed to start."; _sb_restore; exit 1; }
 _AT_OK=0
 for _i in 1 2 3; do
     if ss -tln 2>/dev/null | grep -q '127.0.0.1:14443'; then _AT_OK=1; break; fi
@@ -195,6 +201,6 @@ for _i in 1 2 3; do
 done
 if (( _AT_OK == 0 )); then
     err "sing-box (AnyTLS) is not listening on 127.0.0.1:14443 after 3 attempts — check 'systemctl status sing-box' and 'sing-box check -c /etc/sing-box/config.json'."
-    exit 1
+    _sb_restore; exit 1
 fi
 ok "AnyTLS installed ($SB_VER_ACTUAL). SNI: $ANYTLS_DOMAIN | Port: 443 (via HAProxy) | Config: /etc/sing-box/config.json | Users: /etc/sing-box/users.db"

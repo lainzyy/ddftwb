@@ -18,6 +18,16 @@ read -rp "Username       : " user
 [[ -z "$user" ]] && { theme_err "Username cannot be empty!"; exit 1; }
 valid_username "$user" || { theme_err "Invalid username."; exit 1; }
 grep -wq "^$user" "$DB" 2>/dev/null && { theme_err "User already exists!"; exit 1; }
+# v2.52 (M1): one username, one protocol — refuse a name already
+# used by another protocol's record, like xray_add_user does.
+if [[ -f "$USERS_DIR/$user.json" ]]; then
+    _rp=$(user_field "$user" protocol)
+    if [[ -n "$_rp" && "$_rp" != "juicity" ]]; then
+        theme_err "User $user already exists as a $_rp user."
+        exit 1
+    fi
+fi
+
 read -rp "Password (empty = generate one): " pass
 if [[ -z "$pass" ]]; then
     pass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)
@@ -30,11 +40,38 @@ read -rp "Expired (days) : " days
 [[ "$days" =~ ^[0-9]+$ && "$days" -gt 0 ]] || { theme_err "Invalid days."; exit 1; }
 exp=$(date -d "$days days" +"%Y-%m-%d")
 uuid=$(cat /proc/sys/kernel/random/uuid)
-echo "$user $uuid $pass $exp" >> "$DB"
-user_record "$user" "juicity" "$uuid" "$exp" "0" "0"
-bash "$DIR/rebuild-config.sh"
+# v2.52 (M3): the .db directory may not exist yet (protocol never
+# installed) — create it before appending, and check the write.
+mkdir -p "$(dirname "$DB")"
+touch "$DB" || { theme_err "Cannot write $DB."; exit 1; }
+echo "$user $uuid $pass $exp" >> "$DB" || { theme_err "Failed to write $DB."; exit 1; }
+user_record "$user" "juicity" "$uuid" "$exp" "0" "0" || {
+    sed -i "/^$user /d" "$DB"
+    theme_err "Failed to write the user record."
+    exit 1
+}
+# v2.52 (M2): a failed rebuild must abort and roll back, and the
+# user must be present in the live config before we print success.
+if ! bash "$DIR/rebuild-config.sh"; then
+    sed -i "/^$user /d" "$DB"
+    user_delete_record "$user"
+    theme_err "Failed to rebuild the Juicity config — the user was not added."
+    exit 1
+fi
+if ! _db_user_live "juicity" "$user" "$uuid"; then
+    sed -i "/^$user /d" "$DB"
+    user_delete_record "$user"
+    theme_err "The user is not in the live Juicity config — the user was not added."
+    exit 1
+fi
 
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || get_public_ip)
+# The domain file may exist but be empty (cat then succeeds, so the
+# fallback above never runs) — trim, retry the public IP, and fail
+# clearly instead of printing a link with an empty host.
+DOMAIN=$(printf '%s' "$DOMAIN" | tr -d '[:space:]')
+[[ -z "$DOMAIN" ]] && DOMAIN=$(get_public_ip 2>/dev/null | tr -d '[:space:]' || true)
+[[ -n "$DOMAIN" && "$DOMAIN" != "N/A" ]] || { theme_err "Domain is not set (empty /etc/xray/domain and no public IP found) — account $user was created but no link can be shown. Set the domain and show the account again."; exit 1; }
 clear
 theme_banner "JUICITY ACCOUNT"
 printf ' Username    : %s\n' "$user"

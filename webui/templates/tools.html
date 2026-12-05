@@ -5,7 +5,7 @@
 <div class="card">
   <h2>Certificate</h2>
   <p class="note">Renews the TLS certificate for the configured domain ({{ domain or 'no domain set' }}).</p>
-  <form method="post" action="{{ url_for('renew_cert') }}" onsubmit="return confirm('Renew the certificate for {{ domain }}?');">
+  <form method="post" action="{{ url_for('renew_cert') }}" onsubmit="return confirm('Renew the certificate for ' + {{ domain|tojson }} + '?');">
     <button type="submit">Renew Certificate</button>
   </form>
 </div>
@@ -27,23 +27,9 @@
   <form method="post" action="{{ url_for('service_toggle') }}">
     <label for="toggle_service">Service</label>
     <select id="toggle_service" name="service">
-      <option value="xray">xray</option>
-      <option value="nginx">nginx</option>
-      <option value="ssh">ssh</option>
-      <option value="dropbear">dropbear</option>
-      <option value="ws-dropbear">ws-dropbear</option>
-      <option value="ws-stunnel">ws-stunnel</option>
-      <option value="udpgw">udpgw</option>
-      <option value="udp-custom">udp-custom</option>
-      <option value="wg-quick@wg0">wg-quick@wg0</option>
-      <option value="zivpn">zivpn</option>
-      <option value="openvpn-server@server">openvpn-server@server</option>
-      <option value="slowdns">slowdns</option>
-      <option value="slowdns2">slowdns2</option>
-      <option value="dns-router">dns-router</option>
-      <option value="haproxy">haproxy</option>
-      <option value="autovpn-webui">autovpn-webui</option>
-      <option value="autovpn-telegram">autovpn-telegram</option>
+      {% for unit in services %}
+      <option value="{{ unit }}">{{ unit }}</option>
+      {% endfor %}
     </select>
     <label for="toggle_action">Action</label>
     <select id="toggle_action" name="action">
@@ -102,7 +88,7 @@
 
 <div class="card">
   <h2>Backup</h2>
-  <p class="note">Creates a zip of /etc/xray, /etc/vpn and /etc/wireguard at /root/backup-autovpn-pro.zip.</p>
+  <p class="note">Creates a zip of /etc/xray, /etc/vpn, /etc/wireguard, /etc/zivpn, /etc/openvpn and /etc/nginx/conf.d at /root/backup-autovpn-pro.zip.</p>
   <form method="post" action="{{ url_for('backup') }}" onsubmit="return confirm('Create a backup now?');">
     <button type="submit">Create Backup</button>
   </form>
@@ -110,7 +96,7 @@
 
 <div class="card">
   <h2>Restore</h2>
-  <p class="note">Upload a backup zip. It will be extracted over /etc and Xray will restart.</p>
+  <p class="note">Upload a backup zip. It will be extracted over /etc and the affected services (Xray, Nginx, WireGuard, OpenVPN, panel, bot) will restart.</p>
   <form method="post" action="{{ url_for('restore') }}" enctype="multipart/form-data" onsubmit="return confirm('Restore from this backup? Current config will be overwritten.');">
     <label for="backup_file">Backup zip file</label>
     <input type="file" id="backup_file" name="backup_file" accept=".zip" required>

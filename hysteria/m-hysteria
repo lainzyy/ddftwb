@@ -14,7 +14,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 HY=$(systemctl is-active hysteria-server 2>/dev/null)
 if [[ "$HY" == "active" ]]; then HY="${GREEN}ONLINE${NC}"; else HY="${RED}OFFLINE${NC}"; fi
-TOTAL=$(grep -vc '^$' /etc/hysteria/users.db 2>/dev/null || echo 0)
+TOTAL=$(grep -vc '^$' /etc/hysteria/users.db 2>/dev/null || true)
+[[ -z "$TOTAL" ]] && TOTAL=0
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
 
 theme_banner "HYSTERIA2 MENU"
