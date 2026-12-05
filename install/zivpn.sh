@@ -82,6 +82,33 @@ else
     step "Reusing existing ZiVPN certificate."
 fi
 
+# v2.56: the systemd unit MUST exist before rebuild-config.sh runs —
+# rebuild-config.sh does `systemctl restart zivpn`, and on a fresh
+# install that failed with "Unit zivpn.service not found" because the
+# unit was only written AFTER the rebuild (so every fresh install
+# reported "ZiVPN config rebuild failed" even though the binary and
+# config were fine). The unit is written here, before the rebuild.
+cat > /etc/systemd/system/zivpn.service <<'EOF'
+# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+[Unit]
+Description=ZiVPN VPN Server
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/etc/zivpn
+ExecStart=/usr/local/bin/zivpn server -c /etc/zivpn/config.json
+Restart=always
+RestartSec=3
+Environment=ZIVPN_LOG_LEVEL=info
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 644 /etc/systemd/system/zivpn.service
+systemctl daemon-reload >/dev/null 2>&1 || true
+
 # v2.47: rebuild config.json from the existing users.db (never an
 # empty auth list on a re-run).
 if [[ -f "$SCRIPT_DIR/udp/rebuild-config.sh" ]]; then
@@ -107,26 +134,6 @@ grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
     echo "net.core.wmem_max=16777216" >> /etc/sysctl.conf
 sysctl -p >/dev/null 2>&1 || true
 
-cat > /etc/systemd/system/zivpn.service <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
-[Unit]
-Description=ZiVPN VPN Server
-After=network.target
-
-[Service]
-Type=simple
-User=root
-WorkingDirectory=/etc/zivpn
-ExecStart=/usr/local/bin/zivpn server -c /etc/zivpn/config.json
-Restart=always
-RestartSec=3
-Environment=ZIVPN_LOG_LEVEL=info
-
-[Install]
-WantedBy=multi-user.target
-EOF
-chmod 644 /etc/systemd/system/zivpn.service
-
 # Redirect the UDP game/VPN port range to ZiVPN (as the old script does).
 # Insert at the TOP of PREROUTING (-I 1), never append: udp-custom
 # installs a catch-all DNAT (all UDP -> 36712) and iptables uses the
@@ -147,14 +154,26 @@ netfilter-persistent save >/dev/null 2>&1 || true
 
 enable_service zivpn
 # Verify the listener — enable_service only checks is-active,
-# and a service can report active while not bound. One retry,
-# then fail loudly instead of printing ok for a dead service.
+# and a service can report active while not bound.
+# v2.56: poll WITHOUT restarting in between. The old check restarted
+# zivpn on every failed attempt, and each restart kills the listening
+# process and opens a window where nothing is bound — so the check
+# could see "not listening" twice in a row on a healthy service that
+# just needed a few seconds to bind. Now: poll 5 times (10s), restart
+# only once if still not listening, then poll twice more.
 _ZI_OK=0
-for _i in 1 2; do
+for _i in 1 2 3 4 5; do
     if ss -uln 2>/dev/null | grep -q ':5667 '; then _ZI_OK=1; break; fi
     sleep 2
-    systemctl restart zivpn >/dev/null 2>&1 || true
 done
+if (( _ZI_OK == 0 )); then
+    systemctl restart zivpn >/dev/null 2>&1 || true
+    sleep 3
+    for _i in 1 2; do
+        if ss -uln 2>/dev/null | grep -q ':5667 '; then _ZI_OK=1; break; fi
+        sleep 2
+    done
+fi
 if (( _ZI_OK == 0 )); then
     warn "ZiVPN is not listening on UDP 5667 after 2 attempts — check 'systemctl status zivpn'."
     exit 1
