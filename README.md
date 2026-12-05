@@ -51,6 +51,11 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.56 — new in this version
+
+- **ZiVPN OFFLINE on every x86_64 fresh install — ROOT CAUSE FOUND AND FIXED (2026-12-05, verified live with the real binary)**: the pinned SHA-256 for `zivpn-amd64` in `install/checksums.sha256` was **truncated to 56 characters** (missing `c238ceb2`), so `verify_sha256` could never match the downloaded binary and `install/zivpn.sh` exited 1 before installing anything — ZiVPN never got a binary or a service on any amd64 server, which is why the menu showed UDP ZIVPN OFFLINE on the Hostinger v2.55 fresh install. The ARM64 pin was correct (64 chars, verified against the downloaded arm64 binary), which is why ZiVPN worked on Oracle. The pin is now the correct 64-char hash `df6658c195882ff2f6cefb44050e8cb2c238ceb2b6e3fbefb931698f4f0519cb` (verified against the binary from the old repo's release). **Also verified live**: zivpn starts and listens on UDP 5667 even with an empty `"config": []` passwords list, so no placeholder user is needed — the checksum was the only bug. `verify_sha256` now also rejects any pinned hash that is not 64 hex chars, so a truncated pin fails loudly at the source instead of silently breaking every install.
+- **Still open (need a decision)**: panel/bot still run as root (no dedicated service user yet); QR codes for Xray accounts and per-user subscription links are still unbuilt.
+
 ## v2.55 — new in this version
 
 - **Re-run fixes (found live on the v2.54 re-run on a clean Oracle Ampere install, 2026-12-05)**: the v2.54 re-run fixed 7 of the 11 failed modules, but nginx + HAProxy + SSH WS/WSS were still OFFLINE. Root causes, all fixed here:

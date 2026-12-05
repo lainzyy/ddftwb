@@ -405,6 +405,14 @@ verify_sha256() {
         warn "No SHA-256 pinned for $key (not in install/checksums.sha256) — installing unverified."
         return 0
     fi
+    # v2.56: a pinned hash that is not 64 hex chars can never match —
+    # the truncated zivpn-amd64 hash (56 chars) broke ZiVPN on every
+    # x86_64 fresh install. Fail loudly here so a bad pin is caught
+    # at the source instead of silently failing every install.
+    if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
+        err "Pinned SHA-256 for $key is malformed (not 64 hex chars): '$want'. Fix install/checksums.sha256 — refusing to install."
+        return 1
+    fi
     got=$(sha256sum "$file" 2>/dev/null | awk '{print $1}')
     if [[ "$got" == "$want" ]]; then
         step "SHA-256 verified for $key."
