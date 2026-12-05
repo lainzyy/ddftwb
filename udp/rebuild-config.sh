@@ -19,4 +19,9 @@ cat > /etc/zivpn/config.json <<EOF
 }
 EOF
 chmod 600 /etc/zivpn/config.json
-systemctl restart zivpn 2>/dev/null || true
+# Fail loudly if the restart fails: a swallowed restart leaves the new
+# config unapplied while the caller reports success (v2.52 leftover).
+if ! systemctl restart zivpn; then
+    echo "ERROR: ZiVPN failed to restart after config rebuild." >&2
+    exit 1
+fi

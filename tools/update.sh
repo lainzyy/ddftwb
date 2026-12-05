@@ -288,6 +288,14 @@ if [[ -f /etc/autoscriptvpn/dnsboost/dns-router.py ]]; then
     fi
 fi
 
+# v2.53: the H2 fix (Xray config 600) lives in the installers, which only
+# chmod when they write the config — an update that doesn't rewrite it
+# leaves a world-readable config behind (both live servers needed a
+# manual chmod after the v2.52 update). Enforce it on every update.
+if [[ -f /etc/xray/config.json ]]; then
+    chmod 600 /etc/xray/config.json
+fi
+
 # Restart the services so the new scripts take effect.
 echo ""
 echo "Restarting services ..."

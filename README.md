@@ -51,6 +51,13 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.53 — new in this version
+
+- **SSH accounts visible again (v2.52 regression fixed)**: v2.52 made `list_users ssh` count ONLY users with an ssh-protocol JSON record in `/etc/vpn/users/`, so a real SSH login account with no record (e.g. `abdelrahman` on Oracle) vanished from the SSH menu, the main-menu TOTAL and the panel Users page. `lib.sh` now restores the system-account fallback, but narrowly: only UID ≥ 1000 accounts with a login shell AND a set (non-locked) password in `/etc/shadow`, excluding known non-VPN accounts (`root`, `ubuntu`, `opc`, `mita`, `nobody`), and skipping users already listed from an ssh record — so the cloud default user is no longer counted as a VPN user (the thing v2.52 was guarding against). A user whose record is another protocol (e.g. tuic) is still listed as SSH if they can log in via SSH. Note: `abdoo` was deleted from Oracle on 2026-12-03 (by `userdel`); any client config still using `abdoo` will fail auth — use `abdelrahman`.
+- **ZiVPN restart no longer swallowed**: `udp/rebuild-config.sh` ran `systemctl restart zivpn 2>/dev/null || true`, so a failed restart left the new config unapplied while the caller reported success. It now fails loudly with an error message and exit 1.
+- **Update enforces Xray config permissions**: the v2.52 H2 fix (`chmod 600 /etc/xray/config.json`) lived only in the installers, which chmod only when they write the config — an update that doesn't rewrite it left a world-readable config behind (both live servers needed a manual chmod after the v2.52 update). `tools/update.sh` now enforces 600 on every update.
+- **Still open (need a decision)**: panel/bot still run as root (no dedicated service user yet); QR codes for Xray accounts and per-user subscription links are still unbuilt.
+
 ## v2.52 — new in this version
 
 - **Full audit fix (156 findings: 16 HIGH, 56 MEDIUM, 84 LOW)** — the complete line-by-line review of v2.51 is fixed in this release, all portable (x86_64/Hostinger and ARM64/Oracle):

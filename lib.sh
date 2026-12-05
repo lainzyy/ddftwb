@@ -158,11 +158,34 @@ list_users() {
             e=$(user_field "$u" expiry)
             printf '%s|%s|\n' "$u" "${e:-unlimited}"
         done
-        # v2.52: count ONLY users with a record in /etc/vpn/users/.
-        # The old fallback also listed any UID >= 1000 account with
-        # a login shell from /etc/passwd, so the cloud default user
-        # (e.g. `ubuntu`) was counted as a VPN SSH user. A system
-        # account with no VPN record is not a VPN user.
+        # v2.53: restore the system-account fallback, but narrowly.
+        # v2.52 removed it entirely, so a real SSH login account with
+        # no ssh-protocol JSON record (e.g. `abdelrahman` on Oracle)
+        # vanished from the menu, the TOTAL count and the panel. The
+        # old fallback was too broad: it counted the cloud default
+        # user (`ubuntu`) as a VPN user. Now: only UID >= 1000
+        # accounts with a login shell AND a set (non-locked) password
+        # in /etc/shadow, excluding known non-VPN accounts, and
+        # skipping users already listed above from an ssh record.
+        # (A user whose record is another protocol, e.g. tuic, is
+        # still listed here if they can log in via SSH.)
+        local _u _x _uid _gid _gecos _home _shell _sp
+        while IFS=: read -r _u _x _uid _gid _gecos _home _shell; do
+            case "$_u" in
+                root|ubuntu|opc|mita|nobody) continue ;;
+            esac
+            [[ "$_uid" -ge 1000 ]] 2>/dev/null || continue
+            case "$_shell" in
+                */bash|*/sh|*/zsh) ;;
+                *) continue ;;
+            esac
+            _sp=$(awk -F: -v u="$_u" '$1 == u { print $2 }' /etc/shadow 2>/dev/null)
+            case "$_sp" in
+                ""|"!"|"*"|"!!") continue ;;
+            esac
+            [[ "$(user_field "$_u" protocol)" == "ssh" ]] && continue
+            printf '%s|%s|\n' "$_u" "unlimited"
+        done < /etc/passwd
         return 0
     fi
     if [[ "$proto" == "wireguard" ]]; then
