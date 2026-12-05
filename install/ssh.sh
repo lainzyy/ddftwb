@@ -254,9 +254,13 @@ _chk_listen() { # $1=unit $2=ss flags $3=pattern
 }
 _chk_listen ssh -tln ':22 '
 _chk_listen dropbear -tln ':109 '
-_chk_listen dropbear-ws -tln '127.0.0.1:2082'
-_chk_listen stunnel-ws -tln '127.0.0.1:2096'
-_chk_listen udpgw -uln ':7300 '
+# v2.54: match tools/update.sh check_svc (fixed v2.50/v2.47) — the Go
+# services bind 0.0.0.0, not loopback, and udpgw listens on TCP, not
+# UDP. The old loopback/UDP patterns never matched a healthy server,
+# so every fresh install reported SSH + WebSocket as failed.
+_chk_listen dropbear-ws -tln ':2082 '
+_chk_listen stunnel-ws -tln ':2096 '
+_chk_listen udpgw -tln ':7300 '
 _chk_listen udp-custom -uln ':36712 '
 if [[ -n "$_SSH_FAILED" ]]; then
     warn "These SSH services are not listening after a restart:${_SSH_FAILED} — check 'systemctl status <service>'."

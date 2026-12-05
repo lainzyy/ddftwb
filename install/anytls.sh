@@ -103,7 +103,7 @@ printf 'ANYTLS_DOMAIN=%s\n' "$ANYTLS_DOMAIN" > /etc/vpn/anytls.conf
 chmod 600 /etc/vpn/anytls.conf
 
 # Write the sing-box config (users filled in by rebuild-config.sh).
-if [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+if [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed — writing a minimal config."
 fi
@@ -134,7 +134,7 @@ EOF
     # v2.48: the fallback used to write an AnyTLS-only config, wiping
     # the TUIC inbound on an AnyTLS re-install. If TUIC is installed,
     # re-add its inbound via the shared builder.
-    if [[ -f /etc/vpn/tuic-installed || -s /etc/sing-box/tuic-users.db ]] && [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+    if [[ -f /etc/vpn/tuic-installed || -s /etc/sing-box/tuic-users.db ]] && [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
         bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null || true
     fi
 fi

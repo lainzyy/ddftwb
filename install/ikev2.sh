@@ -176,7 +176,7 @@ mkdir -p /etc/ikev2
 touch /etc/ikev2/users.db
 chmod 600 /etc/ikev2/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # Write the secrets file (users filled in by rebuild-config.sh).
-if [[ -x "$SCRIPT_DIR/ikev2/rebuild-config.sh" ]]; then
+if [[ -f "$SCRIPT_DIR/ikev2/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/ikev2/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed — writing a minimal secrets file."
 fi

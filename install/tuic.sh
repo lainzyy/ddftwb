@@ -111,10 +111,10 @@ grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
 sysctl -p >/dev/null 2>&1 || true
 
 # Write the config (AnyTLS + TUIC inbounds) via the shared builder.
-if [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+if [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed — writing a minimal config."
-elif [[ -x "$SCRIPT_DIR/tuic/rebuild-config.sh" ]]; then
+elif [[ -f "$SCRIPT_DIR/tuic/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/tuic/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed."
 fi
@@ -150,7 +150,7 @@ EOF
     # v2.48: the fallback used to write a TUIC-only config, wiping
     # the AnyTLS inbound on a TUIC re-install. If AnyTLS is
     # installed, re-add its inbound via the shared builder.
-    if [[ -f /etc/vpn/anytls.conf ]] && [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+    if [[ -f /etc/vpn/anytls.conf ]] && [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
         bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null || true
     fi
 fi

@@ -136,7 +136,10 @@ fi
 /usr/local/bin/slipstream-server --help >/dev/null 2>&1 \
     || /usr/local/bin/slipstream-server --version >/dev/null 2>&1 \
     || warn "slipstream-server does not run — check the binary for $ARCH."
-step "slipstream-server installed: $(/usr/local/bin/slipstream-server --version 2>&1 | head -1 || echo unknown)"
+# v2.54: slipstream-server has no --version flag (it errors with
+# "unexpected argument '--version' found") — use --help for the
+# display line; --help is already the first check above.
+step "slipstream-server installed: $(/usr/local/bin/slipstream-server --help 2>&1 | head -1 || echo unknown)"
 
 # ---------- TLS cert + key + reset-seed (self-signed is fine) ----------
 mkdir -p /etc/vpn/slipstream

@@ -18,7 +18,11 @@ source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing UDP ZiVPN..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
-run_with_progress "Installing ZiVPN dependencies" apt-get install -y wget curl openssl net-tools ufw iptables-persistent || warn "Some ZiVPN dependencies failed to install."
+# v2.54: do NOT install ufw here — ufw Breaks iptables-persistent
+# and apt refuses the pair ("held broken packages", found live on a
+# fresh ARM64 install). The script never uses ufw; iptables is the
+# firewall. iptables-persistent alone installs cleanly.
+run_with_progress "Installing ZiVPN dependencies" apt-get install -y wget curl openssl net-tools iptables-persistent || warn "Some ZiVPN dependencies failed to install."
 
 systemctl stop zivpn >/dev/null 2>&1 || true
 
@@ -71,7 +75,7 @@ fi
 
 # v2.47: rebuild config.json from the existing users.db (never an
 # empty auth list on a re-run).
-if [[ -x "$SCRIPT_DIR/udp/rebuild-config.sh" ]]; then
+if [[ -f "$SCRIPT_DIR/udp/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/udp/rebuild-config.sh" 2>/dev/null \
         || warn "ZiVPN config rebuild failed."
     # v2.52: the config lists usernames (passwords live in the 600
