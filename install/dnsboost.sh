@@ -224,7 +224,15 @@ netfilter-persistent save >/dev/null 2>&1 || true
 
 # ---------- start everything (new tunnel first, router last) ----------
 enable_service slowdns2
-enable_service slowdns
+# v3.0.2: slowdns MUST restart here — the sed above rewrote its unit
+# file to 127.0.0.1:5302, but enable_service without the "restart" arg
+# leaves an already-active service alone (Slice A). Without the
+# restart the running process stays bound to :5300, the router can
+# never bind 5300 (crash-loops), and nothing ever listens on 5302 —
+# exactly the DNS Boost failure seen live on Hostinger v3.0.1
+# (fresh install AND reinstall). The restart is a ~1s gap; DNS
+# clients retry, so no tunnel session is lost for good.
+enable_service slowdns restart
 enable_service dns-router
 
 # Safety net: if the router did not come up, the old tunnel would be
