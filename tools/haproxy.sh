@@ -132,14 +132,31 @@ backend stunnel-raw
 $anytls_backend
 EOF
     chmod 644 "$CFG"
-    if haproxy -c -f "$CFG" >/dev/null 2>&1; then
+    # v2.55 (E7): on a fresh install HAProxy is installed by its own
+    # module AFTER AnyTLS (setup.sh order), so at AnyTLS time the
+    # binary does not exist yet. `haproxy -c` then fails with
+    # "command not found" and regen() wrongly reported the config
+    # INVALID — the config itself was fine (the HAProxy module
+    # validated the same content later, and haproxy is ACTIVE
+    # live). Write the config and defer validation until the
+    # binary exists; never call a valid config invalid.
+    if ! command -v haproxy >/dev/null 2>&1; then
+        echo "HAProxy config written to $CFG (haproxy not installed yet — validation deferred to the HAProxy module)."
+        return 0
+    fi
+    # Capture the validation output and print it on stdout: a bare
+    # "INVALID:" line is useless (callers like install/anytls.sh
+    # discard stderr, which is where `haproxy -c` prints), and the
+    # error text is what tells the admin what is actually wrong.
+    local _cfg_err _cfg_rc
+    _cfg_err=$(haproxy -c -f "$CFG" 2>&1); _cfg_rc=$?
+    if (( _cfg_rc == 0 )); then
         echo "HAProxy config generated and valid: $CFG"
         return 0
-    else
-        echo "HAProxy config is INVALID:"
-        haproxy -c -f "$CFG" || true
-        return 1
     fi
+    echo "HAProxy config is INVALID ($CFG):"
+    echo "$_cfg_err"
+    return 1
 }
 
 routes() {
@@ -267,6 +284,12 @@ case "${1:-routes}" in
     disable) disable ;;
     *) echo "Usage: haproxy.sh routes|regen|enable|disable"; exit 1 ;;
 esac
+# v2.55 (E7): remember the dispatch result — the pause block below
+# is an `if` with a false condition for scripted callers, and a
+# false `if` exits 0, which used to swallow regen()'s failure:
+# install/haproxy.sh's `regen || warn` could never fire, and a
+# genuinely invalid config looked like success to callers.
+_RCH=$?
 
 # v2.48: when run interactively with no arguments from the Tools
 # menu (the default "routes" view), pause so the table is readable
@@ -277,3 +300,6 @@ if [[ -t 0 && $# -eq 0 ]]; then
     if command -v pause >/dev/null 2>&1; then pause; else read -n 1 -s -r -p "Press any key to continue..."; echo ""; fi
     exec menu
 fi
+
+# Scripted callers (regen/enable/disable) get the dispatch result.
+exit "$_RCH"

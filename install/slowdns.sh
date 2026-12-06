@@ -47,9 +47,12 @@ if ! command -v dnstt-server >/dev/null 2>&1 && [[ ! -x /usr/local/bin/dnstt-ser
     ensure_go || warn "No usable Go toolchain — the DNSTT build will probably fail."
     export HOME="${HOME:-/root}" GOFLAGS="-buildvcs=false"
     _cloned=0
+    # No --depth 1 here: Bam Software's git server is dumb-HTTP and
+    # does not support shallow clones ("dumb http transport does not
+    # support shallow capabilities") — a shallow clone fails every time.
     for _try in 1 2 3; do
         rm -rf /tmp/dnstt
-        if run_with_progress "Cloning DNSTT (try $_try/3)" git clone --depth 1 https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt; then _cloned=1; break; fi
+        if run_with_progress "Cloning DNSTT (try $_try/3)" git clone https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt; then _cloned=1; break; fi
         sleep 5
     done
     if (( _cloned == 1 )); then

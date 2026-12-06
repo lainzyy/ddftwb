@@ -104,17 +104,29 @@ fi
 mkdir -p /etc/mieru
 touch /etc/mieru/users.db
 chmod 600 /etc/mieru/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
-# No default user is created; a fresh install starts empty.
+# v2.55 (E6): mita refuses to start its server proxy when the user
+# list is empty ("start mita server proxy failed: ... no user found")
+# — a fresh install with no Mieru user failed all 3 start attempts
+# and TCP 9443 never listened. Same as Hysteria2's empty userpass
+# map. So when users.db is empty, add a placeholder user with a
+# random password nobody knows, BEFORE the config is built and
+# before the first `mita start` below.
+if ! grep -q '[^[:space:]]' /etc/mieru/users.db 2>/dev/null; then
+    _MI_PH_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)"
+    printf 'placeholder %s 2099-01-01\n' "$_MI_PH_PASS" >> /etc/mieru/users.db
+fi
 
 # Write the base config (users are filled in by rebuild-config.sh).
-if [[ -x "$SCRIPT_DIR/mieru/rebuild-config.sh" ]]; then
+# v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
+if [[ -f "$SCRIPT_DIR/mieru/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/mieru/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed — writing a minimal config."
 fi
 # Fallback: if the config is still not applied (rebuild script absent
 # or failed), apply a minimal one directly so the service can start.
-# An empty users list is valid — the proxy runs, but nobody can
-# authenticate until a user is added.
+# NOTE (v2.55/E6): an empty users list does NOT start the proxy —
+# mita refuses with "no user found". The :9443 check below still
+# fails loudly if the proxy never starts.
 if ! mita describe config 2>/dev/null | grep -q "portBindings"; then
     cat > /tmp/mita.json <<'EOF'
 {
@@ -152,11 +164,11 @@ done
 if (( _MI_OK == 0 )); then
     warn "Mieru server is not listening on TCP 9443 after 3 attempts. mita status:"
     mita status 2>&1 | head -5 >&2 || true
-    # NOTE (v2.48): an empty users list is valid — the proxy runs with
-    # zero users (see the config comment above); a missing :9443
-    # listener here is a real start failure, not "no users yet".
-    # Could not verify the zero-user listen live in this session (no
-    # server install was run); the listener check above is the guard.
+    # NOTE (v2.55/E6): a missing :9443 listener here is a real start
+    # failure. The old v2.48 note claimed an empty users list was
+    # valid — disproven live: mita refuses to start with no users
+    # ("no user found"), which is why users.db now always holds at
+    # least the placeholder (see above).
     exit 1
 fi
 # v2.52: `mita start` is runtime-only state — a daemon restart (or a

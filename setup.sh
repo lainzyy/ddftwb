@@ -442,15 +442,35 @@ print_svc() {  # print_svc UNIT LABEL — live ✔ ACTIVE / ✗ OFFLINE
         printf '  %-44s \033[1;38;5;203m✗ OFFLINE\033[0m\n' "$label"
     fi
 }
+# print_svc_port UNIT PROTO PORT LABEL — like print_svc, but ACTIVE
+# also requires the port to be listening (same `ss` pattern the install
+# modules use). A unit can report active while its process never bound
+# the port (v2.54: sing-box active without the TUIC inbound) — the
+# summary must not claim ACTIVE then.
+print_svc_port() {
+    local unit="$1" proto="$2" port="$3" label="$4" flag="-tln"
+    [[ "$proto" == "udp" ]] && flag="-uln"
+    if systemctl is-active --quiet "$unit" 2>/dev/null \
+        && ss "$flag" 2>/dev/null | grep -q ":${port} "; then
+        printf '  %-44s \033[1;38;5;48m✔ ACTIVE\033[0m\n' "$label"
+    else
+        printf '  %-44s \033[1;38;5;203m✗ OFFLINE\033[0m\n' "$label"
+    fi
+}
 # Mieru: `mita status` is the truth — same check menu.sh uses, since
 # the mita systemd state alone can mislead. Falls back to the
-# systemctl check when `mita status` says nothing.
+# systemctl check when `mita status` says nothing. v2.55: neither is
+# enough on its own — the daemon can report RUNNING while TCP 9443 is
+# not listening (v2.54 install) — so ACTIVE also requires the listener.
 print_svc_mieru() {
-    if mita status 2>/dev/null | grep -qi "RUNNING"; then
-        printf '  %-44s \033[1;38;5;48m✔ ACTIVE\033[0m\n' "Mieru (obfuscated)"
-    else
-        print_svc mita "Mieru (obfuscated)"
+    if { mita status 2>/dev/null | grep -qi "RUNNING"; } \
+        || systemctl is-active --quiet mita 2>/dev/null; then
+        if ss -tln 2>/dev/null | grep -q ':9443 '; then
+            printf '  %-44s \033[1;38;5;48m✔ ACTIVE\033[0m\n' "Mieru (obfuscated)"
+            return 0
+        fi
     fi
+    printf '  %-44s \033[1;38;5;203m✗ OFFLINE\033[0m\n' "Mieru (obfuscated)"
 }
 print_svc xray "Xray (VMess/VLESS/Trojan/Shadowsocks)"
 print_svc nginx "Nginx"
@@ -472,7 +492,7 @@ print_svc hysteria-server "Hysteria2 (QUIC/UDP 443)"
 print_svc sing-box "AnyTLS (sing-box, TCP 443)"
 print_svc juicity-server "Juicity (QUIC/UDP 8443)"
 print_svc_mieru
-print_svc sing-box "TUIC (shares sing-box with AnyTLS)"
+print_svc_port sing-box udp 9443 "TUIC (shares sing-box with AnyTLS)"
 print_svc strongswan-starter "IKEv2/IPsec (StrongSwan)"
 # No systemd unit of their own: VLESS Reality, mKCP and XHTTP-H3 are
 # inbounds inside Xray, so their line mirrors Xray's live state and

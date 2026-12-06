@@ -199,7 +199,18 @@ _install_udp_custom() {
         warn "UDP Custom has no build for $ARCH — skipping it."
         return 1
     fi
-    download "$url" /usr/local/bin/udp-custom || return 1
+    # v2.55 (E5): download() sends curl's stderr to /dev/null in non-TTY
+    # mode, so a transient download failure used to surface only as the
+    # generic "could not be installed" warning with no cause (attempt 2
+    # of the v2.54 install). Log curl's exit code and the URL so the
+    # failure is diagnosable (6=DNS, 7=connect, 22=HTTP error, 28=timeout,
+    # 35=SSL). verify_sha256 already logs a mismatch itself.
+    local _dl_rc=0
+    download "$url" /usr/local/bin/udp-custom || _dl_rc=$?
+    if (( _dl_rc != 0 )); then
+        warn "UDP Custom download failed (curl exit $_dl_rc) from $url."
+        return 1
+    fi
     verify_sha256 /usr/local/bin/udp-custom "$key" $soft || return 1
     chmod +x /usr/local/bin/udp-custom
     mkdir -p /etc/udp-custom
@@ -279,6 +290,10 @@ done
 # fail loudly instead of printing ok for a dead SSH path.
 # Ports: ssh 22, dropbear 109, dropbear-ws (Go) 2082,
 # stunnel-ws (Go) 2096, udpgw 7300, udp-custom 36712.
+# v2.55 (E5): the Go WS services bind the dual-stack wildcard (*:2082 /
+# *:2096), so a 127.0.0.1 pattern can never match — check the port on any
+# interface, like ssh/dropbear above. udpgw is a TCP service (it listens
+# on 127.0.0.1:7300 TCP), so it needs -tln, not -uln.
 _SSH_FAILED=""
 _chk_listen() { # $1=unit $2=ss flags $3=pattern
     systemctl cat "$1" >/dev/null 2>&1 || return 0
@@ -294,9 +309,9 @@ _chk_listen() { # $1=unit $2=ss flags $3=pattern
 }
 _chk_listen ssh -tln ':22 '
 _chk_listen dropbear -tln ':109 '
-_chk_listen "$WS_DB_UNIT" -tln '127.0.0.1:2082'
-_chk_listen "$WS_ST_UNIT" -tln '127.0.0.1:2096'
-_chk_listen udpgw -uln ':7300 '
+_chk_listen "$WS_DB_UNIT" -tln ':2082 '
+_chk_listen "$WS_ST_UNIT" -tln ':2096 '
+_chk_listen udpgw -tln ':7300 '
 _chk_listen udp-custom -uln ':36712 '
 if [[ -n "$_SSH_FAILED" ]]; then
     warn "These SSH services are not listening after a restart:${_SSH_FAILED} — check 'systemctl status <service>'."

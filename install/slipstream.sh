@@ -133,10 +133,11 @@ if [[ ! -x /usr/local/bin/slipstream-server ]]; then
     rm -rf "$TMPD"
     [[ "$GOT_BIN" == "1" ]] || { err "Could not download slipstream-server for $ARCH."; exit 1; }
 fi
+# slipstream-server has no --version flag (it errors with
+# "unexpected argument '--version' found") — --help is the smoke check.
 /usr/local/bin/slipstream-server --help >/dev/null 2>&1 \
-    || /usr/local/bin/slipstream-server --version >/dev/null 2>&1 \
     || warn "slipstream-server does not run — check the binary for $ARCH."
-step "slipstream-server installed: $(/usr/local/bin/slipstream-server --version 2>&1 | head -1 || echo unknown)"
+step "slipstream-server installed: $(/usr/local/bin/slipstream-server --help 2>&1 | head -1 || echo unknown)"
 
 # ---------- TLS cert + key + reset-seed (self-signed is fine) ----------
 mkdir -p /etc/vpn/slipstream

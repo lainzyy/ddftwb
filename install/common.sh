@@ -643,6 +643,31 @@ enable_service() {  # enable_service NAME
     return 1
 }
 
+# verify_listener PROTO ADDR PORT [TIMEOUT] — poll until the
+# listener appears (TIMEOUT seconds, default 30), then return 0;
+# return 1 on timeout. PROTO is tcp or udp.
+# Never restarts the service while polling: a service that is
+# still starting up is killed by a restart, which re-opens the
+# unbound window and makes the check fail forever. That is what
+# happened live in the v2.54 fresh install — AnyTLS (E7) and the
+# Web UI (E8) were both healthy and listening seconds after
+# their 3x2s / 2x2s restart loops had already given up and
+# failed the module. Callers that need a restart do ONE, only
+# after the full wait, then poll again briefly.
+verify_listener() {
+    local proto="${1:-tcp}" addr="$2" port="$3" timeout="${4:-30}"
+    local flag="-t" waited=0
+    [[ "$proto" == "udp" ]] && flag="-u"
+    while (( waited < timeout )); do
+        if ss "${flag}ln" 2>/dev/null | grep -q "$addr:$port "; then
+            return 0
+        fi
+        sleep 1
+        waited=$(( waited + 1 ))
+    done
+    return 1
+}
+
 # ==========================================================
 #  v2.54 — portability + self-healing layer
 #  Everything below exists so the SAME installer works on
@@ -711,7 +736,12 @@ apt_wait_lock() {
         pgrep -x apt-get >/dev/null 2>&1 && busy=1
         pgrep -x dpkg >/dev/null 2>&1 && busy=1
         pgrep -x aptitude >/dev/null 2>&1 && busy=1
-        pgrep -f unattended-upgrade >/dev/null 2>&1 && busy=1
+        # v2.55: the unattended-upgrade-shutdown --wait-for-signal daemon
+        # also matches "unattended-upgrade", but it runs forever and never
+        # holds the dpkg lock — waiting on it stalled fresh installs for
+        # the full 600 s. Filter its command line out; a real upgrade run
+        # (unattended-upgrade, no "shutdown") still sets busy.
+        pgrep -af unattended-upgrade 2>/dev/null | grep -v shutdown | grep -q . && busy=1
         if (( busy == 0 )) && command -v fuser >/dev/null 2>&1; then
             fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1 && busy=1
         fi

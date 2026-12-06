@@ -111,10 +111,11 @@ grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
 sysctl -p >/dev/null 2>&1 || true
 
 # Write the config (AnyTLS + TUIC inbounds) via the shared builder.
-if [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+# v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
+if [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed — writing a minimal config."
-elif [[ -x "$SCRIPT_DIR/tuic/rebuild-config.sh" ]]; then
+elif [[ -f "$SCRIPT_DIR/tuic/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/tuic/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed."
 fi
@@ -150,8 +151,49 @@ EOF
     # v2.48: the fallback used to write a TUIC-only config, wiping
     # the AnyTLS inbound on a TUIC re-install. If AnyTLS is
     # installed, re-add its inbound via the shared builder.
-    if [[ -f /etc/vpn/anytls.conf ]] && [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+    if [[ -f /etc/vpn/anytls.conf ]] && [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
         bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null || true
+    fi
+fi
+
+# v2.55 (E1): the config may already exist (written by AnyTLS) but
+# lack the TUIC inbound — the shared builder above is the normal
+# path, but if it was skipped or failed the inbound is silently
+# missing and TUIC never listens on UDP 9443. Merge it in with
+# jq (same inbound shape the builder writes, users from
+# tuic-users.db); if the inbound is already there, do nothing.
+# The AnyTLS inbound is left untouched.
+if [[ -f /etc/sing-box/config.json ]] && ! jq -e 'any(.inbounds[]?; .tag == "tuic-in")' /etc/sing-box/config.json >/dev/null 2>&1; then
+    if ! command -v jq >/dev/null 2>&1; then
+        warn "jq is missing — cannot add the TUIC inbound to /etc/sing-box/config.json."
+    elif ! jq -e . /etc/sing-box/config.json >/dev/null 2>&1; then
+        warn "/etc/sing-box/config.json is not valid JSON — cannot add the TUIC inbound."
+    else
+        _tuic_users=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") | {name: .[0], uuid: .[1], password: .[2]}]' /etc/sing-box/tuic-users.db 2>/dev/null || echo "[]")
+        _tuic_inbound=$(jq -n --argjson tuic_users "$_tuic_users" '{
+          type: "tuic",
+          tag: "tuic-in",
+          listen: "0.0.0.0",
+          listen_port: 9443,
+          users: $tuic_users,
+          congestion_control: "bbr",
+          auth_timeout: "3s",
+          zero_rtt_handshake: false,
+          heartbeat: "10s",
+          tls: {
+            enabled: true,
+            alpn: ["h3"],
+            certificate_path: "/etc/xray/cert.crt",
+            key_path: "/etc/xray/private.key"
+          }
+        }')
+        _tuic_tmp=$(mktemp /etc/sing-box/.tuic-merge.XXXXXX 2>/dev/null) || _tuic_tmp=""
+        if [[ -n "$_tuic_tmp" ]] && jq --argjson tuic_inbound "$_tuic_inbound" '.inbounds += [$tuic_inbound]' /etc/sing-box/config.json > "$_tuic_tmp" 2>/dev/null; then
+            chmod 600 "$_tuic_tmp" && mv -f "$_tuic_tmp" /etc/sing-box/config.json
+        else
+            rm -f "$_tuic_tmp" 2>/dev/null || true
+            warn "Could not merge the TUIC inbound into /etc/sing-box/config.json — TUIC will not listen on UDP 9443."
+        fi
     fi
 fi
 

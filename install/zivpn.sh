@@ -72,7 +72,9 @@ fi
 
 # v2.47: rebuild config.json from the existing users.db (never an
 # empty auth list on a re-run).
-if [[ -x "$SCRIPT_DIR/udp/rebuild-config.sh" ]]; then
+# v2.55 (E1): -f, not -x — after a fresh `git clone` the builder is
+# mode 664 (not executable), so -x skipped it and ZiVPN hard-failed.
+if [[ -f "$SCRIPT_DIR/udp/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/udp/rebuild-config.sh" 2>/dev/null \
         || warn "ZiVPN config rebuild failed."
     # v2.52: the config lists usernames (passwords live in the 600

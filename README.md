@@ -51,6 +51,21 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.55 — fresh-install fixes (from the v2.54 test install on Oracle instance-2)
+
+Every error from the v2.54 fresh install was fixed — no error left unaddressed. The install went 14/23 DONE; v2.55 fixes all 9 failures plus 2 pre-install issues found along the way.
+
+- **rebuild-config checks (`-x` → `-f`, 10 sites):** after a fresh `git clone` every `rebuild-config.sh` is mode 664, so the `-x` (executable) gates skipped them — ZiVPN hard-failed (`udp/rebuild-config.sh is missing`) and TUIC's inbound was never added to sing-box. All 10 checks now test `-f`. TUIC also gains a merge fallback: if `/etc/sing-box/config.json` already exists (written by AnyTLS) without a `tuic-in` inbound, the TUIC inbound is merged in via jq (atomic write, AnyTLS inbound untouched).
+- **SlowDNS DNSTT clone:** his v2.54 added `git clone --depth 1`, but Bam Software's git server is dumb-HTTP and rejects shallow clones (`fatal: dumb http transport does not support shallow capabilities`). The `--depth 1` is dropped (plain clone, retry loop kept). DNS Boost's failure was a pure cascade of this — no separate fix.
+- **Slipstream check:** `slipstream-server --version` does not exist (unexpected argument); the smoke check now uses `--help`.
+- **SSH listener checks:** the module checked `127.0.0.1:2082` / `127.0.0.1:2096`, but the Go services bind `*:2082` / `*:2096` — the patterns could never match, so SSH failed while healthy. Patterns are now `:2082 ` / `:2096 `, and udpgw is checked as TCP (it is TCP, not UDP). UDP Custom download failures now log the real curl exit code instead of failing silently.
+- **Mieru placeholder user:** `mita` refuses to start its proxy with an empty user list (`no user found`). A placeholder user is now created when `users.db` is empty (random 32-char password, expiry 2099-01-01, same format as Hysteria's placeholder).
+- **Patient listener waits:** new `verify_listener` helper (polls `ss` once a second, never restarts while polling). AnyTLS and the Web UI now wait up to 30s for their ports (127.0.0.1:14443 / 127.0.0.1:18080) instead of failing on a slow first start — both were timing false-failures.
+- **HAProxy regen before the binary exists:** AnyTLS runs before the HAProxy module installs the binary, so `haproxy -c` failed with exit 127 and regen() printed a bare `HAProxy config is INVALID:` (real error swallowed by `2>/dev/null`). regen() now defers validation when the binary is missing, and a genuinely invalid config prints the real `haproxy -c` error. Also fixed: the script's trailing pause made it always exit 0, so `regen || warn` could never fire.
+- **Honest final summary:** the install table showed TUIC and Mieru ACTIVE from `systemctl is-active` while neither listened. The summary now verifies listeners (new `print_svc_port`; Mieru requires `mita status` RUNNING or unit active AND TCP 9443 listening).
+- **apt_wait_lock false-positive:** `pgrep -f unattended-upgrade` matched the `unattended-upgrade-shutdown --wait-for-signal` daemon (runs forever, never holds the dpkg lock) → 600 s silent wait on fresh installs. The match now excludes the shutdown waiter.
+- **Install command:** the docs already carried the one-line form `screen -S setup ./setup.sh` (the two-line form that stranded a paste was in a chat message, not the repo).
+
 ## v2.54 — portability + self-healing
 
 - **Supported systems:** Ubuntu 20.04 → 26.04 and Debian 10 → 13+, on amd64, arm64 (Oracle Ampere) and armv7. Anything else is refused up front (override: `AUTOVPN_ALLOW_UNSUPPORTED=1`).

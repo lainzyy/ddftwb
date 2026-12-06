@@ -116,7 +116,8 @@ printf 'ANYTLS_DOMAIN=%s\n' "$ANYTLS_DOMAIN" > /etc/vpn/anytls.conf
 chmod 600 /etc/vpn/anytls.conf
 
 # Write the sing-box config (users filled in by rebuild-config.sh).
-if [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+# v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
+if [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed — writing a minimal config."
 fi
@@ -147,7 +148,7 @@ EOF
     # v2.48: the fallback used to write an AnyTLS-only config, wiping
     # the TUIC inbound on an AnyTLS re-install. If TUIC is installed,
     # re-add its inbound via the shared builder.
-    if [[ -f /etc/vpn/tuic-installed || -s /etc/sing-box/tuic-users.db ]] && [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+    if [[ -f /etc/vpn/tuic-installed || -s /etc/sing-box/tuic-users.db ]] && [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
         bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null || true
     fi
 fi
@@ -206,14 +207,18 @@ if ! /usr/local/bin/sing-box check -c /etc/sing-box/config.json >/dev/null 2>&1;
     _sb_restore; exit 1
 fi
 enable_service sing-box || { err "sing-box (AnyTLS) failed to start."; _sb_restore; exit 1; }
-_AT_OK=0
-for _i in 1 2 3; do
-    if ss -tln 2>/dev/null | grep -q '127.0.0.1:14443'; then _AT_OK=1; break; fi
-    sleep 2
+# v2.55 (E7): patient listener wait. sing-box needs longer than the
+# old 3x2s loop to bind on a busy first install — all 3 attempts
+# failed while the service was healthy and listening seconds
+# later. Poll without restarting: restarting a starting service
+# kills its listener window and makes the check fail forever.
+if ! verify_listener tcp 127.0.0.1 14443 30; then
+    # One restart, then a short second wait, in case the first start
+    # died (e.g. a transient cert-read race).
     systemctl restart sing-box >/dev/null 2>&1 || true
-done
-if (( _AT_OK == 0 )); then
-    err "sing-box (AnyTLS) is not listening on 127.0.0.1:14443 after 3 attempts — check 'systemctl status sing-box' and 'sing-box check -c /etc/sing-box/config.json'."
-    _sb_restore; exit 1
+    if ! verify_listener tcp 127.0.0.1 14443 10; then
+        err "sing-box (AnyTLS) is not listening on 127.0.0.1:14443 after 30s (+10s after one restart) — check 'systemctl status sing-box' and 'sing-box check -c /etc/sing-box/config.json'."
+        _sb_restore; exit 1
+    fi
 fi
 ok "AnyTLS installed ($SB_VER_ACTUAL). SNI: $ANYTLS_DOMAIN | Port: 443 (via HAProxy) | Config: /etc/sing-box/config.json | Users: /etc/sing-box/users.db"
