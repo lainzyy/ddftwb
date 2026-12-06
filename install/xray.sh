@@ -161,6 +161,54 @@ chmod +x ~/.acme.sh/acme.sh 2>/dev/null || true
 # ---------- issue certificate via webroot (Nginx serves the challenge) ----------
 step "Issuing SSL certificate for $domain (Let's Encrypt, webroot)..."
 mkdir -p /var/www/html
+# Re-issue when the cert is missing, expired, or does not cover the
+# domain (v2.47): the old `[[ ! -f cert.crt ]]` skip kept a stale /
+# wrong-domain cert forever and Xray served it. Computed BEFORE the
+# nginx site is written (v3.0.1): the placeholder below needs it.
+_NEED_CERT=0
+if [[ ! -f /etc/xray/cert.crt || ! -f /etc/xray/private.key ]]; then
+    _NEED_CERT=1
+elif ! openssl x509 -in /etc/xray/cert.crt -noout -checkend 0 2>/dev/null; then
+    _NEED_CERT=1
+elif ! openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$domain"; then
+    _NEED_CERT=1
+fi
+# v3.0.1: placeholder self-signed cert (fresh-install chicken-and-egg).
+# The nginx TLS site references /etc/xray/cert.crt + private.key, so
+# `nginx -t` fails when the files do not exist yet — on a fresh
+# install that aborted the whole Xray module BEFORE the LE issue
+# could run, cascading into 14 failed modules (found live 2026-12-06,
+# Hostinger v3.0 first run). A temporary self-signed cert lets nginx -t
+# pass and nginx serve the HTTP-01 challenge; the real LE cert
+# replaces it below. The placeholder is deliberately issued WITHOUT a
+# SAN, so the check above still treats it as "not a real cert" and a
+# resume always re-issues. It is generated ONLY when the files are
+# missing entirely (a stale-but-present cert already lets nginx -t
+# pass, and the LE issue replaces it). If the LE issue/install fails,
+# the placeholder is removed again (EXIT trap) so no service can ever
+# start with a self-signed cert and the failure state is exactly as
+# before this fix. (Modules run via `bash script` from run_module(),
+# so this trap is scoped to this process.)
+_PLACEHOLDER_CERT=0
+_LE_CERT_OK=0
+_cleanup_placeholder() {
+    if (( _PLACEHOLDER_CERT == 1 )) && (( _LE_CERT_OK == 0 )); then
+        rm -f /etc/xray/cert.crt /etc/xray/private.key
+    fi
+}
+trap _cleanup_placeholder EXIT
+if (( _NEED_CERT == 1 )) && [[ ! -f /etc/xray/cert.crt || ! -f /etc/xray/private.key ]]; then
+    if openssl req -x509 -newkey rsa:2048 -nodes \
+        -keyout /etc/xray/private.key -out /etc/xray/cert.crt \
+        -days 1 -subj "/CN=$domain" >/dev/null 2>&1; then
+        chmod 600 /etc/xray/private.key
+        chmod 644 /etc/xray/cert.crt
+        _PLACEHOLDER_CERT=1
+    else
+        err "Could not generate a temporary self-signed certificate — aborting before the nginx config test."
+        exit 1
+    fi
+fi
 # v3 AVP-122: install the fixed nginx template FIRST and verify it —
 # the on-disk config may be stale/broken (older template), and nginx
 # must serve the HTTP-01 challenge for the issue to succeed.
@@ -168,17 +216,6 @@ _write_nginx_site || { err "Could not write the Nginx site config — aborting b
 nginx -t >/dev/null 2>&1 || { err "Nginx config test failed after writing the fixed template."; nginx -t || true; exit 1; }
 systemctl stop nginx 2>/dev/null || true
 systemctl start nginx 2>/dev/null || true
-# Re-issue when the cert is missing, expired, or does not cover the
-# domain (v2.47): the old `[[ ! -f cert.crt ]]` skip kept a stale /
-# wrong-domain cert forever and Xray served it.
-_NEED_CERT=0
-if [[ ! -f /etc/xray/cert.crt ]]; then
-    _NEED_CERT=1
-elif ! openssl x509 -in /etc/xray/cert.crt -noout -checkend 0 2>/dev/null; then
-    _NEED_CERT=1
-elif ! openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$domain"; then
-    _NEED_CERT=1
-fi
 if (( _NEED_CERT == 1 )); then
     ~/.acme.sh/acme.sh --issue -d "$domain" --webroot /var/www/html \
         --keylength ec-256 --force >/dev/null 2>&1 \
@@ -215,6 +252,15 @@ if [[ -f ~/.acme.sh/${domain}_ecc/fullchain.cer ]]; then
     cp -f /etc/xray/private.key /etc/ssl/private/vpn.key 2>/dev/null || true
     chmod 700 /etc/ssl/private 2>/dev/null || true
     chmod 600 /etc/ssl/private/vpn.key 2>/dev/null || true
+    # The real LE cert is now in place (install-cert succeeded, or the
+    # warn-continue path above verified real cert files for this
+    # domain) — the EXIT trap must no longer remove it.
+    _LE_CERT_OK=1
+elif (( _NEED_CERT == 1 )); then
+    # --issue reported success but there is no certificate to install:
+    # never continue with the placeholder in place.
+    err "Let's Encrypt issue reported success but no certificate was found for $domain — aborting the Xray module."
+    exit 1
 fi
 chmod 600 /etc/xray/private.key 2>/dev/null || true
 chmod 644 /etc/xray/cert.crt 2>/dev/null || true

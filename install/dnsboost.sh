@@ -264,13 +264,16 @@ fi
 # ---------- verify ----------
 echo ""
 step "DNS Boost status:"
+# v3.0.1: poll each port with verify_listener (Slice A) — the old
+# one-shot check fired before the just-started tunnels finished
+# binding and marked the module FAILED while everything was actually
+# up (found live 2026-12-06, Oracle instance-2 v3.0 first run).
 _VERIFY_FAIL=0
-for _p in "5300 dns-router" "5301 slowdns2" "5302 slowdns" "10808 xray-socks"; do
+for _p in "5300 dns-router udp" "5301 slowdns2 udp" "5302 slowdns udp" "10808 xray tcp"; do
     set -- $_p
-    if ss -uln 2>/dev/null | grep -q ":$1 " || ss -tln 2>/dev/null | grep -q ":$1 "; then
+    if verify_listener "$2" "$1" "$3" 10; then
         printf '  UDP/TCP %-6s %-12s listening\n' "$1" "$2" >&2
     else
-        warn "Port $1 ($2) is NOT listening — check 'systemctl status $2'."
         _VERIFY_FAIL=1
     fi
 done

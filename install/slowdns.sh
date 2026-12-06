@@ -126,16 +126,12 @@ if [[ -x /usr/local/bin/dnstt-server ]]; then
     # the router is up, not the tunnel. Check :5302 in that case.
     _LS_PORT="5300"
     [[ -f /etc/vpn/dnsboost.conf ]] && _LS_PORT="5302"
-    _LS_OK=0
-    for _i in 1 2; do
-        if ss -uln 2>/dev/null | grep -q ":$_LS_PORT "; then _LS_OK=1; break; fi
-        sleep 2
-        systemctl restart slowdns >/dev/null 2>&1 || true
-    done
-    if (( _LS_OK == 0 )); then
-        warn "SlowDNS is not listening on UDP $_LS_PORT after 2 attempts — check 'systemctl status slowdns'."
-        exit 1
-    fi
+    # v3.0.1: poll with verify_listener (Slice A) — the old loop only
+    # tried twice and restarted the service between attempts, which
+    # kills the listener and opens an unbound window (the v2.56
+    # anti-pattern). That produced a false FAILED on the Hostinger
+    # v3.0 re-run while SlowDNS was actually listening.
+    verify_listener slowdns "$_LS_PORT" udp 10 || exit 1
 else
     err "dnstt-server binary is missing — SlowDNS was not started."
     exit 1

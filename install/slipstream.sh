@@ -296,7 +296,10 @@ else
     err "Port 5303 (slipstream) is NOT listening — check 'systemctl status slipstream'."
     exit 1
 fi
-if ss -uln 2>/dev/null | grep -q ":5300 "; then
+# v3.0.1: poll — the router was just restarted above, and the old
+# one-shot check fired before it re-bound (false FAILED on the
+# Hostinger v3.0 re-run while the router was actually up).
+if verify_listener dns-router 5300 udp 10; then
     ok "DNS router is listening on UDP 5300 (old + new + slip branches)."
 else
     err "DNS router is NOT on 5300 — the old paths may be down. Check 'systemctl status dns-router'."
