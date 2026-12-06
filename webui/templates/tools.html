@@ -1,106 +1,160 @@
 <!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
 {% extends "base.html" %}
-{% block title %}Tools{% endblock %}
+{% from '_macros.html' import icon %}
+{% block title %}Tools & Settings{% endblock %}
 {% block content %}
-<div class="card">
-  <h2>Certificate</h2>
-  <p class="note">Renews the TLS certificate for the configured domain ({{ domain or 'no domain set' }}).</p>
-  <form method="post" action="{{ url_for('renew_cert') }}" onsubmit="return confirm('Renew the certificate for ' + {{ domain|tojson }} + '?');">
-    <button type="submit">Renew Certificate</button>
-  </form>
+<div class="page-heading">
+  <div><h1>Tools & Settings</h1>
+  <p class="subtitle">Maintain your server, protect configuration, and manage panel preferences.</p></div>
 </div>
 
-<div class="card">
-  <h2>Speed Test</h2>
-  {% if speedtest_available %}
-  <p class="note">Runs <span class="mono">speedtest --simple</span> on the server.</p>
-  <form method="post" action="{{ url_for('speedtest') }}">
-    <button type="submit">Run Speed Test</button>
-  </form>
-  {% else %}
-  <p class="note">speedtest is not installed. Install it with: <span class="mono">apt install speedtest-cli</span> (or download the official Speedtest CLI) and try again.</p>
-  {% endif %}
-</div>
+<nav class="tabs" aria-label="Tools and settings">
+  <a data-view-link="tools" href="#tools">{{ icon('terminal') }} Tools</a>
+  <a data-view-link="settings" href="#settings">{{ icon('settings') }} Settings</a>
+</nav>
 
-<div class="card">
-  <h2>Enable / Disable a Service</h2>
-  <form method="post" action="{{ url_for('service_toggle') }}">
-    <label for="toggle_service">Service</label>
-    <select id="toggle_service" name="service">
-      {% for unit in services %}
-      <option value="{{ unit }}">{{ unit }}</option>
-      {% endfor %}
-    </select>
-    <label for="toggle_action">Action</label>
-    <select id="toggle_action" name="action">
-      <option value="enable">Enable</option>
-      <option value="disable">Disable</option>
-    </select>
-    <div style="margin-top: 16px;"><button type="submit">Apply</button></div>
-  </form>
-</div>
+<section data-view="tools" id="tools" aria-label="Server tools">
+  <div class="two-column">
+    <article class="card">
+      <div class="card-header">
+        <h2>{{ icon('download') }} Backup configuration</h2>
+        <p class="subtitle">Create a server-side recovery archive.</p>
+      </div>
+      <div class="card-body stack">
+        <p class="note">Includes <span class="mono">/etc/xray</span>, <span class="mono">/etc/vpn</span>, <span class="mono">/etc/wireguard</span>, <span class="mono">/etc/zivpn</span>, <span class="mono">/etc/openvpn</span>, and <span class="mono">/etc/nginx/conf.d</span>.</p>
+        <div class="callout">
+          <strong>Saved on the server</strong>
+          <p class="mono">/root/backup-autovpn-pro.zip</p>
+          <p class="note">Creating a backup replaces the archive at this path. Retrieve it securely over SSH; this action does not download a file.</p>
+        </div>
+        <form method="post" action="{{ url_for('backup') }}" data-confirm="Create a backup now? The existing /root/backup-autovpn-pro.zip archive will be replaced.">
+          <div class="form-actions">
+            <button type="submit" class="btn">{{ icon('download') }} Create backup</button>
+          </div>
+        </form>
+      </div>
+    </article>
 
-<div class="card">
-  <h2>SSH Banner (/etc/issue.net)</h2>
-  <form method="post" action="{{ url_for('edit_banner') }}">
-    <label for="banner">Banner text</label>
-    <textarea id="banner" name="banner">{{ banner }}</textarea>
-    <div style="margin-top: 16px;"><button type="submit">Save Banner</button></div>
-  </form>
-</div>
+    <article class="card">
+      <div class="card-header">
+        <h2>{{ icon('upload') }} Restore configuration</h2>
+        <p class="subtitle">Recover from an AutoVPN-Pro backup ZIP.</p>
+      </div>
+      <div class="card-body stack">
+        <div class="callout callout-warning" id="restore-warning">
+          <strong>Current configuration will be overwritten</strong>
+          <p class="note">Xray, Nginx, WireGuard, and OpenVPN restart after restore. The panel and Telegram bot restart a few seconds later, so access may briefly disconnect. The archive may also replace panel credentials.</p>
+        </div>
+        <form method="post" action="{{ url_for('restore') }}" enctype="multipart/form-data" class="stack" data-confirm="Restore this backup? Current configuration will be overwritten. Xray, Nginx, WireGuard, and OpenVPN will restart, followed by the panel and Telegram bot after a short delay. Make sure you have SSH access to recover the server.">
+          <div class="field">
+            <label for="backup_file">Backup ZIP file</label>
+            <input type="file" id="backup_file" name="backup_file" accept=".zip" required aria-describedby="restore-limit restore-warning">
+            <p class="note" id="restore-limit">Maximum upload size: 100 MB. Use only a trusted backup.</p>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-danger">{{ icon('upload') }} Restore backup</button>
+          </div>
+        </form>
+      </div>
+    </article>
 
-<div class="card">
-  <h2>Telegram Settings</h2>
-  <p class="note">Bot token and chat ID are stored in /etc/vpn/telegram.conf (mode 600). The current token is never shown. Leave the token blank to keep the existing one. Saving restarts the autovpn-telegram service.</p>
-  <p class="note">Telegram is currently: <strong>{{ 'configured' if telegram_configured else 'not configured' }}</strong></p>
-  <form method="post" action="{{ url_for('edit_telegram') }}">
-    <label for="bot_token">Bot Token (leave blank to keep current)</label>
-    <input type="password" id="bot_token" name="bot_token" autocomplete="off">
-    <label for="chat_id">Chat ID</label>
-    <input type="text" id="chat_id" name="chat_id" autocomplete="off">
-    <div style="margin-top: 16px;"><button type="submit">Save Telegram Settings</button></div>
-  </form>
-</div>
+    <article class="card">
+      <div class="card-header">
+        <h2>{{ icon('shield') }} TLS certificate</h2>
+        <p class="subtitle">Renew the certificate for your configured domain.</p>
+      </div>
+      <div class="card-body stack">
+        <p class="note">Domain: <strong class="mono">{{ domain or 'No domain configured' }}</strong></p>
+        {% if not domain %}
+        <p class="note">Set your domain in <a href="#settings" data-view-link="settings">Settings</a> before renewing its certificate.</p>
+        {% else %}
+        <p class="note">Uses the server's certificate renewal tools. Any errors are reported after the request.</p>
+        {% endif %}
+        <form method="post" action="{{ url_for('renew_cert') }}" data-confirm="Renew the TLS certificate for {{ (domain or 'the configured domain')|e }}?">
+          <div class="form-actions">
+            <button type="submit" class="btn btn-secondary"{% if not domain %} disabled{% endif %}>{{ icon('refresh') }} Renew certificate</button>
+          </div>
+        </form>
+      </div>
+    </article>
 
-<div class="card">
-  <h2>Change Web UI Password</h2>
-  <p class="note">Changes the admin password for this panel. The new password is stored as a hash in /etc/vpn/webui.conf (mode 600) and takes effect immediately — no restart needed, and you stay logged in.</p>
-  <form method="post" action="{{ url_for('change_webui_password') }}">
-    <label for="current_password">Current password</label>
-    <input type="password" id="current_password" name="current_password" required autocomplete="current-password">
-    <label for="new_password">New password (at least 8 characters)</label>
-    <input type="password" id="new_password" name="new_password" required minlength="8" autocomplete="new-password">
-    <label for="confirm_password">Confirm new password</label>
-    <input type="password" id="confirm_password" name="confirm_password" required minlength="8" autocomplete="new-password">
-    <div style="margin-top: 16px;"><button type="submit">Change Password</button></div>
-  </form>
-</div>
+    <article class="card">
+      <div class="card-header">
+        <h2>{{ icon('activity') }} Speed test</h2>
+        <p class="subtitle">Measure the server's internet connection.</p>
+      </div>
+      <div class="card-body stack">
+        {% if speedtest_available %}
+        <span class="badge badge-success">Available</span>
+        <p class="note">Runs the installed Speedtest CLI on the server, not your device. The test may take a few minutes and uses network bandwidth.</p>
+        <form method="post" action="{{ url_for('speedtest') }}">
+          <div class="form-actions">
+            <button type="submit" class="btn btn-secondary">{{ icon('activity') }} Run speed test</button>
+          </div>
+        </form>
+        {% else %}
+        <span class="badge badge-muted">Not installed</span>
+        <p class="note">Install <span class="mono">speedtest-cli</span> over SSH, or install the official Speedtest CLI, then reload this page.</p>
+        <pre class="mono"><code>sudo apt install speedtest-cli</code></pre>
+        {% endif %}
+      </div>
+    </article>
 
-<div class="card">
-  <h2>Domain Settings</h2>
-  <p class="note">Changing the domain updates /etc/xray/domain and restarts Xray and Nginx.</p>
-  <form method="post" action="{{ url_for('edit_domain') }}" onsubmit="return confirm('Change the domain to the value entered? Xray and Nginx will restart.');">
-    <label for="domain">Domain</label>
-    <input type="text" id="domain" name="domain" value="{{ domain }}" required>
-    <div style="margin-top: 16px;"><button type="submit">Save Domain</button></div>
-  </form>
-</div>
+    <article class="card">
+      <div class="card-header">
+        <h2>{{ icon('server') }} Service startup</h2>
+        <p class="subtitle">Enable or disable a service at boot.</p>
+      </div>
+      <div class="card-body stack">
+        <p class="note">Enable does not start a service immediately; disable does not stop a running service.</p>
+        <div class="callout callout-warning" id="service-toggle-warning">
+          <strong>Keep SSH recovery access</strong>
+          <p class="note">Disabling <span class="mono">autovpn-webui</span> prevents this panel from starting after a reboot. You will need SSH to re-enable it.</p>
+        </div>
+        <form method="post" action="{{ url_for('service_toggle') }}" class="stack" data-service-toggle data-confirm="Apply the selected service startup action? CAUTION: disabling autovpn-webui prevents the panel from starting after a reboot. Only disable it if you have SSH access and can re-enable the service.">
+          <div class="form-grid">
+            <div class="field">
+              <label for="toggle_service">Service</label>
+              <select id="toggle_service" name="service" aria-describedby="service-toggle-warning">
+                {% for unit in services %}
+                <option value="{{ unit }}">{{ unit }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="toggle_action">Startup action</label>
+              <select id="toggle_action" name="action">
+                <option value="enable">Enable</option>
+                <option value="disable">Disable</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-orange">Apply startup action</button>
+          </div>
+        </form>
+      </div>
+    </article>
 
-<div class="card">
-  <h2>Backup</h2>
-  <p class="note">Creates a zip of /etc/xray, /etc/vpn, /etc/wireguard, /etc/zivpn, /etc/openvpn and /etc/nginx/conf.d at /root/backup-autovpn-pro.zip.</p>
-  <form method="post" action="{{ url_for('backup') }}" onsubmit="return confirm('Create a backup now?');">
-    <button type="submit">Create Backup</button>
-  </form>
-</div>
+    <article class="card">
+      <div class="card-header">
+        <h2>{{ icon('refresh') }} Update AutoVPN-Pro</h2>
+        <p class="subtitle">Run the existing updater from an SSH terminal.</p>
+      </div>
+      <div class="card-body stack">
+        <span class="badge badge-muted">SSH only</span>
+        <p class="note">This panel does not check remote versions or run updates. On the server, run:</p>
+        <pre class="mono"><code>sudo bash /etc/autoscriptvpn/tools/update.sh</code></pre>
+        <div class="callout callout-warning">
+          <strong>Plan for service interruptions</strong>
+          <p class="note">Review the updater's output and confirmation prompt before proceeding. Updates can restart services; keep SSH access available and create a backup first.</p>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
 
-<div class="card">
-  <h2>Restore</h2>
-  <p class="note">Upload a backup zip. It will be extracted over /etc and the affected services (Xray, Nginx, WireGuard, OpenVPN, panel, bot) will restart.</p>
-  <form method="post" action="{{ url_for('restore') }}" enctype="multipart/form-data" onsubmit="return confirm('Restore from this backup? Current config will be overwritten.');">
-    <label for="backup_file">Backup zip file</label>
-    <input type="file" id="backup_file" name="backup_file" accept=".zip" required>
-    <div style="margin-top: 16px;"><button type="submit" class="danger">Restore Backup</button></div>
-  </form>
-</div>
+<section data-view="settings" id="settings" aria-label="Panel settings">
+  {% include 'settings.html' %}
+</section>
 {% endblock %}

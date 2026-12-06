@@ -1,67 +1,16 @@
 <!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
-{% extends "base.html" %}
-{% block title %}Usage Monitoring{% endblock %}
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, usage_bar %}
+{% block title %}Usage{% endblock %}
 {% block content %}
-<div class="card">
-  <h2>Usage / Consumption Monitoring</h2>
-  <p class="note">Per client, for every protocol: total GB limit set, GB used, and GB remaining.
-  GB used is measured by real counters — the Xray statistics API for V2Ray users (Reality included,
-  it shares the VLESS counters), iptables owner-match accounting for SSH users, the Hysteria2
-  Traffic Stats API, <span style="white-space:nowrap">mita get metrics</span> for Mieru, and
-  strongSwan CHILD_SA counters for IKEv2 — collected every 5 minutes by tools/usage-collect.sh.
-  Nothing here is estimated. Protocols with no per-user counter (AnyTLS, TUIC, Juicity, ZiVPN)
-  show n/a instead of a false 0.00 GB, and no GB limit can be enforced for them. A user with no
-  usage file yet shows 0.00 GB used when their protocol has a real counter (SSH, V2Ray);
-  users whose usage comes from a collector file (Hysteria2, Mieru, IKEv2) show n/a until
-  the collector writes their first file.</p>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Username</th><th>Protocol</th><th>GB Limit</th><th>GB Used</th><th>GB Remaining</th><th>Usage</th><th>Status</th></tr>
-    {% for row in rows %}
-    <tr>
-      <td>{{ row.username }}</td>
-      <td>{{ row.protocol }}</td>
-      <td>{% if row.limit_gb %} {{ row.limit_gb }} GB {% else %} Unlimited {% endif %}</td>
-      <td>{% if row.used_gb is none %}n/a{% else %}{{ "%.2f"|format(row.used_gb) }} GB{% endif %}</td>
-      <td>{% if row.remaining_gb is none %}{% if row.usage_available %}Unlimited{% else %}n/a{% endif %}{% else %} {{ "%.2f"|format(row.remaining_gb) }} GB {% endif %}</td>
-      <td>
-        {% if row.limit_gb and row.used_gb is not none %}
-          {% set pct = [100, (row.used_gb / row.limit_gb * 100)] | min %}
-          <span class="usage-cell">
-            <span class="usage-bar"><span class="usage-fill{% if row.status == 'LIMIT REACHED' or pct >= 90 %} over{% elif pct >= 70 %} warn{% endif %}" style="width: {{ '%.0f'|format(pct) }}%"></span></span>
-            <span class="usage-pct{% if row.status == 'LIMIT REACHED' %} over{% endif %}">{{ '%.0f'|format(pct) }}%</span>
-          </span>
-        {% elif row.limit_gb %}<span class="note">n/a</span>
-        {% else %}<span class="note">Unlimited</span>{% endif %}
-      </td>
-      <td>
-        {% if row.status == 'LIMIT REACHED' %}<span class="badge inactive">{{ row.status }}</span>
-        {% elif row.status == 'n/a' %}<span class="note">n/a</span>
-        {% else %}<span class="badge active">{{ row.status }}</span>{% endif %}
-      </td>
-    </tr>
-    {% else %}
-    <tr><td colspan="7">No users yet.</td></tr>
-    {% endfor %}
-  </table>
-  </div>
-</div>
-
-<div class="card">
-  <h2>GB-Limit Mode — Set or Edit a Data Limit</h2>
-  <p class="note">0 = Unlimited. The limit is stored in the user record and enforced every 10 minutes:
-  when GB used reaches the limit, the account is locked until the limit is raised. Only users whose
-  usage is actually measured are listed — a limit cannot be enforced where usage shows n/a.</p>
-  <form method="post" action="{{ url_for('usage_set_limit') }}">
-    <label for="limit_username">Username</label>
-    <select id="limit_username" name="username" required>
-      {% for row in rows %}
-      {% if row.usage_available %}<option value="{{ row.username }}">{{ row.username }} ({{ row.protocol }})</option>{% endif %}
-      {% endfor %}
-    </select>
-    <label for="limit_gb">New data limit in GB (0 = Unlimited)</label>
-    <input type="number" id="limit_gb" name="limit_gb" min="0" max="100000" value="0" required>
-    <div style="margin-top: 16px;"><button type="submit">Set Data Limit</button></div>
-  </form>
+{% set measured = rows|selectattr('usage_available')|list %}
+<div data-usage-summary data-measured-gb="{{ '%.8f'|format(measured|sum(attribute='used_gb')) }}" data-measured-users="{{ measured|length }}" data-total-users="{{ rows|length }}" hidden></div>
+{% set reached = rows|selectattr('status','equalto','LIMIT REACHED')|list %}
+<div class="page-heading"><div><h1>Usage monitoring</h1><p class="subtitle">Measured consumption and data limits, per user.</p></div><a class="btn btn-secondary" href="{{ url_for('usage_page') }}">{{ icon('refresh') }} Refresh</a></div>
+<div class="stats-grid"><div class="card stat-card"><div class="stat-top">Measured consumption <span class="stat-icon">{{ icon('activity') }}</span></div><span class="stat-value">{{ '%.2f'|format(measured|sum(attribute='used_gb')) }} <small>GB</small></span><div class="stat-foot">Sum of available user counters</div></div><div class="card stat-card"><div class="stat-top">Measured users <span class="stat-icon">{{ icon('users') }}</span></div><span class="stat-value">{{ measured|length }} <small>/ {{ rows|length }}</small></span><div class="stat-foot">With available usage data</div></div><div class="card stat-card"><div class="stat-top">Limit reached <span class="stat-icon orange">{{ icon('shield') }}</span></div><span class="stat-value">{{ reached|length }}</span><div class="stat-foot">Measured consumption ≥ limit</div></div><div class="card stat-card"><div class="stat-top">Unmeasured users <span class="stat-icon">{{ icon('info') }}</span></div><span class="stat-value">{{ rows|length - measured|length }}</span><div class="stat-foot">Usage shown as n/a</div></div></div>
+<div class="stack">
+<section class="card" data-table-filter><div class="card-header"><div><h2>Consumption by user</h2><p class="subtitle">GB means 1,073,741,824 bytes. 0 GB limit means Unlimited.</p></div><span class="badge badge-blue">5 min collection</span></div><div class="table-toolbar"><div class="search-field">{{ icon('search') }}<label class="sr-only" for="usage-search">Search usage by username or protocol</label><input type="search" id="usage-search" placeholder="Search users or protocols…" data-search></div><div class="filter-control"><label for="usage-status">Status</label><select id="usage-status" data-filter><option value="">All statuses</option><option value="OK">Within limit</option><option value="LIMIT REACHED">Limit reached</option><option value="n/a">Not measured</option></select></div></div><div class="table-wrap" tabindex="0" role="region" aria-label="User traffic table"><table><thead><tr><th scope="col">User</th><th scope="col">Protocol</th><th scope="col">Data limit</th><th scope="col">Used</th><th scope="col">Remaining</th><th scope="col">Consumption</th><th scope="col">Status</th></tr></thead><tbody>
+{% for row in rows %}<tr data-search-row="{{ row.username }} {{ row.protocol }}" data-filter-value="{{ row.status }}"><td><strong>{{ row.username }}</strong></td><td><span class="badge badge-blue">{{ row.protocol|upper }}</span></td><td class="numeric">{{ (row.limit_gb|string ~ ' GB') if row.limit_gb else 'Unlimited' }}</td><td class="numeric">{% if row.used_gb is none %}n/a{% else %}{{ '%.2f'|format(row.used_gb) }} GB{% endif %}</td><td class="numeric">{% if row.remaining_gb is not none %}{{ '%.2f'|format(row.remaining_gb) }} GB{% elif row.usage_available %}Unlimited{% else %}n/a{% endif %}</td><td>{{ usage_bar(row) }}</td><td>{% if row.status == 'LIMIT REACHED' %}<span class="badge badge-danger">Limit reached</span>{% elif row.status == 'n/a' %}<span class="badge badge-muted">n/a</span>{% else %}<span class="badge badge-success">{{ row.status }}</span>{% endif %}</td></tr>{% else %}<tr><td colspan="7" class="empty-state"><strong>No usage records yet</strong>Create a user to start monitoring consumption.</td></tr>{% endfor %}<tr data-no-results hidden><td colspan="7" class="empty-state">No users match your filters.</td></tr></tbody></table></div><div class="table-footer"><span><span data-visible-count>{{ rows|length }}</span> users shown</span><span>Only measured counters are included in totals</span></div></section>
+<div class="two-column"><section class="card"><div class="card-header"><div><h2>Set a data limit</h2><p class="subtitle">For users with measured consumption</p></div>{{ icon('settings') }}</div><div class="card-body"><form method="post" action="{{ url_for('usage_set_limit') }}"><div class="field"><label for="limit_username">Username</label><select id="limit_username" name="username" required>{% for row in measured %}<option value="{{ row.username }}">{{ row.username }} ({{ row.protocol }})</option>{% else %}<option value="">No measured users available</option>{% endfor %}</select></div><div class="field"><label for="limit_gb">New data limit (GB)</label><input type="number" id="limit_gb" name="limit_gb" min="0" max="100000" value="0" required><span class="note">0 = Unlimited · Maximum 100,000 GB</span></div><div class="form-actions"><button class="btn" type="submit" {% if not measured %}disabled{% endif %}>Save data limit</button></div></form><p class="note">Limits are checked every 10 minutes. A measured account reaching its limit is locked until its limit is raised or removed.</p></div></section><section class="card"><div class="card-header"><h2>How usage is measured</h2>{{ icon('info') }}</div><div class="card-body"><p class="note">Xray's statistics API measures V2Ray users, including Reality. SSH uses iptables owner counters. Hysteria2 uses its Traffic Stats API; Mieru uses <span class="mono">mita get metrics</span>; IKEv2 uses CHILD_SA counters. The collector runs every 5 minutes.</p><p class="note">AnyTLS, TUIC, Juicity, ZiVPN, WireGuard and OpenVPN have no available per-user counters in this backend. They show n/a, not a false 0.00 GB; GB limits are not enforced for unmeasured users.</p><div class="callout">{{ icon('info') }}<p>SSH and Xray may show 0.00 GB before their first collection. Hysteria2, Mieru and IKEv2 show n/a until their first collector file. Nothing is estimated.</p></div></div></section></div>
 </div>
 {% endblock %}

@@ -1,0 +1,50 @@
+{# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. #}
+{% macro icon(name, cls='') -%}
+<svg class="icon {{ cls }}" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{% if name == 'shield' %}<path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6z"/><path d="m8 12 3 3 5-6"/>
+{% elif name == 'dashboard' %}<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+{% elif name == 'users' %}<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.9"/><circle cx="9" cy="7" r="4"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/>
+{% elif name == 'activity' %}<path d="M3 12h4l3-8 4 16 3-8h4"/>
+{% elif name == 'server' %}<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M12 6.5h5M12 17.5h5"/>
+{% elif name == 'tools' %}<path d="m14 6 4 4M5 15 3 17a3 3 0 0 0 4 4l9-9a6 6 0 0 0 5-8l-4 4-3-3 4-4a6 6 0 0 0-8 7L5 15z"/>
+{% elif name == 'settings' %}<path d="m9 3-1 3-3 1-2 3 2 2-1 3 2 3 3-1 3 2 3-2 3 1 2-3-1-3 2-2-2-3-3-1-1-3z"/><circle cx="12" cy="12" r="3"/>
+{% elif name == 'globe' %}<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a18 18 0 0 0 0 18 18 18 0 0 0 0-18"/>
+{% elif name == 'refresh' %}<path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 13 2M18 18A8 8 0 0 1 5 16"/>
+{% elif name == 'arrow-right' %}<path d="M5 12h14m-5-5 5 5-5 5"/>
+{% elif name == 'download' %}<path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/>
+{% elif name == 'upload' %}<path d="M12 16V4m-4 4 4-4 4 4M4 17v4h16v-4"/>
+{% elif name == 'lock' %}<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+{% elif name == 'terminal' or name == 'code' %}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 8 4 4-4 4M14 16h3"/>
+{% elif name == 'send' %}<path d="m22 2-7 20-4-9L2 9 22 2ZM11 13 22 2"/>
+{% elif name == 'check' %}<path d="m5 12 4 4L19 6"/>
+{% elif name == 'info' %}<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/>
+{% elif name == 'sun' %}<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1"/>
+{% elif name == 'moon' %}<path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10z"/>
+{% elif name == 'menu' %}<path d="M4 6h16M4 12h16M4 18h16"/>
+{% elif name == 'close' %}<path d="m6 6 12 12M6 18 18 6"/>
+{% elif name == 'logout' %}<path d="M9 21H4V3h5M9 12h12m-4-4 4 4-4 4"/>
+{% elif name == 'search' %}<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>
+{% elif name == 'plus' %}<path d="M12 5v14M5 12h14"/>
+{% elif name == 'clock' %}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+{% else %}<circle cx="12" cy="12" r="8"/>{% endif %}
+</svg>
+{%- endmacro %}
+
+{% macro status(state) -%}
+{% if state == 'active' %}<span class="badge badge-success" title="systemd: {{ state }}"><span class="status-dot"></span>Online</span>
+{% elif state in ['inactive', 'failed'] %}<span class="badge badge-danger" title="systemd: {{ state }}"><span class="status-dot"></span>{{ 'Failed' if state == 'failed' else 'Offline' }}</span>
+{% else %}<span class="badge badge-muted" title="systemd: {{ state }}"><span class="status-dot"></span>{{ state }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro usage_bar(row) -%}
+{% if row.used_gb is none %}
+<span class="note" title="No measured per-user counter is available">n/a · Not measured</span>
+{% elif row.limit_gb > 0 %}
+{% set pct = [100, [0, row.used_gb / row.limit_gb * 100]|max]|min %}
+<div class="usage-cell"><progress class="usage-track{% if row.status == 'LIMIT REACHED' or pct >= 90 %} over{% elif pct >= 70 %} warn{% endif %}" value="{{ '%.2f'|format(pct) }}" max="100" aria-label="Data limit used by {{ row.username }}" aria-valuetext="{{ '%.2f'|format(row.used_gb) }} of {{ row.limit_gb }} GB used">{{ '%.0f'|format(pct) }}%</progress><span class="usage-pct">{{ '%.0f'|format(pct) }}%</span></div>
+{% else %}<span class="note">Unlimited</span>{% endif %}
+{%- endmacro %}
+
+{% macro theme_button() -%}
+<button type="button" class="btn-icon theme-toggle" data-theme-toggle aria-label="Switch to {{ 'light' if THEME == 'dark' else 'dark' }} mode" title="Switch to {{ 'light' if THEME == 'dark' else 'dark' }} mode"><span class="theme-sun">{{ icon('sun') }}</span><span class="theme-moon">{{ icon('moon') }}</span><span class="sr-only" data-theme-label>{{ 'Light' if THEME == 'dark' else 'Dark' }} mode</span></button>
+{%- endmacro %}

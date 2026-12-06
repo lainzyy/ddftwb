@@ -1,132 +1,26 @@
 <!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
-{% extends "base.html" %}
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, usage_bar %}
 {% block title %}Users{% endblock %}
 {% block content %}
-<div class="card">
-  <h2>Create V2Ray User (VMess / VLESS / Reality / Trojan / Shadowsocks)</h2>
-  <form method="post" action="{{ url_for('create_xray_user') }}">
-    <label for="xray_protocol">Protocol</label>
-    <select id="xray_protocol" name="protocol">
-      <option value="vmess">VMess</option>
-      <option value="vless">VLESS</option>
-      <option value="reality">Reality (VLESS)</option>
-      <option value="trojan">Trojan</option>
-      <option value="ssws">Shadowsocks</option>
-    </select>
-    <label for="xray_username">Username (3-32 letters, digits, _ or -)</label>
-    <input type="text" id="xray_username" name="username" required pattern="[a-zA-Z0-9_-]{3,32}">
-    <label for="xray_days">Validity in days (0 = unlimited)</label>
-    <input type="number" id="xray_days" name="days" min="0" max="3650" value="30" required>
-    <div style="margin-top: 16px;"><button type="submit">Create V2Ray User</button></div>
-  </form>
-</div>
-
-<div class="card">
-  <h2>Create SSH User</h2>
-  <form method="post" action="{{ url_for('create_ssh_user') }}">
-    <label for="ssh_username">Username (3-32 letters, digits, _ or -)</label>
-    <input type="text" id="ssh_username" name="username" required pattern="[a-zA-Z0-9_-]{3,32}">
-    <label for="ssh_password">Password (at least 4 characters)</label>
-    <input type="password" id="ssh_password" name="password" required minlength="4">
-    <label for="ssh_days">Validity in days (0 = unlimited)</label>
-    <input type="number" id="ssh_days" name="days" min="0" max="3650" value="30" required>
-    <label for="ssh_data">Data limit in GB (0 = Unlimited)</label>
-    <input type="number" id="ssh_data" name="data_gb" min="0" value="0" required>
-    <label for="ssh_conn">Max connections (0 = Unlimited)</label>
-    <input type="number" id="ssh_conn" name="conn_limit" min="0" value="0" required>
-    <div style="margin-top: 16px;"><button type="submit">Create SSH User</button></div>
-  </form>
-</div>
-
-<div class="card">
-  <h2>All Users</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Username</th><th>Protocol</th><th>UUID</th><th>Expiry</th><th>Data Limit</th><th>Max Conn.</th><th>Actions</th></tr>
-    {% for username, rec in records.items() | sort %}
-    <tr>
-      <td>{{ username }}</td>
-      <td>{{ rec.protocol }}</td>
-      <td class="mono">{{ rec.uuid or '-' }}</td>
-      <td>{{ rec.expiry }}</td>
-      <td>{{ rec.data_limit_gb if rec.data_limit_gb else 'Unlimited' }}{% if rec.data_limit_gb %} GB{% endif %}</td>
-      <td>{{ rec.conn_limit if rec.conn_limit else 'Unlimited' }}</td>
-      <td>
-        <form class="inline" method="post" action="{{ url_for('delete_user') }}" onsubmit="return confirm('Delete user ' + {{ username|tojson }} + '? This cannot be undone.');">
-          <input type="hidden" name="username" value="{{ username }}">
-          <input type="hidden" name="protocol" value="{{ rec.protocol }}">
-          <button type="submit" class="danger">Delete</button>
-        </form>
-        <form class="inline" method="post" action="{{ url_for('renew_user') }}">
-          <input type="hidden" name="username" value="{{ username }}">
-          <input type="number" name="days" min="1" max="3650" value="30" style="width: 80px;" required>
-          <button type="submit" class="ghost">Renew (days)</button>
-        </form>
-        {% if rec.protocol in ['vmess', 'vless', 'reality', 'trojan', 'ssws'] %}
-        <form class="inline" method="post" action="{{ url_for('edit_uuid') }}" onsubmit="return confirm('Change the UUID for ' + {{ username|tojson }} + '? Old UUID: ' + {{ rec.uuid|tojson }} + '. The new UUID will be applied to ALL ' + {{ rec.protocol|tojson }} + ' inbounds.');">
-          <input type="hidden" name="username" value="{{ username }}">
-          <input type="hidden" name="protocol" value="{{ rec.protocol }}">
-          <input type="text" name="new_uuid" placeholder="new UUID" pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" style="width: 300px;" required>
-          <button type="submit" class="ghost">Edit UUID</button>
-        </form>
-        {% endif %}
-      </td>
-    </tr>
-    {% else %}
-    <tr><td colspan="7">No users yet.</td></tr>
-    {% endfor %}
-  </table>
-  </div>
-</div>
-
-<div class="card">
-  <h2>Users in Xray Config</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Protocol</th><th>Username (email)</th><th>UUID / Password</th></tr>
-    {% for proto, clients in xray.items() %}
-      {% for username, ident in clients %}
-      <tr><td>{{ proto }}</td><td>{{ username }}</td><td class="mono">{{ ident }}</td></tr>
-      {% endfor %}
-    {% else %}
-    <tr><td colspan="3">No Xray clients found.</td></tr>
-    {% endfor %}
-  </table>
-  </div>
-</div>
-
-<div class="card">
-  <h2>Usage Monitoring</h2>
-  <p class="note">GB limit comes from each user record. GB used is measured by real counters (Xray statistics API
-  for V2Ray users, Reality included; iptables accounting for SSH users; Hysteria2 Traffic Stats API;
-  Mieru metrics; IKEv2 CHILD_SA counters), collected every 5 minutes. Protocols with no per-user
-  counter show n/a instead of a false 0.00 GB. Nothing here is estimated.
-  See the dedicated <a href="{{ url_for('usage_page') }}">Usage</a> page to set or edit GB limits.</p>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Username</th><th>Protocol</th><th>GB Limit</th><th>GB Used</th><th>GB Remaining</th><th>Usage</th></tr>
-    {% for row in usage %}
-      <tr>
-        <td>{{ row.username }}</td>
-        <td>{{ row.protocol }}</td>
-        <td>{% if row.limit_gb %} {{ row.limit_gb }} GB {% else %} Unlimited {% endif %}</td>
-        <td>{% if row.used_gb is none %}n/a{% else %}{{ "%.2f"|format(row.used_gb) }} GB{% endif %}</td>
-        <td>{% if row.remaining_gb is none %}{% if row.usage_available %}Unlimited{% else %}n/a{% endif %}{% else %} {{ "%.2f"|format(row.remaining_gb) }} GB {% endif %}</td>
-        <td>
-          {% if row.limit_gb and row.used_gb is not none %}
-            {% set pct = [100, (row.used_gb / row.limit_gb * 100)] | min %}
-            <span class="usage-cell">
-              <span class="usage-bar"><span class="usage-fill{% if pct >= 90 %} over{% elif pct >= 70 %} warn{% endif %}" style="width: {{ '%.0f'|format(pct) }}%"></span></span>
-              <span class="usage-pct{% if pct >= 90 %} over{% endif %}">{{ '%.0f'|format(pct) }}%</span>
-            </span>
-          {% elif row.limit_gb %}<span class="note">n/a</span>
-          {% else %}<span class="note">Unlimited</span>{% endif %}
-        </td>
-      </tr>
-    {% else %}
-    <tr><td colspan="6">No users yet.</td></tr>
-    {% endfor %}
-  </table>
-  </div>
+{% set usage_map = namespace(by_user={}) %}{% for row in usage %}{% set _ = usage_map.by_user.update({row.username: row}) %}{% endfor %}
+<div class="page-heading"><div><h1>User management</h1><p class="subtitle">Manage accounts, renew access and keep consumption in view.</p></div><div class="heading-actions"><a class="btn btn-secondary" href="{{ url_for('users_page') }}">{{ icon('refresh') }} Refresh</a><a class="btn" href="#create-users" data-open-details="create-users">{{ icon('plus') }} Add user</a></div></div>
+<div class="stack">
+<section class="card" data-table-filter><div class="card-header"><div><h2>All users <span class="badge badge-blue">{{ records|length }}</span></h2><p class="subtitle">Accounts from your server's user records</p></div><a class="text-link" href="{{ url_for('usage_page') }}">Edit data limits {{ icon('arrow-right') }}</a></div><div class="table-toolbar"><div class="search-field">{{ icon('search') }}<label class="sr-only" for="user-search">Search users or protocols</label><input type="search" id="user-search" placeholder="Search users or protocols…" data-search></div><div class="filter-control"><label for="user-protocol">Protocol</label><select id="user-protocol" data-filter><option value="">All protocols</option>{% for proto in records.values()|map(attribute='protocol')|unique|sort %}<option value="{{ proto }}">{{ proto|upper }}</option>{% endfor %}</select></div></div>
+<div class="table-wrap" tabindex="0" role="region" aria-label="User management table"><table><thead><tr><th scope="col">User</th><th scope="col">Protocol</th><th scope="col">Expiry</th><th scope="col">Data usage</th><th scope="col">Max connections</th><th scope="col">Actions</th></tr></thead><tbody>
+{% for username, rec in records.items()|sort %}
+{% set user_usage = usage_map.by_user.get(username) %}
+<tr data-search-row="{{ username }} {{ rec.protocol }}" data-filter-value="{{ rec.protocol }}"><td><div class="user-cell"><span class="user-avatar">{{ username[:1]|upper }}</span><div><strong>{{ username }}</strong><span class="note">{{ rec.created|default('User account') }}</span></div></div></td><td><span class="badge badge-blue">{{ rec.protocol|upper }}</span></td><td class="numeric">{{ rec.expiry }}</td><td>{% if user_usage %}{{ usage_bar(user_usage) }}<div class="usage-detail">{% if user_usage.used_gb is none %}n/a{% else %}{{ '%.2f'|format(user_usage.used_gb) }} GB{% endif %} / {{ (user_usage.limit_gb|string ~ ' GB') if user_usage.limit_gb else 'Unlimited' }}{% if user_usage.remaining_gb is not none %}<br>{{ '%.2f'|format(user_usage.remaining_gb) }} GB remaining{% endif %}</div>{% else %}<span class="note">No usage record</span><div class="usage-detail">Limit: {{ (rec.data_limit_gb|string ~ ' GB') if rec.data_limit_gb else 'Unlimited' }}</div>{% endif %}</td><td>{{ rec.conn_limit or 'Unlimited' }}</td><td class="row-actions"><details><summary>Manage user</summary><div class="row-action-body"><div><span class="field-label">UUID / identifier</span><span class="mono">{{ rec.uuid or '—' }}</span></div>
+<form method="post" action="{{ url_for('renew_user') }}"><input type="hidden" name="username" value="{{ username }}"><label for="renew-days-{{ loop.index }}">Extend validity (days)</label><div class="inline-form"><input type="number" id="renew-days-{{ loop.index }}" name="days" min="1" max="3650" value="30" required><button class="btn btn-secondary btn-small" type="submit">Renew</button></div></form>
+{% if rec.protocol in ['vmess','vless','reality','trojan','ssws'] %}<form method="post" action="{{ url_for('edit_uuid') }}" data-confirm="Change the UUID for {{ username }}? The old UUID ({{ rec.uuid or 'not recorded' }}) will stop working. The new UUID applies to all {{ rec.protocol }} inbounds."><input type="hidden" name="username" value="{{ username }}"><input type="hidden" name="protocol" value="{{ rec.protocol }}"><div class="field"><label for="new-uuid-{{ loop.index }}">New UUID</label><input type="text" id="new-uuid-{{ loop.index }}" name="new_uuid" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" required></div><button class="btn btn-secondary btn-small" type="submit">Save UUID</button></form>{% endif %}
+<form method="post" action="{{ url_for('delete_user') }}" data-confirm="Delete user {{ username }}? This cannot be undone."><input type="hidden" name="username" value="{{ username }}"><input type="hidden" name="protocol" value="{{ rec.protocol }}"><button class="btn btn-danger btn-small" type="submit">Delete user</button></form>
+</div></details></td></tr>
+{% else %}<tr><td colspan="6" class="empty-state"><strong>No users yet</strong>Add your first SSH or V2Ray account below.</td></tr>{% endfor %}<tr data-no-results hidden><td colspan="6" class="empty-state">No users match your filters.</td></tr></tbody></table></div><div class="table-footer"><span><span data-visible-count>{{ records|length }}</span> users shown</span><span>Usage counters collected every 5 minutes</span></div></section>
+<details class="card disclosure" id="create-users"><summary><span>{{ icon('plus') }} Add a user</span><span class="note">SSH or V2Ray / Xray</span></summary><div class="card-body"><div class="two-column">
+<section><h2>Create V2Ray user</h2><p class="note">Create an account on the existing Xray inbounds. Its UUID is generated by the server.</p><form method="post" action="{{ url_for('create_xray_user') }}"><div class="field"><label for="xray_protocol">Protocol</label><select id="xray_protocol" name="protocol"><option value="vmess">VMess</option><option value="vless">VLESS</option><option value="reality">Reality (VLESS)</option><option value="trojan">Trojan</option><option value="ssws">Shadowsocks</option></select></div><div class="field"><label for="xray_username">Username</label><input type="text" id="xray_username" name="username" required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{2,31}" minlength="3" maxlength="32" placeholder="e.g. alex_vless"><span class="note">3–32 letters, digits, _ or -. Start with a letter or digit.</span></div><div class="field"><label for="xray_days">Validity (days)</label><input type="number" id="xray_days" name="days" min="0" max="3650" value="30" required><span class="note">0 = unlimited validity</span></div><div class="form-actions"><button class="btn" type="submit">Create V2Ray user</button></div></form></section>
+<section><h2>Create SSH user</h2><p class="note">Set the account's credentials, validity and connection limits.</p><form method="post" action="{{ url_for('create_ssh_user') }}"><div class="field"><label for="ssh_username">Username</label><input type="text" id="ssh_username" name="username" required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{2,31}" minlength="3" maxlength="32" placeholder="e.g. alex_ssh"><span class="note">3–32 letters, digits, _ or -. Start with a letter or digit.</span></div><div class="field"><label for="ssh_password">Password</label><input type="password" id="ssh_password" name="password" required minlength="4" autocomplete="new-password"><span class="note">At least 4 characters</span></div><div class="form-grid"><div class="field"><label for="ssh_days">Validity (days)</label><input type="number" id="ssh_days" name="days" min="0" max="3650" value="30" required></div><div class="field"><label for="ssh_data">Data limit (GB)</label><input type="number" id="ssh_data" name="data_gb" min="0" value="0" required></div><div class="field full"><label for="ssh_conn">Max connections</label><input type="number" id="ssh_conn" name="conn_limit" min="0" value="0" required><span class="note">0 = Unlimited for validity, data and connections</span></div></div><div class="form-actions"><button class="btn" type="submit">Create SSH user</button></div></form></section>
+</div><div class="callout">{{ icon('info') }}<p>Creation is available only for the protocols supported by this panel's existing backend. Accounts created through the CLI still appear in the user list. Set or edit measured GB limits on the <a href="{{ url_for('usage_page') }}">Usage page</a>.</p></div></div></details>
+<details class="card disclosure"><summary><span>Users in Xray configuration</span><span class="note">Inspect existing credentials</span></summary><div class="table-wrap" tabindex="0" role="region" aria-label="Xray configuration users"><table><thead><tr><th scope="col">Protocol</th><th scope="col">Username (email)</th><th scope="col">UUID / password</th></tr></thead><tbody>{% set found = namespace(any=false) %}{% for proto, clients in xray.items() %}{% for username, ident in clients %}{% set found.any = true %}<tr><td><span class="badge badge-blue">{{ proto|upper }}</span></td><td><strong>{{ username }}</strong></td><td class="mono">{{ ident }}</td></tr>{% endfor %}{% endfor %}{% if not found.any %}<tr><td colspan="3" class="empty-state">No Xray clients found.</td></tr>{% endif %}</tbody></table></div></details>
+<div class="callout">{{ icon('info') }}<p>Usage bars use real counters only. Protocols without an available counter show n/a; an unlimited measured account has no percentage bar. See <a href="{{ url_for('usage_page') }}">Usage monitoring</a> for limits, remaining data and collection details.</p></div>
 </div>
 {% endblock %}

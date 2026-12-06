@@ -1,130 +1,31 @@
 <!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
-{% extends "base.html" %}
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, status %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<div class="grid">
-  <div class="card stat">
-    <div class="num">{{ total_online }}</div>
-    <div class="label">Users Online (real count)</div>
+{% set active_count = statuses.values()|select('equalto', 'active')|list|length %}
+<div class="page-heading"><div><h1>Server overview</h1><p class="subtitle">Your VPN workspace at a glance. All numbers come from your server.</p></div><div class="heading-actions"><a class="btn btn-secondary" href="{{ url_for('dashboard') }}">{{ icon('refresh') }} Refresh</a><a class="btn" href="{{ url_for('users_page') }}#create-users">{{ icon('plus') }} Add user</a></div></div>
+<div class="stats-grid">
+  <div class="card stat-card"><div class="stat-top">Total users <span class="stat-icon">{{ icon('users') }}</span></div><span class="stat-value">{{ counts.values()|sum }}</span><div class="stat-foot">Across all user records</div></div>
+  <div class="card stat-card"><div class="stat-top">Users online <span class="stat-icon green">{{ icon('activity') }}</span></div><span class="stat-value">{{ total_online }}</span><div class="stat-foot"><span class="status-dot"></span> Distinct observed users</div></div>
+  <div class="card stat-card"><div class="stat-top">Services online <span class="stat-icon">{{ icon('server') }}</span></div><span class="stat-value">{{ active_count }} <small>/ {{ statuses|length }}</small></span><div class="stat-foot">Current systemd status</div></div>
+  <div class="card stat-card" data-traffic-source="{{ url_for('usage_page') }}"><div class="stat-top">Measured user traffic <span class="stat-icon orange">{{ icon('activity') }}</span></div><span class="stat-value"><span data-traffic-total>—</span> <small>GB</small></span><div class="stat-foot" data-traffic-caption>Available on the Usage page</div></div>
+</div>
+<div class="dashboard-grid">
+  <div class="stack">
+    <section class="card" data-table-filter><div class="card-header"><div><h2>Service health</h2><p class="subtitle">Status of your installed VPN and system services</p></div><a class="text-link" href="{{ url_for('services_page') }}">Manage services {{ icon('arrow-right') }}</a></div><div class="table-toolbar"><div class="search-field">{{ icon('search') }}<label class="sr-only" for="dashboard-search">Search services</label><input type="search" id="dashboard-search" placeholder="Search services…" data-search></div><span class="badge badge-blue">{{ active_count }} online</span></div><div class="table-wrap" tabindex="0" role="region" aria-label="Service health table"><table><thead><tr><th scope="col">Service</th><th scope="col">Status</th><th scope="col">System state</th></tr></thead><tbody>
+    {% for unit, state in statuses.items() %}<tr data-search-row="{{ unit }} {{ state }}"><td><strong class="mono">{{ unit }}</strong></td><td>{{ status(state) }}</td><td class="note">{{ state }}</td></tr>{% else %}<tr><td colspan="3" class="empty-state">No service status available.</td></tr>{% endfor %}<tr data-no-results hidden><td colspan="3" class="empty-state">No services match your search.</td></tr></tbody></table></div><div class="table-footer"><span><span data-visible-count>{{ statuses|length }}</span> services shown</span><span>Snapshot at page load</span></div></section>
+    <section class="card"><div class="card-header"><div><h2>Users by protocol</h2><p class="subtitle">Record counts and Xray configuration counts</p></div>{{ icon('users') }}</div><div class="table-wrap" tabindex="0" role="region" aria-label="Users by protocol table"><table><thead><tr><th scope="col">Protocol</th><th scope="col">User records</th><th scope="col">Xray config</th></tr></thead><tbody>{% for proto in ['vmess','vless','reality','trojan','ssws','ssh','wireguard','zivpn','hysteria','anytls','juicity','mieru','tuic','ikev2','openvpn'] %}<tr><td><strong>{{ proto|upper }}</strong></td><td class="numeric">{{ counts.get(proto,0) }}</td><td class="numeric">{{ xray_counts.get(proto, '—') }}</td></tr>{% endfor %}</tbody></table></div></section>
   </div>
-  <div class="card stat">
-    <div class="num">{{ counts.values() | sum }}</div>
-    <div class="label">Total Users</div>
-  </div>
-  <div class="card stat">
-    <div class="num">{{ info.ip }}</div>
-    <div class="label">Server IP</div>
-  </div>
-  <div class="card stat">
-    <div class="num" style="font-size: 1.2rem; padding-top: 10px;">{{ info.domain }}</div>
-    <div class="label">Domain</div>
+  <div class="stack dashboard-side">
+    <section class="card"><div class="card-header"><h2>Server details</h2>{{ icon('server') }}</div><div class="card-body"><dl class="info-list"><div><dt>IP address</dt><dd class="mono">{{ info.ip }}</dd></div><div><dt>Domain</dt><dd class="mono">{{ info.domain }}</dd></div><div><dt>Operating system</dt><dd>{{ info.os }}</dd></div><div><dt>Uptime</dt><dd>{{ info.uptime }}</dd></div></dl></div></section>
+    <section class="card"><div class="card-header"><h2>Online activity</h2><a class="text-link" href="{{ url_for('online_page') }}">View users</a></div><div class="card-body">{% for proto,label,method in [('ssh','SSH','Current login sessions'),('xray','Xray','Traffic in the last 15 minutes'),('wireguard','WireGuard','Handshake within 180 seconds'),('openvpn','OpenVPN','Current status file')] %}<div class="protocol-row"><span class="protocol-mark">{{ label[:2]|upper }}</span><div><strong>{{ label }}</strong><span class="note">{{ method }}</span><span class="note">{{ online.get(proto,{}).keys()|list|join(', ') or 'No observed users' }}</span></div><span class="protocol-count">{{ online.get(proto,{})|length }}</span></div>{% endfor %}</div><div class="table-footer">ZiVPN / UDP Custom / BadVPN / SlowDNS: no per-user session data.</div></section>
+    <section class="card traffic-promo"><div class="card-body"><span class="eyebrow">TRAFFIC MONITORING</span><h2>Understand user consumption</h2><p class="note" data-traffic-description>View measured GB used, remaining data and per-user limits. Collection runs every 5 minutes. Unavailable counters are shown as n/a, never estimated.</p><a class="btn btn-secondary" href="{{ url_for('usage_page') }}">Open usage monitoring {{ icon('arrow-right') }}</a></div></section>
   </div>
 </div>
-
-<div class="card">
-  <h2>Server Info</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>IP Address</th><td>{{ info.ip }}</td></tr>
-    <tr><th>Domain</th><td>{{ info.domain }}</td></tr>
-    <tr><th>Operating System</th><td>{{ info.os }}</td></tr>
-    <tr><th>Uptime</th><td>{{ info.uptime }}</td></tr>
-  </table>
-  </div>
-</div>
-
-<div class="card">
-  <h2>Users per Protocol</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Protocol</th><th>Users in Records</th><th>Users in Xray Config</th></tr>
-    {% for proto in ['vmess', 'vless', 'reality', 'trojan', 'ssws', 'ssh', 'wireguard', 'zivpn', 'hysteria', 'anytls', 'juicity', 'mieru', 'tuic', 'ikev2', 'openvpn'] %}
-    <tr>
-      <td>{{ proto }}</td>
-      <td>{{ counts.get(proto, 0) }}</td>
-      <td>{{ xray_counts.get(proto, '-') if proto in xray_counts else '-' }}</td>
-    </tr>
-    {% endfor %}
-  </table>
-  </div>
-</div>
-
-<div class="card">
-  <h2>Online Users (Real Counting)</h2>
-  <p class="note">Counting method: SSH from <span class="mono">who</span>; Xray from the access log, last 15 minutes only; WireGuard from handshakes in the last 180 seconds; OpenVPN from its status file. ZiVPN / UDP Custom / BadVPN / SlowDNS have no per-user session data, so they show "-". Nothing is estimated.</p>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Protocol</th><th>Online</th><th>Users</th></tr>
-    <tr><td>SSH</td><td>{{ online.ssh | length }}</td><td>{{ online.ssh.keys() | list | join(', ') or '-' }}</td></tr>
-    <tr><td>Xray</td><td>{{ online.xray | length }}</td><td>{{ online.xray.keys() | list | join(', ') or '-' }}</td></tr>
-    <tr><td>WireGuard</td><td>{{ online.wireguard | length }}</td><td>{{ online.wireguard.keys() | list | join(', ') or '-' }}</td></tr>
-    <tr><td>OpenVPN</td><td>{{ online.openvpn | length }}</td><td>{{ online.openvpn.keys() | list | join(', ') or '-' }}</td></tr>
-    <tr><td>ZiVPN / UDP Custom / BadVPN / SlowDNS</td><td>-</td><td>No per-user session data</td></tr>
-  </table>
-  </div>
-</div>
-
-<div class="card">
-  <h2>SlowDNS (DNSTT)</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Service</th><td>{{ slowdns.status }}</td></tr>
-    <tr><th>NS Domain</th><td>{{ slowdns.ns_domain or 'not configured' }}</td></tr>
-    <tr><th>Public Key</th><td class="mono" style="word-break: break-all;">{{ slowdns.pubkey or 'not generated' }}</td></tr>
-    <tr><th>UDP Port</th><td>{% if dnsboost.ns_domain %}53 (redirected to 5300; with DNS Boost installed the router owns 5300 and the original tunnel listens on 5302){% else %}53 (redirected to 5300){% endif %}</td></tr>
-  </table>
-  </div>
-  <p class="note">A client needs the NS domain and the public key above. Your DNS provider must also have an NS record pointing the NS domain at this server, otherwise no client can reach the tunnel even while the service is up.</p>
-</div>
-
-{% if dnsboost.ns_domain %}
-<div class="card">
-  <h2>DNS Boost (Parallel DNSTT + V2Ray)</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Service</th><td>{{ dnsboost.status }}</td></tr>
-    <tr><th>Router</th><td>{{ dnsboost.router }}</td></tr>
-    <tr><th>NS Domain</th><td>{{ dnsboost.ns_domain }}</td></tr>
-    <tr><th>Public Key</th><td class="mono" style="word-break: break-all;">{{ dnsboost.pubkey or 'not generated' }}</td></tr>
-    <tr><th>SOCKS</th><td>127.0.0.1:10808 (inside the tunnel, via Xray)</td></tr>
-  </table>
-  </div>
-  <p class="note">Second DNSTT tunnel for V2Ray over DNS. Speed comes from parallel tunnels on the phone (one dnstt-client per resolver: carrier DNS, 8.8.8.8, 1.1.1.1, 9.9.9.9) — a single-tunnel client will not go faster. The v2dns NS record must exist at your DNS provider.</p>
-</div>
-{% endif %}
-
-{% if slipstream.ns_domain %}
-<div class="card">
-  <h2>Slipstream (QUIC over DNS)</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Service</th><td>{{ slipstream.status }}</td></tr>
-    <tr><th>Router</th><td>{{ slipstream.router }}</td></tr>
-    <tr><th>NS Domain</th><td>{{ slipstream.ns_domain }}</td></tr>
-    <tr><th>UDP Port</th><td>53 (redirected to 5300, router forwards slip. to 5303)</td></tr>
-  </table>
-  </div>
-  <p class="note">Third DNS tunnel (QUIC over DNS). The client only needs the slip NS domain — no keypair. The slip NS record must exist at your DNS provider.</p>
-</div>
-{% endif %}
-
-<div class="card">
-  <h2>Service Status</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Service</th><th>Status</th></tr>
-    {% for unit, state in statuses.items() %}
-    <tr>
-      <td>{{ unit }}</td>
-      <td>
-        {% if state == 'active' %}<span class="badge active" title="{{ state }}">Online</span>
-        {% elif state == 'inactive' or state == 'failed' %}<span class="badge inactive" title="{{ state }}">Offline</span>
-        {% else %}<span class="badge unknown" title="{{ state }}">{{ state }}</span>{% endif %}
-      </td>
-    </tr>
-    {% endfor %}
-  </table>
-  </div>
-  <p style="margin-top: 12px;"><a class="btn" href="{{ url_for('services_page') }}">Manage Services</a></p>
+<div class="stack">
+  <details class="card tunnel-details"><summary><span>SlowDNS <span class="note">/ DNSTT connection details</span></span>{{ status(slowdns.status) }}</summary><div class="card-body"><dl class="info-list"><div><dt>NS domain</dt><dd class="mono">{{ slowdns.ns_domain or 'Not configured' }}</dd></div><div><dt>Public key</dt><dd class="mono">{{ slowdns.pubkey or 'Not generated' }}</dd></div><div><dt>UDP port</dt><dd>{% if dnsboost.ns_domain %}53 → 5300. With DNS Boost, the router owns 5300 and the original tunnel listens on 5302.{% else %}53 → 5300{% endif %}</dd></div></dl><p class="note">A client needs this NS domain and public key. At your DNS provider, create an NS record pointing the tunnel domain to this server.</p></div></details>
+  {% if dnsboost.ns_domain %}<details class="card tunnel-details"><summary><span>DNS Boost <span class="note">/ Parallel DNSTT + V2Ray</span></span>{{ status(dnsboost.status) }}</summary><div class="card-body"><dl class="info-list"><div><dt>Router</dt><dd>{{ status(dnsboost.router) }}</dd></div><div><dt>NS domain</dt><dd class="mono">{{ dnsboost.ns_domain }}</dd></div><div><dt>Public key</dt><dd class="mono">{{ dnsboost.pubkey or 'Not generated' }}</dd></div><div><dt>SOCKS endpoint</dt><dd class="mono">127.0.0.1:10808 (inside the tunnel, via Xray)</dd></div></dl><p class="note">Parallel client tunnels provide the speed benefit: one dnstt-client per resolver (carrier DNS, 8.8.8.8, 1.1.1.1, 9.9.9.9). A single tunnel is not faster. The v2dns NS record must exist at your DNS provider.</p></div></details>{% endif %}
+  {% if slipstream.ns_domain %}<details class="card tunnel-details"><summary><span>Slipstream <span class="note">/ QUIC over DNS</span></span>{{ status(slipstream.status) }}</summary><div class="card-body"><dl class="info-list"><div><dt>Router</dt><dd>{{ status(slipstream.router) }}</dd></div><div><dt>NS domain</dt><dd class="mono">{{ slipstream.ns_domain }}</dd></div><div><dt>UDP port</dt><dd>53 → 5300. The router forwards slip. to 5303.</dd></div></dl><p class="note">The client needs only the slip NS domain; no keypair. Create its NS record at your DNS provider.</p></div></details>{% endif %}
 </div>
 {% endblock %}

@@ -51,6 +51,12 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.56 — new Web UI (Manus redesign)
+
+- **Completely new admin UI (frontend only — `app.py` untouched):** deep blue `#2563EB` + vivid orange `#F97316` on dark slate; no violet/magenta. Sidebar navigation (Dashboard, Users, Online, Services, Tools, Usage, Settings), dark/light mode toggle, stat cards, services status, online users, system load, traffic charts. All 10 templates + local CSS/JS/logo (`webui/static/`, no CDN/external dependencies, works offline). Copyright `Eng. Abdelrahman Rabie` + `Telegram: @PacketBreaker` in the footer of every page including Login.
+- **Reviewed before integrating (not taken as-is):** every template rendered with Jinja2 `StrictUndefined` against the exact contexts `app.py` passes (12/12 OK); all 22 `url_for` endpoints and all form fields verified against the backend; zero external dependencies, no `|safe`/`innerHTML`, no hardcoded secrets, no fake demo data. Manus fixture-tested it only (29 tests, 56 combos) — it was never deployed live, so smoke-test the panel on a live server after installing.
+- **Note:** the UI was built against the v2.55 backend and labels itself v2.56, so this release is v2.56.
+
 ## v2.55 — fresh-install fixes (from the v2.54 test install on Oracle instance-2)
 
 Every error from the v2.54 fresh install was fixed — no error left unaddressed. The install went 14/23 DONE; v2.55 fixes all 9 failures plus 2 pre-install issues found along the way.

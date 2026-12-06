@@ -1,73 +1,12 @@
 <!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
-{% extends "base.html" %}
-{% block title %}Online Users{% endblock %}
+{% extends 'base.html' %}
+{% from '_macros.html' import icon %}
+{% block title %}Online users{% endblock %}
 {% block content %}
-<div class="card">
-  <h2>Online Users - Real Counting Only</h2>
-  <p class="note">Counting method: SSH from <span class="mono">who</span> (sessions per user); Xray from the access log, last 15 minutes only (email + client IP); WireGuard from handshakes in the last 180 seconds; OpenVPN from its status file. ZiVPN / UDP Custom / BadVPN / SlowDNS have no per-user session data, so they show "-". Nothing is estimated; 0 means nobody is connected.</p>
-  <p><strong>Total online: {{ total_online }}</strong></p>
+<div class="page-heading"><div><h1>Online users</h1><p class="subtitle">Observed connections across protocols with session data.</p></div><a class="btn btn-secondary" href="{{ url_for('online_page') }}">{{ icon('refresh') }} Refresh</a></div>
+<div class="stats-grid">{% for proto,label,description in [('ssh','SSH','Current login sessions'),('xray','Xray','Traffic in the last 15 minutes'),('wireguard','WireGuard','Handshake within 180 seconds'),('openvpn','OpenVPN','Current status file')] %}<div class="card stat-card"><div class="stat-top">{{ label }} online <span class="stat-icon{% if proto == 'xray' %} orange{% endif %}">{{ icon('activity') }}</span></div><span class="stat-value">{{ online.get(proto,{})|length }}</span><div class="stat-foot">{{ description }}</div></div>{% endfor %}</div>
+<div class="stack"><div class="callout">{{ icon('info') }}<p><strong>{{ total_online }} distinct users observed.</strong> The total deduplicates usernames across protocols. SSH uses <span class="mono">who</span>; Xray uses recent access-log entries; WireGuard uses recent handshakes; OpenVPN uses its status file. These are snapshots, not estimated live totals.</p></div>
+<div class="two-column">{% for proto,label,column,empty in [('ssh','SSH','Sessions','No SSH users online.'),('xray','Xray','Log entries','No Xray traffic observed in the last 15 minutes.'),('wireguard','WireGuard','Status','No WireGuard peers online.'),('openvpn','OpenVPN','Sessions','No OpenVPN clients connected.')] %}<section class="card"><div class="card-header"><div><h2>{{ label }}</h2><p class="subtitle">{% if proto == 'xray' %}Recent activity is not a persistent session count{% elif proto == 'wireguard' %}Peers with handshakes in the last 180 seconds{% else %}Usernames and current sessions{% endif %}</p></div><span class="badge badge-blue">{{ online.get(proto,{})|length }} online</span></div><div class="table-wrap" tabindex="0" role="region" aria-label="{{ label }} online users"><table><thead><tr><th scope="col">{{ 'Username (email)' if proto == 'xray' else 'Username' }}</th><th scope="col">{{ column }}</th></tr></thead><tbody>{% for username,count in online.get(proto,{}).items()|sort %}<tr><td><strong>{{ username }}</strong></td><td>{% if proto == 'wireguard' %}<span class="badge badge-success"><span class="status-dot"></span>Recent handshake</span><div class="usage-detail">Within 180 seconds</div>{% else %}{{ count }}{% endif %}</td></tr>{% else %}<tr><td colspan="2" class="empty-state">{{ empty }}</td></tr>{% endfor %}</tbody></table></div></section>{% endfor %}</div>
+<section class="card"><div class="card-body"><h2>No per-user session data</h2><p class="note">ZiVPN / UDP Custom / BadVPN / SlowDNS: —. These services do not expose per-user session data to this backend. A missing count is not the same as zero connected users.</p></div></section>
 </div>
-
-<div class="card">
-  <h2>SSH - {{ online.ssh | length }} online</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Username</th><th>Sessions</th></tr>
-    {% for username, count in online.ssh.items() | sort %}
-    <tr><td>{{ username }}</td><td>{{ count }}</td></tr>
-    {% else %}
-    <tr><td colspan="2">No SSH users online.</td></tr>
-    {% endfor %}
-  </table>
-  </div>
-</div>
-
-<div class="card">
-  <h2>Xray - {{ online.xray | length }} online (traffic in the last 15 minutes)</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Username (email)</th><th>Log entries</th></tr>
-    {% for username, count in online.xray.items() | sort %}
-    <tr><td>{{ username }}</td><td>{{ count }}</td></tr>
-    {% else %}
-    <tr><td colspan="2">No Xray users with traffic in the last 15 minutes.</td></tr>
-    {% endfor %}
-  </table>
-  </div>
-</div>
-
-<div class="card">
-  <h2>WireGuard - {{ online.wireguard | length }} online</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Username</th><th>Status</th></tr>
-    {% for username in online.wireguard.keys() | sort %}
-    <tr><td>{{ username }}</td><td>Handshake in the last 180 seconds</td></tr>
-    {% else %}
-    <tr><td colspan="2">No WireGuard peers online.</td></tr>
-    {% endfor %}
-  </table>
-  </div>
-</div>
-
-<div class="card">
-  <h2>OpenVPN - {{ online.openvpn | length }} online</h2>
-  <div class="table-wrap">
-  <table>
-    <tr><th>Username</th><th>Sessions</th></tr>
-    {% for username, count in online.openvpn.items() | sort %}
-    <tr><td>{{ username }}</td><td>{{ count }}</td></tr>
-    {% else %}
-    <tr><td colspan="2">No OpenVPN clients connected.</td></tr>
-    {% endfor %}
-  </table>
-  </div>
-</div>
-
-<div class="card">
-  <h2>ZiVPN / UDP Custom / BadVPN / SlowDNS</h2>
-  <p>- No per-user session data</p>
-</div>
-
-<p><a class="btn" href="{{ url_for('online_page') }}">Refresh</a></p>
 {% endblock %}

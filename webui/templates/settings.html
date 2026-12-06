@@ -1,0 +1,98 @@
+<!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
+{% from '_macros.html' import icon %}
+<div class="two-column">
+  <article class="card">
+    <div class="card-header">
+      <h2>{{ icon('globe') }} Domain settings</h2>
+      <p class="subtitle">Set the domain used by your VPN server.</p>
+    </div>
+    <div class="card-body stack">
+      <div class="callout callout-warning" id="domain-warning">
+        <strong>Service restart may interrupt connections</strong>
+        <p class="note">Saving updates the domain configuration and can restart Xray and Nginx. Certificate renewal is attempted when the helper is installed; a renewal failure prevents those restarts.</p>
+      </div>
+      <form method="post" action="{{ url_for('edit_domain') }}" class="stack" data-confirm="Change the domain to the value entered? This updates domain configuration and can restart Xray and Nginx, interrupting connections. Make sure the new domain points to this server.">
+        <div class="field">
+          <label for="domain">Server domain</label>
+          <input type="text" id="domain" name="domain" value="{{ domain }}" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="domain-help domain-warning">
+          <p class="note" id="domain-help">Enter a domain name only, without a protocol or path. Ensure its DNS points to this server.</p>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn">{{ icon('globe') }} Save domain</button>
+        </div>
+      </form>
+    </div>
+  </article>
+
+  <article class="card">
+    <div class="card-header">
+      <h2>{{ icon('terminal') }} SSH banner</h2>
+      <p class="subtitle">Manage the server's SSH notice.</p>
+    </div>
+    <div class="card-body">
+      <form method="post" action="{{ url_for('edit_banner') }}" class="stack">
+        <div class="field">
+          <label for="banner">Banner text</label>
+          <textarea id="banner" name="banner" rows="7" aria-describedby="banner-help">{{ banner }}</textarea>
+          <p class="note" id="banner-help">Saved to <span class="mono">/etc/issue.net</span>. Leave blank to clear the banner file.</p>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn">Save banner</button>
+        </div>
+      </form>
+    </div>
+  </article>
+
+  <article class="card">
+    <div class="card-header">
+      <h2>{{ icon('send') }} Telegram settings</h2>
+      <p class="subtitle">Configure the existing Telegram bot.</p>
+    </div>
+    <div class="card-body stack">
+      <span class="badge {{ 'badge-success' if telegram_configured else 'badge-muted' }}">{{ 'Configured' if telegram_configured else 'Not configured' }}</span>
+      <p class="note">Stored in <span class="mono">/etc/vpn/telegram.conf</span> with mode 600. The saved token is never displayed. Saving restarts <span class="mono">autovpn-telegram</span> only when a token is configured.</p>
+      <form method="post" action="{{ url_for('edit_telegram') }}" class="stack" data-confirm="Save Telegram settings? The Telegram bot service will restart if a bot token is configured.">
+        <div class="field">
+          <label for="bot_token">Bot token</label>
+          <input type="password" id="bot_token" name="bot_token" autocomplete="off" aria-describedby="bot-token-help">
+          <p class="note" id="bot-token-help">Leave blank to keep the current token.</p>
+        </div>
+        <div class="field">
+          <label for="chat_id">Chat ID</label>
+          <input type="text" id="chat_id" name="chat_id" autocomplete="off" spellcheck="false" aria-describedby="chat-id-help">
+          <p class="note" id="chat-id-help">Enter a numeric chat ID, including a leading minus sign if needed. Leave blank to keep the current ID.</p>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn">{{ icon('send') }} Save Telegram settings</button>
+        </div>
+      </form>
+    </div>
+  </article>
+
+  <article class="card">
+    <div class="card-header">
+      <h2>{{ icon('lock') }} Panel password</h2>
+      <p class="subtitle">Change the admin password for this panel.</p>
+    </div>
+    <div class="card-body stack">
+      <p class="note" id="password-help">Use at least 8 characters. The password is stored as a hash in <span class="mono">/etc/vpn/webui.conf</span> (mode 600) and takes effect immediately, with no restart. Your session stays logged in; other sessions are normally signed out.</p>
+      <form method="post" action="{{ url_for('change_webui_password') }}" class="stack" data-confirm="Change the panel admin password? It takes effect immediately. Your session stays logged in, and other sessions will be signed out if the session key is successfully rotated.">
+        <div class="field">
+          <label for="current_password">Current password</label>
+          <input type="password" id="current_password" name="current_password" required autocomplete="current-password">
+        </div>
+        <div class="field">
+          <label for="new_password">New password</label>
+          <input type="password" id="new_password" name="new_password" required minlength="8" autocomplete="new-password" aria-describedby="password-help">
+        </div>
+        <div class="field">
+          <label for="confirm_password">Confirm new password</label>
+          <input type="password" id="confirm_password" name="confirm_password" required minlength="8" autocomplete="new-password">
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn">{{ icon('lock') }} Change password</button>
+        </div>
+      </form>
+    </div>
+  </article>
+</div>
