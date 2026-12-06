@@ -79,10 +79,19 @@ case $opt in
         echo -e "  DNS      : auto (or 8.8.8.8, 1.1.1.1, 9.9.9.9)"
         echo -e "  No public key is needed — the tunnel uses QUIC/TLS 1.3."
         echo -e "$line"
+        echo -e "AutoVPN-Pro app (copy everything between the lines):"
+        echo -e "$line"
+        APP_JSON=$(printf '{"name":"SlipstreamDNS - %s","protocol":"slipstreamDns","tunnelDomain":"%s","congestionControl":"dcubic","keepAliveInterval":400,"tunnelTarget":"socks","parallelConnections":1}' "$MAIN_DOMAIN" "$SLIP_DOMAIN")
+        echo -e "$APP_JSON"
+        mkdir -p /root/accounts
+        printf '%s\n' "$APP_JSON" > /root/accounts/slipstream-app.json
+        echo -e "$line"
         echo -e "How to use it:"
         echo -e "  1. Add the NS record above first (no client can reach the tunnel without it)."
-        echo -e "  2. In the app, pick Slipstream and enter the domain above."
-        echo -e "  3. Tap to connect. The app runs a local SOCKS proxy / VPN on the phone."
+        echo -e "  2. Copy the JSON above (app: Import > Clipboard, paste it) — the profile installs and works immediately."
+        echo -e "  3. Or save it as a .json file and import it (app: Import > File)."
+        echo -e "  4. In the app, pick Slipstream and enter the domain above — or just use the imported profile."
+        echo -e "  5. Tap to connect. The app runs a local SOCKS proxy / VPN on the phone."
         echo -e "  The old SlowDNS tunnel and DNS Boost keep working unchanged."
         mkdir -p /root/accounts
         {
@@ -97,6 +106,7 @@ case $opt in
     fi
     echo -e "$line"
     echo -e "Saved on the server: /root/accounts/slipstream-client.txt"
+    echo -e "App JSON (copy/paste into the AutoVPN-Pro app): /root/accounts/slipstream-app.json"
     echo -e "Server cert (for --cert pinning, optional): /root/accounts/slipstream-cert.pem"
     echo -e "$line"
     echo ""

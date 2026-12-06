@@ -51,6 +51,11 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.58 — Slipstream JSON export for the AutoVPN-Pro app (like DNS Boost)
+
+- **Slipstream "Show Client Config" now prints a copyable app JSON (and saves it to `/root/accounts/slipstream-app.json`):** the same pattern DNS Boost already has — a ready-to-paste JSON that installs the profile in the AutoVPN-Pro v2.0 app and works immediately. Fields match the app's `ServerProfile` format exactly (`protocol: slipstreamDns`, `tunnelDomain: slip.<domain>`, `congestionControl: dcubic`, `keepAliveInterval: 400`, `tunnelTarget: socks`, `parallelConnections: 1`); the app uses its own selected DNS server (auto + 8.8.8.8, 1.1.1.1, 9.9.9.9), so nothing else needs entering. Template at `slipstream/client-config-sample.json`. The old text config (`/root/accounts/slipstream-client.txt`) and the slipstream-client command are unchanged.
+- **Note:** this release also carries the v2.57 fixes (ZiVPN checksum + the Slipstream `:5300` polling fix from E11), so a fresh install no longer fails ZiVPN on the truncated hash and no longer fails Slipstream on a one-shot `:5300` check right after the dns-router restart.
+
 ## v2.57 — ZiVPN checksum fix (the truncated hash is back)
 
 - **ZiVPN installs again on fresh installs:** the pinned SHA-256 for `zivpn-amd64` in `install/checksums.sha256` was truncated to 56 chars (missing `c238ceb2`) — the same bug fixed in the Dec 5 v2.56-ZiVPN round, lost again when the tree was reverted to v2.53. `verify_sha256()` refused the correct binary on every attempt, so the zivpn module failed (3 retries) on every fresh install. The pin is now the full 64-char hash `df6658c195882ff2f6cefb44050e8cb2c238ceb2b6e3fbefb931698f4f0519cb`, verified against the binary the installer actually downloads. All 24 pinned hashes in the file are now 64 chars.
