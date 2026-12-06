@@ -37,7 +37,15 @@ DOMAIN=$(cat /etc/xray/domain 2>/dev/null || cat /root/domain 2>/dev/null || ech
 echo ""
 echo "AnyTLS needs its own subdomain (a DNS A record pointing at"
 echo "this server), so HAProxy can route it on port 443."
-read -rp "AnyTLS domain [anytls.$DOMAIN]: " ANYTLS_DOMAIN || true  # v2.48: EOF on a non-TTY must not abort (set -u)
+ANYTLS_DOMAIN=""
+# v2.54: on a retry / re-run reuse the saved subdomain instead of asking again.
+if [[ -s /etc/vpn/anytls.conf ]]; then
+    ANYTLS_DOMAIN="$(grep -oP '^ANYTLS_DOMAIN=\K.+' /etc/vpn/anytls.conf 2>/dev/null | tr -d '[:space:]')"
+fi
+if [[ -z "$ANYTLS_DOMAIN" && "${AUTOVPN_RETRY:-0}" != "1" ]]; then
+    read -rp "AnyTLS domain [anytls.$DOMAIN]: " ANYTLS_DOMAIN || true  # v2.48: EOF on a non-TTY must not abort (set -u)
+fi
+ANYTLS_DOMAIN="$(normalize_domain "${ANYTLS_DOMAIN:-}")"
 [[ -z "$ANYTLS_DOMAIN" ]] && ANYTLS_DOMAIN="anytls.$DOMAIN"
 
 step "Installing AnyTLS (sing-box) on $ANYTLS_DOMAIN..."
@@ -58,7 +66,12 @@ if [[ -f /etc/xray/cert.crt ]] && openssl x509 -in /etc/xray/cert.crt -noout -te
     echo "Certificate already covers $ANYTLS_DOMAIN."
 else
     step "Issuing a certificate for $ANYTLS_DOMAIN..."
-    if [[ -x ~/.acme.sh/acme.sh ]]; then
+    # v2.54: the subdomain needs its own DNS A record. Without it validation
+    # can only fail (and used to take the whole AnyTLS/TUIC install with it).
+    if ! domain_dns_check "$ANYTLS_DOMAIN"; then
+        warn "No valid DNS record for $ANYTLS_DOMAIN yet — AnyTLS will start with the main-domain certificate (clients must use SNI $DOMAIN or allow insecure). Add the A record and re-run install/anytls.sh to get a matching certificate."
+        _ANYTLS_NO_SUBCERT=1
+    elif [[ -x ~/.acme.sh/acme.sh ]]; then
         ~/.acme.sh/acme.sh --issue -d "$DOMAIN" -d "$ANYTLS_DOMAIN" --webroot /var/www/html --ecc \
             2>/dev/null || warn "Certificate issue failed — AnyTLS will fall back to the main-domain cert (SNI mismatch)."
         ~/.acme.sh/acme.sh --install-cert -d "$DOMAIN" --ecc \
@@ -185,8 +198,8 @@ if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
     _sb_restore; exit 1
 fi
 if ! openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$ANYTLS_DOMAIN"; then
-    err "Certificate does not cover $ANYTLS_DOMAIN — AnyTLS would serve an SNI-mismatched cert. Fix DNS/ACME for $ANYTLS_DOMAIN, then re-run this installer."
-    _sb_restore; exit 1
+    # v2.54: degrade instead of failing — the service still runs with the main-domain cert.
+    warn "Certificate does not cover $ANYTLS_DOMAIN — AnyTLS serves the main-domain cert (SNI mismatch). Fix DNS/ACME for $ANYTLS_DOMAIN, then re-run install/anytls.sh."
 fi
 if ! /usr/local/bin/sing-box check -c /etc/sing-box/config.json >/dev/null 2>&1; then
     err "sing-box config check failed for /etc/sing-box/config.json."

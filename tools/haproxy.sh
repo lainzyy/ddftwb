@@ -24,6 +24,12 @@ for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && { source "$_t"; break; }
 done
 
+# v2.54: nginx_site_compat / ipv6_available come from the shared installer library.
+for _c in /etc/autoscriptvpn/install/common.sh /root/AutoVPN-Pro/install/common.sh "$(dirname "${BASH_SOURCE[0]}")/../install/common.sh"; do
+    [[ -f "$_c" ]] && { source "$_c" >/dev/null 2>&1; break; }
+done
+type nginx_site_compat >/dev/null 2>&1 || nginx_site_compat() { :; }
+
 DOMAIN="$(cat /etc/xray/domain 2>/dev/null | tr -d '[:space:]')"
 [[ -n "$DOMAIN" ]] || DOMAIN="localhost"
 CFG="/etc/haproxy/haproxy.cfg"
@@ -156,13 +162,14 @@ enable() {
     regen || exit 1
     # Move Nginx off the public ports first.
     if [[ -f /etc/nginx/conf.d/xray.conf ]]; then
-        sed -i 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl http2;/listen 127.0.0.1:10443 ssl http2;/; s/listen \[::\]:443 ssl http2;/listen [::1]:10443 ssl http2;/' \
+        sed -i -E 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl( http2)?;/listen 127.0.0.1:10443 ssl\1;/; s/listen \[::\]:443 ssl( http2)?;/listen [::1]:10443 ssl\1;/' \
             /etc/nginx/conf.d/xray.conf
     fi
     # The stock default.conf also binds :80 (default_server) and would
     # keep HAProxy from ever binding the public port — move it aside.
     # (Found live 2026-11-30: the first enable failed exactly on this.)
     [ -f /etc/nginx/conf.d/default.conf ] && mv /etc/nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf.disabled
+    nginx_site_compat /etc/nginx/conf.d/xray.conf
     nginx -t >/dev/null 2>&1 || { disable >/dev/null 2>&1 || true; echo "Nginx config test failed — HAProxy was NOT enabled. Nginx was restored to the public ports."; exit 1; }
     systemctl restart nginx 2>/dev/null || true
     # Stop HAProxy first if it is already running — otherwise it
@@ -244,9 +251,10 @@ disable() {
     # Restore the stock default.conf if enable() moved it aside.
     [ -f /etc/nginx/conf.d/default.conf.disabled ] && mv /etc/nginx/conf.d/default.conf.disabled /etc/nginx/conf.d/default.conf
     if [[ -f /etc/nginx/conf.d/xray.conf ]]; then
-        sed -i 's/listen 127.0.0.1:10080;/listen 80;/; s/listen \[::1\]:10080;/listen [::]:80;/; s/listen 127.0.0.1:10443 ssl http2;/listen 443 ssl http2;/; s/listen \[::1\]:10443 ssl http2;/listen [::]:443 ssl http2;/' \
+        sed -i -E 's/listen 127.0.0.1:10080;/listen 80;/; s/listen \[::1\]:10080;/listen [::]:80;/; s/listen 127.0.0.1:10443 ssl( http2)?;/listen 443 ssl\1;/; s/listen \[::1\]:10443 ssl( http2)?;/listen [::]:443 ssl\1;/' \
             /etc/nginx/conf.d/xray.conf
     fi
+    nginx_site_compat /etc/nginx/conf.d/xray.conf
     nginx -t >/dev/null 2>&1 || { echo "Nginx config test failed."; exit 1; }
     systemctl restart nginx 2>/dev/null || true
     echo "HAProxy front door DISABLED (Nginx is back on public 80/443)."

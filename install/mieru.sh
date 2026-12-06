@@ -44,8 +44,8 @@ ARCH="$(detect_arch)"
 if [[ "$ARCH" != "amd64" && "$ARCH" != "arm64" ]]; then
     # v2.47: exit non-zero with a clear message — the old warn + exit 0
     # recorded the module DONE even though Mieru was never installed.
-    err "Mieru has no official build for $ARCH — Mieru cannot be installed on this server."
-    exit 1
+    warn "Mieru has no official build for $ARCH — skipping it on this server."
+    exit 3
 fi
 
 step "Installing Mieru..."

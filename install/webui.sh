@@ -15,9 +15,16 @@ source "$SCRIPT_DIR/install/common.sh"
 step "Installing the Web UI..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
 run_with_progress "Installing Web UI dependencies" apt install -y python3-pip python3-flask || warn "Flask package install reported an error."
-run_with_progress "Installing Flask via pip" python3 -m pip install --break-system-packages "Flask>=3.0" \
-    || python3 -c "import flask" 2>/dev/null \
-    || warn "Flask is not available — the Web UI cannot start without it."
+# v2.54: pip differs per OS — `--break-system-packages` only exists in pip >= 23.0.1
+# (it is REJECTED by the pip of Ubuntu 20.04/22.04, Debian 10/11), Ubuntu 23.04+ /
+# Debian 12+ REQUIRE it (PEP 668), and Flask 3.x needs Python >= 3.8 (Debian 10 has
+# 3.7). Try the variants in order and accept any Flask >= 2.
+if ! python3 -c "import sys; from importlib.metadata import version; sys.exit(0 if int(version('flask').split('.')[0]) >= 2 else 1)" 2>/dev/null; then
+    for _pipargs in '--break-system-packages "Flask>=3.0"' '"Flask>=3.0"' '--break-system-packages "Flask>=2.2,<3"' '"Flask>=2.2,<3"'; do
+        if eval run_with_progress '"Installing Flask via pip"' python3 -m pip install $_pipargs; then break; fi
+    done
+fi
+python3 -c "import flask" 2>/dev/null || warn "Flask is not available — the Web UI cannot start without it."
 python3 -c "import flask" 2>/dev/null || { err "Flask is not installed. Install it and re-run this script."; exit 1; }
 
 mkdir -p /etc/autoscriptvpn/webui /etc/vpn

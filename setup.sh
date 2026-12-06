@@ -80,6 +80,10 @@ Dpkg::Options {
    "--force-confdef";
    "--force-confold";
 };
+Acquire::Retries "5";
+Acquire::http::Timeout "30";
+Acquire::https::Timeout "30";
+DPkg::Lock::Timeout "300";
 APTEOF
 
 # Append a run header instead of truncating: on a resumed run the
@@ -100,6 +104,11 @@ if [[ "$(systemd-detect-virt 2>/dev/null)" == "openvz" ]]; then
     err "OpenVZ is not supported. Use KVM/VMware."
     exit 1
 fi
+
+# ---------- OS / architecture gate (v2.54) ----------
+# Supported: Ubuntu 20.04 -> 26.04 and Debian 10+, on amd64 / arm64 / armv7.
+check_os_supported || exit 1
+step "Detected OS: ${OS_ID:-?} ${OS_VER:-?} (${OS_CODENAME:-?})."
 
 clear
 theme_banner "INSTALLATION"
@@ -133,6 +142,10 @@ fi
 # failing silently in a module later.
 ARCH="$(detect_arch)"
 CLOUD="$(detect_cloud)"
+if [[ "$ARCH" == "unknown" ]]; then
+    err "Unsupported CPU architecture ($(uname -m)). AutoVPN-Pro supports x86_64 (amd64), aarch64 (arm64) and armv7."
+    exit 1
+fi
 step "Detected architecture: $(uname -m) ($ARCH)."
 if [[ "$ARCH" == "arm64" ]]; then
     step "ARM64 server — using arm64 builds (Xray/ZiVPN arm64, Dropbear from apt, UDP Custom third-party arm64, BadVPN built from source)."
@@ -188,13 +201,20 @@ else
     if run_with_progress "Base packages" apt install -y curl wget git screen unzip bzip2 gzip coreutils python3 \
         python3-pip iptables iptables-persistent netfilter-persistent vnstat \
         openssl jq socat cron lsof gnupg ca-certificates qrencode \
-        resolvconf; then
+        procps iproute2 psmisc dnsutils; then
         install_state_set base-packages DONE
     else
         warn "Some base packages failed to install."
         install_state_set base-packages FAILED
     fi
 fi
+
+# ---------- system prep (v2.54) ----------
+# Open the OS firewall (Oracle Ubuntu images REJECT everything but SSH, which
+# blocks Let's Encrypt on port 80) and add temporary swap on small VPSes so
+# Go / C builds are not OOM-killed.
+open_firewall_ports
+ensure_swap
 
 # ---------- domain ----------
 # v2.38: resumable where safe. setup_domain() / setup_slowdns_domain()
@@ -207,7 +227,7 @@ fi
 clear
 theme_banner "DOMAIN SETUP"
 echo ""
-domain="$(cat /etc/xray/domain 2>/dev/null | tr -d '[:space:]')"
+domain="$(normalize_domain "$(cat /etc/xray/domain 2>/dev/null)")"
 # v2.52: a saved domain was trusted as-is — a stale/corrupt value
 # (e.g. a typo from an old install) broke every later step. Validate
 # it; when invalid, drop the saved value and fall through to
@@ -223,6 +243,9 @@ else
     step "Using saved domain: $domain"
 fi
 step "Domain set: $domain"
+# Early DNS check: a wrong / not-yet-propagated A record is the #1 reason the
+# certificate (and every service that needs it) fails later.
+domain_dns_check "$domain" || warn "Continuing anyway — the installer will retry the certificate and fall back safely if DNS is not ready."
 echo ""
 ns_domain="$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)"
 if [[ -z "$ns_domain" ]]; then
@@ -255,7 +278,7 @@ if [[ "$INSTALL_FORCE" == "1" ]]; then
     systemctl stop haproxy 2>/dev/null || true
     systemctl disable haproxy 2>/dev/null || true
     if [[ -f /etc/nginx/conf.d/xray.conf ]]; then
-        sed -i 's/listen 127.0.0.1:10080;/listen 80;/; s/listen \[::1\]:10080;/listen [::]:80;/; s/listen 127.0.0.1:10443 ssl http2;/listen 443 ssl http2;/; s/listen \[::1\]:10443 ssl http2;/listen [::]:443 ssl http2;/' /etc/nginx/conf.d/xray.conf
+        sed -i -E 's/listen 127.0.0.1:10080;/listen 80;/; s/listen \[::1\]:10080;/listen [::]:80;/; s/listen 127.0.0.1:10443 ssl( http2)?;/listen 443 ssl\1;/; s/listen \[::1\]:10443 ssl( http2)?;/listen [::]:443 ssl\1;/' /etc/nginx/conf.d/xray.conf
         nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null || true
     fi
 fi
@@ -296,6 +319,7 @@ fi
 run_module "Account Limits"      "$SCRIPT_DIR/install/limits.sh"
 
 # ---------- install menu, sub-menus, tools (ALWAYS, even on failures) ----------
+# (the self-healing pass runs right after, once the menu is in place)
 step "Installing the menu and tools..."
 mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,openvpn,tools,webui,hysteria,anytls,juicity,mieru,tuic,ikev2,dnsboost,reality,slipstream}
 
@@ -376,6 +400,11 @@ for f in /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh \
          /etc/autoscriptvpn/menu.sh /etc/autoscriptvpn/uninstall.sh; do
     verify_copyright "$f"
 done
+
+# ---------- self-healing pass (v2.54) ----------
+# Any service that is installed but not running is restarted; if that does
+# not help its installer module is re-run once. Never aborts the install.
+heal_services || true
 
 # ---------- install marker ----------
 mkdir -p /etc/vpn
@@ -467,6 +496,22 @@ echo ""
 echo -e " Installation time   : $(( elapsed / 60 )) minutes $(( elapsed % 60 )) seconds"
 echo ""
 print_ports_warning
+if [[ ${#HEALED_REPORT[@]} -gt 0 ]]; then
+    echo "  Self-healing report:"
+    for m in "${HEALED_REPORT[@]}"; do echo "    - $m"; done
+    echo ""
+fi
+if [[ ${#SKIPPED_MODULES[@]} -gt 0 ]]; then
+    echo "  Skipped (not supported on $(uname -m)):"
+    for m in "${SKIPPED_MODULES[@]}"; do echo "    - $m"; done
+    echo ""
+fi
+if [[ -f /etc/vpn/cert-selfsigned ]]; then
+    warn "A SELF-SIGNED certificate is in use (Let's Encrypt could not validate $domain)."
+    echo "  Make sure the DNS A record points to this server (DNS only / grey cloud) and ports 80/443 are open,"
+    echo "  then run:  bash /etc/autoscriptvpn/tools/cert-renew.sh --force"
+    echo ""
+fi
 if [[ ${#FAILED_MODULES[@]} -gt 0 ]]; then
     warn "These modules failed (the menu was still installed):"
     for m in "${FAILED_MODULES[@]}"; do echo "  - $m"; done

@@ -12,7 +12,19 @@ source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing WireGuard..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
-run_with_progress "Installing WireGuard" apt install -y wireguard wireguard-tools qrencode resolvconf || warn "Some WireGuard packages failed to install."
+run_with_progress "Installing WireGuard" apt install -y wireguard wireguard-tools qrencode || warn "Some WireGuard packages failed to install."
+# Debian 10 (buster) only has WireGuard in buster-backports (needs the kernel module via DKMS).
+if ! command -v wg >/dev/null 2>&1; then
+    detect_os
+    if [[ "$OS_ID" == "debian" && "$OS_CODENAME" == "buster" ]]; then
+        warn "Debian 10: installing WireGuard from buster-backports..."
+        echo "deb http://archive.debian.org/debian buster-backports main" > /etc/apt/sources.list.d/autovpn-backports.list
+        run_with_progress "Updating package lists" apt update -y || true
+        run_with_progress "Installing WireGuard (backports)" apt install -y -t buster-backports wireguard wireguard-tools "linux-headers-$(uname -r)" || true
+    fi
+fi
+command -v wg >/dev/null 2>&1 || { err "WireGuard tools are not available on this OS/kernel."; exit 1; }
+modprobe wireguard >/dev/null 2>&1 || true
 
 mkdir -p /etc/wireguard
 cd /etc/wireguard || exit 1
@@ -35,7 +47,7 @@ else
     chmod 644 public.key
 fi
 
-interface=$(ip route 2>/dev/null | grep default | awk '{print $5}' | head -n1)
+interface=$(default_iface)
 if [[ -z "$interface" ]]; then
     err "Failed to detect the default network interface."
     exit 1

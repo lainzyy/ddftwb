@@ -18,7 +18,7 @@ source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing UDP ZiVPN..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
-run_with_progress "Installing ZiVPN dependencies" apt-get install -y wget curl openssl net-tools ufw iptables-persistent || warn "Some ZiVPN dependencies failed to install."
+run_with_progress "Installing ZiVPN dependencies" apt-get install -y wget curl openssl net-tools iptables iptables-persistent || warn "Some ZiVPN dependencies failed to install."
 
 systemctl stop zivpn >/dev/null 2>&1 || true
 
@@ -37,7 +37,8 @@ else
 fi
 download "$ZIVPN_URL" /usr/local/bin/zivpn \
     || { err "Failed to download the ZiVPN binary."; exit 1; }
-verify_sha256 /usr/local/bin/zivpn "zivpn-$ARCH" || exit 1
+# ARM builds come from a floating "releases/latest" URL — soft check (see verify_sha256).
+if [[ "$ARCH" == "amd64" ]]; then verify_sha256 /usr/local/bin/zivpn "zivpn-$ARCH" || exit 1; else verify_sha256 /usr/local/bin/zivpn "zivpn-$ARCH" soft || exit 1; fi
 chmod +x /usr/local/bin/zivpn
 [[ -f /usr/local/bin/zivpn ]] || { err "ZiVPN binary missing after download."; exit 1; }
 

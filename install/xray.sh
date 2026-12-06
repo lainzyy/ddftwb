@@ -71,54 +71,21 @@ domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
 [[ -n "$domain" ]] || { err "File /root/domain not found. Run setup.sh first."; exit 1; }
 printf '%s\n' "$domain" > /etc/xray/domain
 
-# ---------- acme.sh (Let's Encrypt by default) ----------
+# ---------- certificate (v2.54: never aborts the module) ----------
+# Let's Encrypt via webroot with retries -> ZeroSSL -> self-signed fallback
+# (see obtain_certificate in install/common.sh). The old code exited here
+# on one ACME failure, which also killed stunnel / Hysteria2 / sing-box /
+# Juicity / IKEv2 because /etc/xray/cert.crt never existed. Now the install
+# always continues; a self-signed stand-in is replaced on the next run (or
+# by tools/cert-renew.sh) once DNS / the firewall are fixed.
 systemctl enable cron >/dev/null 2>&1 || true
 systemctl restart cron >/dev/null 2>&1 || true
-
-if [[ ! -f ~/.acme.sh/acme.sh ]]; then
-    step "Installing acme.sh (pinned v3.1.1)..."
-    # v2.47: NO `curl | sh`. Download the pinned source archive,
-    # verify it is non-empty and contains the acme.sh marker, then
-    # run its own installer from disk. A failed download or marker
-    # check aborts instead of executing unknown bytes.
-    ACME_VER="3.1.1"
-    ACME_TGZ="/tmp/acme.sh-${ACME_VER}.tar.gz"
-    if download "https://github.com/acmesh-official/acme.sh/archive/refs/tags/${ACME_VER}.tar.gz" "$ACME_TGZ" \
-        && [[ -s "$ACME_TGZ" ]] \
-        && tar -tzf "$ACME_TGZ" 2>/dev/null | grep -q "acme.sh-${ACME_VER}/acme.sh"; then
-        rm -rf "/tmp/acme.sh-${ACME_VER}"
-        tar -xzf "$ACME_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract the acme.sh archive."; exit 1; }
-        if grep -q 'PROJECT_NAME="acme.sh"' "/tmp/acme.sh-${ACME_VER}/acme.sh" 2>/dev/null; then
-            (cd "/tmp/acme.sh-${ACME_VER}" && sh acme.sh --install >/dev/null 2>&1) \
-                || warn "acme.sh install reported an error."
-            # Marker so uninstall.sh only removes an acme.sh this
-            # project installed (v2.47).
-            [[ -f ~/.acme.sh/acme.sh ]] && touch /etc/vpn/acme-project-installed 2>/dev/null || true
-        else
-            err "Downloaded acme.sh archive failed the marker check — refusing to run it."
-            rm -rf "$ACME_TGZ" "/tmp/acme.sh-${ACME_VER}"
-            exit 1
-        fi
-        rm -rf "$ACME_TGZ" "/tmp/acme.sh-${ACME_VER}"
-    else
-        err "Failed to download the pinned acme.sh ${ACME_VER} archive."
-        exit 1
-    fi
-fi
-chmod +x ~/.acme.sh/acme.sh 2>/dev/null || true
-~/.acme.sh/acme.sh --set-default-ca --server letsencrypt >/dev/null 2>&1 || true
-~/.acme.sh/acme.sh --register-account -m "admin@$domain" >/dev/null 2>&1 || true
-
-# ---------- issue certificate via webroot (Nginx serves the challenge) ----------
-step "Issuing SSL certificate for $domain (Let's Encrypt, webroot)..."
 mkdir -p /var/www/html
-systemctl stop nginx 2>/dev/null || true
 systemctl start nginx 2>/dev/null || true
-# Re-issue when the cert is missing, expired, or does not cover the
-# domain (v2.47): the old `[[ ! -f cert.crt ]]` skip kept a stale /
-# wrong-domain cert forever and Xray served it.
 _NEED_CERT=0
-if [[ ! -f /etc/xray/cert.crt ]]; then
+if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
+    _NEED_CERT=1
+elif [[ -f /etc/vpn/cert-selfsigned ]]; then
     _NEED_CERT=1
 elif ! openssl x509 -in /etc/xray/cert.crt -noout -checkend 0 2>/dev/null; then
     _NEED_CERT=1
@@ -126,24 +93,10 @@ elif ! openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "D
     _NEED_CERT=1
 fi
 if (( _NEED_CERT == 1 )); then
-    ~/.acme.sh/acme.sh --issue -d "$domain" --webroot /var/www/html \
-        --keylength ec-256 --force >/dev/null 2>&1 \
-        || { err "Certificate issue failed for $domain — aborting the Xray module (TLS is required). Check DNS points at this server, then re-run."; exit 1; }
+    obtain_certificate "$domain" || true
 fi
-if [[ -f ~/.acme.sh/${domain}_ecc/fullchain.cer ]]; then
-    ~/.acme.sh/acme.sh --install-cert -d "$domain" --ecc \
-        --key-file /etc/xray/private.key \
-        --fullchain-file /etc/xray/cert.crt \
-        --reloadcmd "systemctl reload nginx" >/dev/null 2>&1 \
-        || { err "Certificate install failed for $domain — aborting the Xray module."; exit 1; }
-    # Mirror to the standard paths other modules expect (cert_paths()
-    # checks /etc/ssl/certs/vpn.crt first).
-    mkdir -p /etc/ssl/private
-    cp -f /etc/xray/cert.crt /etc/ssl/certs/vpn.crt 2>/dev/null || true
-    cp -f /etc/xray/private.key /etc/ssl/private/vpn.key 2>/dev/null || true
-    chmod 700 /etc/ssl/private 2>/dev/null || true
-    chmod 600 /etc/ssl/private/vpn.key 2>/dev/null || true
-fi
+[[ -s /etc/xray/cert.crt && -s /etc/xray/private.key ]] \
+    || { err "No certificate or key could be created in /etc/xray — aborting the Xray module."; exit 1; }
 chmod 600 /etc/xray/private.key 2>/dev/null || true
 chmod 644 /etc/xray/cert.crt 2>/dev/null || true
 
@@ -281,9 +234,12 @@ ensure_panel_location
 # went OFFLINE with "Address already in use" (nginx had grabbed 80/443).
 # During a fresh install HAProxy is not enabled yet, so this is a no-op.
 if systemctl is-enabled haproxy 2>/dev/null | grep -q '^enabled'; then
-    sed -i 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl http2;/listen 127.0.0.1:10443 ssl http2;/; s/listen \[::\]:443 ssl http2;/listen [::1]:10443 ssl http2;/' \
+    sed -i -E 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl( http2)?;/listen 127.0.0.1:10443 ssl\1;/; s/listen \[::\]:443 ssl( http2)?;/listen [::1]:10443 ssl\1;/' \
         /etc/nginx/conf.d/xray.conf
 fi
+# v2.54: make the generated site valid for THIS nginx (http2 syntax differs
+# before/after 1.25.1; drop IPv6 listens on hosts without IPv6).
+nginx_site_compat /etc/nginx/conf.d/xray.conf
 # Regenerating config.json from the template wipes every V2Ray user
 # (the template has empty client lists) — carry the saved clients
 # into the new config. Found live 2026-12-03: the v2.30 update
@@ -344,8 +300,10 @@ EOF
 chmod 644 /etc/systemd/system/xray.service
 
 nginx -t >/dev/null 2>&1 || { err "Invalid Nginx configuration."; nginx -t || true; exit 1; }
-xray -test -config /etc/xray/config.json >/dev/null 2>&1 \
-    || { err "Invalid Xray configuration."; exit 1; }
+[[ -x /usr/local/bin/xray ]] || { err "Xray binary missing."; exit 1; }
+xray -test -config /etc/xray/config.json >/tmp/xray-test.log 2>&1 \
+    || { err "Invalid Xray configuration:"; tail -n 15 /tmp/xray-test.log >&2; exit 1; }
+rm -f /tmp/xray-test.log
 
 systemctl daemon-reload
 enable_service xray || exit 1

@@ -70,7 +70,10 @@ if [[ ! -f /etc/openvpn/server/ca.crt || "$_OVPN_PKI_OK" == "0" ]]; then
         cp -f /etc/openvpn/server/ta.key ta.key 2>/dev/null || true
     fi
     if [[ ! -f ta.key ]]; then
-        openvpn --genkey secret ta.key >/dev/null 2>&1 || warn "TLS-auth key generation failed."
+        # OpenVPN >= 2.5 wants `--genkey secret`; 2.4 (Ubuntu 20.04, Debian 10) wants `--genkey --secret`.
+        openvpn --genkey secret ta.key >/dev/null 2>&1 \
+            || openvpn --genkey --secret ta.key >/dev/null 2>&1 \
+            || warn "TLS-auth key generation failed."
     fi
     cp pki/ca.crt pki/issued/server.crt pki/private/server.key \
        pki/dh.pem ta.key /etc/openvpn/server/ 2>/dev/null \
@@ -80,6 +83,8 @@ if [[ ! -f /etc/openvpn/server/ca.crt || "$_OVPN_PKI_OK" == "0" ]]; then
 fi
 
 # ---------- server config (in /etc/openvpn/server/ — where systemd looks) ----------
+_OVPN_GROUP=nogroup
+getent group nogroup >/dev/null 2>&1 || _OVPN_GROUP=nobody
 cat > /etc/openvpn/server/server.conf <<EOF
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 port 1194
@@ -100,7 +105,7 @@ tls-auth ta.key 0
 cipher AES-256-GCM
 auth SHA256
 user nobody
-group nogroup
+group $_OVPN_GROUP
 persist-key
 persist-tun
 status /etc/openvpn/server/openvpn-status.log
@@ -111,7 +116,7 @@ EOF
 chmod 644 /etc/openvpn/server/server.conf
 
 # ---------- forwarding + NAT ----------
-interface=$(ip route 2>/dev/null | grep default | awk '{print $5}' | head -n1)
+interface=$(default_iface)
 if [[ -z "$interface" ]]; then
     # v2.52: without an interface the MASQUERADE rule below was
     # silently skipped and OpenVPN clients connected but got no

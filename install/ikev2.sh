@@ -61,7 +61,7 @@ DOMAIN=$(cat /etc/xray/domain 2>/dev/null || cat /root/domain 2>/dev/null || ech
 step "Installing IKEv2/IPsec (StrongSwan)..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
 
-systemctl stop strongswan-starter >/dev/null 2>&1 || true
+systemctl stop strongswan-starter >/dev/null 2>&1 || systemctl stop strongswan >/dev/null 2>&1 || true
 
 run_with_progress "Installing StrongSwan" apt-get install -y strongswan strongswan-starter strongswan-pki \
   libcharon-extra-plugins libcharon-extauth-plugins libstrongswan-extra-plugins \
@@ -202,7 +202,7 @@ done
 # Oracle Ampere uses ens3, Hostinger eth0; never hardcode either.
 # The old `-o eth0` rules never matched on Oracle, so the IKEv2
 # client pool got no NAT at all.
-IKEV2_IFACE=$(ip route 2>/dev/null | grep default | awk '{print $5}' | head -n1)
+IKEV2_IFACE=$(default_iface)
 if [[ -z "$IKEV2_IFACE" ]]; then
     err "Failed to detect the default network interface."
     exit 1
@@ -245,9 +245,25 @@ if [[ ! -s /etc/ipsec.d/certs/fullchain.pem ]] \
     || ! ls /etc/ipsec.d/cacerts/*.pem >/dev/null 2>&1 \
     || [[ "$(openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -modulus 2>/dev/null | md5sum | awk '{print $1}')" \
         != "$(openssl rsa -in /etc/ipsec.d/private/privkey.pem -noout -modulus 2>/dev/null | md5sum | awk '{print $1}')" ]]; then
+    # v2.54: do not fail the whole module because ACME is not ready yet —
+    # install a self-signed RSA stand-in so strongSwan starts, and say so.
+    if [[ ! -s /etc/ipsec.d/certs/fullchain.pem ]] || ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null; then
+        if openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout /etc/ipsec.d/private/privkey.pem \
+              -out /etc/ipsec.d/certs/fullchain.pem -subj "/CN=$DOMAIN" -addext "subjectAltName=DNS:$DOMAIN" >/dev/null 2>&1; then
+            chmod 600 /etc/ipsec.d/private/privkey.pem
+            cp -f /etc/ipsec.d/certs/fullchain.pem /etc/ipsec.d/cacerts/selfsigned.pem
+            touch /etc/vpn/ikev2-selfsigned
+            warn "IKEv2 is using a SELF-SIGNED certificate (the Let's Encrypt RSA cert failed). Native clients will refuse it until a real cert is issued."
+        fi
+    fi
+fi
+if [[ ! -s /etc/ipsec.d/certs/fullchain.pem || ! -s /etc/ipsec.d/private/privkey.pem ]]; then
     warn "IKEv2 RSA certificate is missing, expired, or does not cover $DOMAIN — strongSwan cannot authenticate clients. Re-issue it with: ~/.acme.sh/acme.sh --issue -d $DOMAIN --webroot /var/www/html --keylength 2048 && bash /etc/autoscriptvpn/ikev2/deploy-cert.sh, then run 'systemctl start strongswan-starter'."
     exit 1
 fi
 
-enable_service strongswan-starter
+# strongSwan unit name differs: strongswan-starter (Debian/Ubuntu >= 18.04) or strongswan (alias on older ones).
+IKEV2_UNIT=strongswan-starter
+systemctl cat strongswan-starter >/dev/null 2>&1 || IKEV2_UNIT=strongswan
+enable_service "$IKEV2_UNIT"
 ok "IKEv2/IPsec installed. UDP ports 500 + 4500 | Client pool 10.10.10.0/24 | Users: /etc/ikev2/users.db"

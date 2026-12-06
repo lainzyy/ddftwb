@@ -14,11 +14,13 @@ BASE_DIR="$REPO_DIR"
 [[ -d "$BASE_DIR" ]] || BASE_DIR="$SCRIPT_DIR"
 
 step "Installing Nginx Reverse Proxy..."
+free_web_ports
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
 run_with_progress "Installing nginx" apt install -y nginx curl wget || warn "Nginx install reported an error."
 
+command -v nginx >/dev/null 2>&1 || { err "Nginx is not installed (apt install failed)."; exit 1; }
 rm -f /etc/nginx/sites-enabled/default /etc/nginx/sites-available/default
-mkdir -p /etc/nginx/conf.d
+mkdir -p /etc/nginx/conf.d /var/www/html /var/log/nginx
 
 if [[ ! -f "$BASE_DIR/config/nginx.conf" ]]; then
     err "nginx.conf not found in $BASE_DIR/config."
@@ -51,6 +53,7 @@ server {
 }
 EOF
 chmod 644 /etc/nginx/conf.d/default.conf
+nginx_site_compat /etc/nginx/conf.d/default.conf
 
 if ! nginx -t >/dev/null 2>&1; then
     err "Nginx config test failed."

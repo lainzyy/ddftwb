@@ -55,7 +55,7 @@ fi
 _issue_args=(--issue -d "$domain" --webroot /var/www/html --keylength ec-256)
 if (( FORCE_RENEW == 1 )); then
     _issue_args+=(--force)
-elif [[ ! -f /etc/xray/cert.crt ]]; then
+elif [[ ! -f /etc/xray/cert.crt || -f /etc/vpn/cert-selfsigned ]]; then
     _issue_args+=(--force)
 else
     _exp=$(openssl x509 -in /etc/xray/cert.crt -noout -enddate 2>/dev/null | cut -d= -f2)
@@ -69,7 +69,9 @@ else
     fi
 fi
 
-~/.acme.sh/acme.sh "${_issue_args[@]}" || { echo "Certificate issue failed."; exit 1; }
+~/.acme.sh/acme.sh "${_issue_args[@]}"; _rc=$?
+# rc 2 = "not due yet" (cert already exists) — continue to install it.
+(( _rc == 0 || _rc == 2 )) || { echo "Certificate issue failed (check DNS A record -> this server, DNS only / grey cloud, port 80 open)."; exit 1; }
 
 ~/.acme.sh/acme.sh --install-cert -d "$domain" --ecc \
     --key-file /etc/xray/private.key \
@@ -78,6 +80,10 @@ fi
 
 chmod 600 /etc/xray/private.key 2>/dev/null || true
 chmod 644 /etc/xray/cert.crt 2>/dev/null || true
+rm -f /etc/vpn/cert-selfsigned
+cp -f /etc/xray/cert.crt /etc/ssl/certs/vpn.crt 2>/dev/null || true
+cp -f /etc/xray/private.key /etc/ssl/private/vpn.key 2>/dev/null || true
+chmod 600 /etc/ssl/private/vpn.key 2>/dev/null || true
 systemctl reload nginx 2>/dev/null || true
 # v2.52: stunnel4, Xray and sing-box all serve /etc/xray/cert.crt and
 # keep the old certificate in memory until restarted — reloading

@@ -28,7 +28,7 @@ RELEASE_URL="https://github.com/PacketBreaker/AutoscriptXRAY/releases/download/$
 [[ -f "$BASE_DIR/config/issue.net" ]] || { err "issue.net not found in $BASE_DIR/config."; exit 1; }
 
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
-run_with_progress "Installing SSH dependencies" apt install -y openssh-server curl wget python3 screen git golang-go \
+run_with_progress "Installing SSH dependencies" apt install -y openssh-server curl wget python3 screen git \
     libtomcrypt1 libtommath1 || warn "Some SSH dependencies failed to install."
 mkdir -p /usr/local/bin
 
@@ -44,29 +44,40 @@ systemctl stop dropbear 2>/dev/null || true
 apt purge -y dropbear dropbear-bin >/dev/null 2>&1 || true
 rm -f /usr/sbin/dropbear /usr/bin/dbclient /usr/bin/dropbearkey
 ARCH="$(detect_arch)"
+# v2.54: the pinned 2019.78 .deb links against libtomcrypt1 / libtommath1
+# which do not exist (or have other names) on newer releases (Ubuntu 24.04+,
+# Debian 12/13), and it is amd64-only. Try it on amd64, VERIFY that the
+# binary really runs, and on any problem fall back to the distro package.
+DROPBEAR_PINNED=0
 if [[ "$ARCH" == "amd64" ]]; then
     cd /tmp || exit 1
-    download "${RELEASE_URL}/dropbear-bin_2019.78-2build1_amd64.deb" dropbear-bin.deb \
-        || { err "Failed to download dropbear-bin."; exit 1; }
-    download "${RELEASE_URL}/dropbear_2019.78-2build1_all.deb" dropbear.deb \
-        || { err "Failed to download dropbear."; exit 1; }
-    verify_sha256 dropbear-bin.deb "dropbear-bin-amd64" || { rm -f /tmp/dropbear-bin.deb /tmp/dropbear.deb; exit 1; }
-    verify_sha256 dropbear.deb "dropbear-all" || { rm -f /tmp/dropbear-bin.deb /tmp/dropbear.deb; exit 1; }
-    run_with_progress "Installing Dropbear (amd64 .deb)" dpkg -i dropbear-bin.deb dropbear.deb \
-        || warn "dpkg reported an error for Dropbear."
-    # v2.52: remove the .deb files — they were left in /tmp on every run.
+    if download "${RELEASE_URL}/dropbear-bin_2019.78-2build1_amd64.deb" dropbear-bin.deb \
+       && download "${RELEASE_URL}/dropbear_2019.78-2build1_all.deb" dropbear.deb \
+       && verify_sha256 dropbear-bin.deb "dropbear-bin-amd64" \
+       && verify_sha256 dropbear.deb "dropbear-all" \
+       && run_with_progress "Installing Dropbear (amd64 .deb)" dpkg -i dropbear-bin.deb dropbear.deb \
+       && dropbear -V 2>&1 | grep -qiE 'dropbear v[0-9]'; then
+        DROPBEAR_PINNED=1
+    else
+        warn "The pinned Dropbear 2019.78 package is not usable on this OS — using the distro Dropbear instead."
+        dpkg --purge --force-depends dropbear dropbear-bin >/dev/null 2>&1 || true
+        run_with_progress "Repairing apt state" apt-get -f install -y || true
+    fi
     rm -f /tmp/dropbear-bin.deb /tmp/dropbear.deb
-    DROPBEAR_VER=$(dropbear -V 2>&1 || true)
-    echo "$DROPBEAR_VER" | grep -q "2019.78" || warn "Unexpected Dropbear version: $DROPBEAR_VER"
-else
-    run_with_progress "Installing Dropbear ($ARCH, distro package)" apt install -y dropbear \
-        || { err "Failed to install Dropbear."; exit 1; }
-    DROPBEAR_VER=$(dropbear -V 2>&1 || true)
-    echo "$DROPBEAR_VER" | grep -qi "dropbear" || warn "Unexpected Dropbear version: $DROPBEAR_VER"
 fi
+if (( DROPBEAR_PINNED == 0 )); then
+    run_with_progress "Installing Dropbear ($ARCH, distro package)" apt install -y dropbear \
+        || run_with_progress "Installing Dropbear (dropbear-bin)" apt install -y dropbear-bin \
+        || { err "Failed to install Dropbear."; exit 1; }
+fi
+DROPBEAR_VER=$(dropbear -V 2>&1 || true)
+echo "$DROPBEAR_VER" | grep -qi "dropbear" || { err "Dropbear binary does not run: $DROPBEAR_VER"; exit 1; }
+# The distro package may start/enable its own unit on port 22 — stop it; our unit below owns 109/143.
+systemctl stop dropbear >/dev/null 2>&1 || true
 
 mkdir -p /etc/dropbear
 [[ -f /etc/dropbear/dropbear_rsa_host_key ]] || \
+    dropbearkey -t rsa -s 2048 -f /etc/dropbear/dropbear_rsa_host_key >/dev/null 2>&1 || \
     dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key >/dev/null 2>&1
 [[ -f /etc/dropbear/dropbear_ecdsa_host_key ]] || \
     dropbearkey -t ecdsa -f /etc/dropbear/dropbear_ecdsa_host_key >/dev/null 2>&1
@@ -89,7 +100,7 @@ Description=Dropbear SSH Server
 After=network.target
 
 [Service]
-ExecStart=/usr/sbin/dropbear -E -F -p 109 -p 143 -W 65536 -b /etc/issue.net
+ExecStart=__DROPBEAR_BIN__ -E -F -p 109 -p 143 -W 65536 -b /etc/issue.net
 Restart=always
 
 [Install]
@@ -98,15 +109,25 @@ EOF
 
 # ---------- Go WebSocket services (built from internal/go, as before) ----------
 step "Building Go WebSocket services..."
-command -v go >/dev/null 2>&1 || run_with_progress "Installing Go" apt install -y golang-go || true
-cd "$BASE_DIR/internal/go" || { err "internal/go not found."; exit 1; }
-run_with_progress "Building dropbearws" go build -ldflags="-s -w" -o /usr/local/bin/dropbearws ./dropbear-ws \
-    || { err "Failed to build dropbearws."; exit 1; }
-run_with_progress "Building stunnelws" go build -ldflags="-s -w" -o /usr/local/bin/stunnelws ./stunnel-ws \
-    || { err "Failed to build stunnelws."; exit 1; }
-chmod +x /usr/local/bin/dropbearws /usr/local/bin/stunnelws
-cp "$BASE_DIR/internal/go/dropbear-ws.service" /etc/systemd/system/dropbear-ws.service
-cp "$BASE_DIR/internal/go/stunnel-ws.service" /etc/systemd/system/stunnel-ws.service
+# v2.54: the distro Go is too old on Ubuntu 20/22 and Debian 10/11 — ensure_go
+# installs an official toolchain. If the build still fails, the bundled Python
+# implementation of the same two services (same ports) is used instead, so SSH
+# WebSocket never ends up missing.
+GO_WS_OK=0
+if ensure_go && cd "$BASE_DIR/internal/go"; then
+    export HOME="${HOME:-/root}" GOFLAGS="-buildvcs=false" CGO_ENABLED=0
+    if run_with_progress "Building dropbearws" go build -ldflags="-s -w" -o /usr/local/bin/dropbearws ./dropbear-ws \
+       && run_with_progress "Building stunnelws" go build -ldflags="-s -w" -o /usr/local/bin/stunnelws ./stunnel-ws; then
+        GO_WS_OK=1
+    fi
+fi
+if (( GO_WS_OK == 1 )); then
+    chmod +x /usr/local/bin/dropbearws /usr/local/bin/stunnelws
+    cp "$BASE_DIR/internal/go/dropbear-ws.service" /etc/systemd/system/dropbear-ws.service
+    cp "$BASE_DIR/internal/go/stunnel-ws.service" /etc/systemd/system/stunnel-ws.service
+else
+    warn "Go build unavailable — using the Python WebSocket services (ws-dropbear / ws-stunnel) on the same ports."
+fi
 
 # ---------- Python WebSocket services (fallback implementation) ----------
 # Installed but NOT started by default: the Go services above already
@@ -118,35 +139,45 @@ chmod +x /usr/local/bin/ws-dropbear.py /usr/local/bin/ws-stunnel.py
 cp "$BASE_DIR/sshws/ws-dropbear.service" /etc/systemd/system/ws-dropbear.service
 cp "$BASE_DIR/sshws/ws-stunnel.service" /etc/systemd/system/ws-stunnel.service
 
+if (( GO_WS_OK == 1 )); then WS_DB_UNIT=dropbear-ws; WS_ST_UNIT=stunnel-ws; else WS_DB_UNIT=ws-dropbear; WS_ST_UNIT=ws-stunnel; fi
+DB_BIN="$(command -v dropbear 2>/dev/null || echo /usr/sbin/dropbear)"
+sed -i "s#__DROPBEAR_BIN__#$DB_BIN#" /etc/systemd/system/dropbear.service
+
 # ---------- BadVPN UDPGW (old repo's exact release file) ----------
 # amd64: the old repo ships an x86-64 binary and there is no apt
 # package for it. ARM: no official arm64 build exists, so the gateway
 # is built from the open-source BadVPN C code (ambrop72/badvpn) —
 # verified working on Oracle Ampere ARM64 (v2.21).
 step "Installing BadVPN UDPGW..."
-if [[ "$ARCH" == "amd64" ]]; then
-    download "${RELEASE_URL}/badvpn-udpgw" /usr/local/bin/badvpn-udpgw \
-        || { err "Failed to download BadVPN UDPGW."; exit 1; }
-    verify_sha256 /usr/local/bin/badvpn-udpgw "badvpn-udpgw" || exit 1
-    chmod +x /usr/local/bin/badvpn-udpgw
+# BadVPN and UDP Custom are OPTIONAL extras: a failure here must never stop
+# the core SSH services (OpenSSH / Dropbear / WebSocket) from being started.
+_install_badvpn() {
+    if [[ "$ARCH" == "amd64" ]]; then
+        download "${RELEASE_URL}/badvpn-udpgw" /usr/local/bin/badvpn-udpgw || return 1
+        verify_sha256 /usr/local/bin/badvpn-udpgw "badvpn-udpgw" || return 1
+        chmod +x /usr/local/bin/badvpn-udpgw
+        # The prebuilt binary must actually run on this OS (glibc / libs).
+        /usr/local/bin/badvpn-udpgw --help >/dev/null 2>&1 || [[ $? -ne 126 && $? -ne 127 ]] || return 1
+        return 0
+    fi
+    warn "BadVPN UDPGW has no official $ARCH build — building from source (ambrop72/badvpn)..."
+    run_with_progress "Installing BadVPN build tools" apt-get install -y cmake build-essential git || return 1
+    rm -rf /tmp/badvpn
+    git clone --depth 1 https://github.com/ambrop72/badvpn.git /tmp/badvpn || return 1
+    # CMAKE_POLICY_VERSION_MINIMUM: CMake 4.x (Debian 13 / Ubuntu 26) refuses the
+    # old cmake_minimum_required(2.8) of BadVPN without it.
+    ( cd /tmp/badvpn && mkdir -p build && cd build && \
+      cmake -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_C_FLAGS="-Wno-error" .. && \
+      make -j"$(nproc)" ) || { rm -rf /tmp/badvpn; return 1; }
+    install -m 755 /tmp/badvpn/build/udpgw/badvpn-udpgw /usr/local/bin/badvpn-udpgw || { rm -rf /tmp/badvpn; return 1; }
+    rm -rf /tmp/badvpn
+    return 0
+}
+if _install_badvpn; then
     cp "$BASE_DIR/sshws/udpgw.service" /etc/systemd/system/udpgw.service
 else
-    warn "BadVPN UDPGW has no official $ARCH build — building from source (ambrop72/badvpn)..."
-    run_with_progress "Installing BadVPN build tools" apt-get install -y cmake build-essential git \
-        || { err "Failed to install BadVPN build tools."; exit 1; }
-    rm -rf /tmp/badvpn
-    git clone --depth 1 https://github.com/ambrop72/badvpn.git /tmp/badvpn \
-        || { err "Failed to clone BadVPN source."; exit 1; }
-    # v2.48: stream the build output instead of discarding it to
-    # /dev/null — a failed ARM build used to leave no trace at all.
-    ( cd /tmp/badvpn && mkdir -p build && cd build && \
-      cmake -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 .. && \
-      make -j"$(nproc)" ) \
-        || { err "Failed to build BadVPN UDPGW."; rm -rf /tmp/badvpn; exit 1; }
-    install -m 755 /tmp/badvpn/build/udpgw/badvpn-udpgw /usr/local/bin/badvpn-udpgw \
-        || { err "Failed to install BadVPN UDPGW."; rm -rf /tmp/badvpn; exit 1; }
-    rm -rf /tmp/badvpn
-    cp "$BASE_DIR/sshws/udpgw.service" /etc/systemd/system/udpgw.service
+    warn "BadVPN UDPGW could not be installed — skipping it (SSH keeps working; re-run install/ssh.sh later to retry)."
+    rm -f /usr/local/bin/badvpn-udpgw /etc/systemd/system/udpgw.service
 fi
 
 # ---------- UDP Custom (old repo's exact release file) ----------
@@ -157,33 +188,37 @@ fi
 # because there is no official alternative. It was verified working
 # on Oracle Ampere ARM64 (v2.21). Use at your own risk.
 step "Installing UDP Custom..."
-if [[ "$ARCH" == "amd64" ]]; then
-    download "${RELEASE_URL}/udp-custom-linux-amd64" /usr/local/bin/udp-custom \
-        || { err "Failed to download UDP Custom."; exit 1; }
-    verify_sha256 /usr/local/bin/udp-custom "udp-custom-amd64" || exit 1
+_install_udp_custom() {
+    local url key soft=""
+    if [[ "$ARCH" == "amd64" ]]; then
+        url="${RELEASE_URL}/udp-custom-linux-amd64"; key="udp-custom-amd64"
+    elif [[ "$ARCH" == "arm64" ]]; then
+        warn "UDP Custom has no official $ARCH build — using third-party arm64 build (powermx/udp-custom-arm64, unverified)..."
+        url="https://raw.githubusercontent.com/powermx/udp-custom-arm64/main/udp-custom-linux-arm64"; key="udp-custom-arm64"; soft="soft"
+    else
+        warn "UDP Custom has no build for $ARCH — skipping it."
+        return 1
+    fi
+    download "$url" /usr/local/bin/udp-custom || return 1
+    verify_sha256 /usr/local/bin/udp-custom "$key" $soft || return 1
     chmod +x /usr/local/bin/udp-custom
     mkdir -p /etc/udp-custom
     cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json
     chmod 644 /etc/udp-custom/config.json
     cp "$BASE_DIR/sshws/udp-custom.service" /etc/systemd/system/udp-custom.service
-else
-    warn "UDP Custom has no official $ARCH build — using third-party arm64 build (powermx/udp-custom-arm64, unverified)..."
-    download "https://raw.githubusercontent.com/powermx/udp-custom-arm64/main/udp-custom-linux-arm64" /usr/local/bin/udp-custom \
-        || { err "Failed to download UDP Custom (arm64)."; exit 1; }
-    verify_sha256 /usr/local/bin/udp-custom "udp-custom-arm64" || exit 1
-    chmod +x /usr/local/bin/udp-custom
-    mkdir -p /etc/udp-custom
-    cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json
-    chmod 644 /etc/udp-custom/config.json
-    cp "$BASE_DIR/sshws/udp-custom.service" /etc/systemd/system/udp-custom.service
+}
+if ! _install_udp_custom; then
+    warn "UDP Custom could not be installed — skipping it (SSH keeps working)."
+    rm -f /usr/local/bin/udp-custom /etc/systemd/system/udp-custom.service
 fi
 
 # ---------- permissions (644: services must be able to read them) ----------
 # udpgw / udp-custom service files are installed on every arch now
 # (amd64 from the old repo, ARM from source / third-party build).
-chmod 644 /etc/systemd/system/dropbear.service /etc/systemd/system/dropbear-ws.service \
-          /etc/systemd/system/stunnel-ws.service /etc/systemd/system/ws-dropbear.service \
+chmod 644 /etc/systemd/system/dropbear.service /etc/systemd/system/ws-dropbear.service \
           /etc/systemd/system/ws-stunnel.service
+[[ -f /etc/systemd/system/dropbear-ws.service ]] && chmod 644 /etc/systemd/system/dropbear-ws.service
+[[ -f /etc/systemd/system/stunnel-ws.service ]] && chmod 644 /etc/systemd/system/stunnel-ws.service
 [[ -f /etc/systemd/system/udpgw.service ]] && chmod 644 /etc/systemd/system/udpgw.service
 [[ -f /etc/systemd/system/udp-custom.service ]] && chmod 644 /etc/systemd/system/udp-custom.service
 
@@ -227,7 +262,7 @@ chmod +x /etc/profile.d/vpn-limit.sh
 
 # ---------- start services ----------
 # udpgw / udp-custom are installed on every arch now.
-SSH_SERVICES=(ssh dropbear dropbear-ws stunnel-ws)
+SSH_SERVICES=(ssh dropbear "$WS_DB_UNIT" "$WS_ST_UNIT")
 [[ -f /etc/systemd/system/udpgw.service ]] && SSH_SERVICES+=(udpgw)
 [[ -f /etc/systemd/system/udp-custom.service ]] && SSH_SERVICES+=(udp-custom)
 systemctl daemon-reload
@@ -250,12 +285,17 @@ _chk_listen() { # $1=unit $2=ss flags $3=pattern
     ss "$2" 2>/dev/null | grep -qE "$3" && return 0
     systemctl restart "$1" >/dev/null 2>&1 || true
     sleep 2
-    ss "$2" 2>/dev/null | grep -qE "$3" || _SSH_FAILED="$_SSH_FAILED $1"
+    ss "$2" 2>/dev/null | grep -qE "$3" && return 0
+    # udpgw / udp-custom are optional extras: warn, but never fail the module.
+    case "$1" in
+        udpgw|udp-custom) warn "Optional service $1 is not listening — check 'systemctl status $1'." ;;
+        *) _SSH_FAILED="$_SSH_FAILED $1" ;;
+    esac
 }
 _chk_listen ssh -tln ':22 '
 _chk_listen dropbear -tln ':109 '
-_chk_listen dropbear-ws -tln '127.0.0.1:2082'
-_chk_listen stunnel-ws -tln '127.0.0.1:2096'
+_chk_listen "$WS_DB_UNIT" -tln '127.0.0.1:2082'
+_chk_listen "$WS_ST_UNIT" -tln '127.0.0.1:2096'
 _chk_listen udpgw -uln ':7300 '
 _chk_listen udp-custom -uln ':36712 '
 if [[ -n "$_SSH_FAILED" ]]; then
@@ -266,7 +306,7 @@ fi
 # v2.52: hold the pinned amd64 .deb versions ONLY on amd64. On ARM
 # Dropbear comes from the distro (apt), and holding it there blocked
 # its security updates.
-if [[ "$ARCH" == "amd64" ]]; then
+if (( DROPBEAR_PINNED == 1 )); then
     apt-mark hold dropbear dropbear-bin >/dev/null 2>&1 || true
 fi
 

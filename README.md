@@ -51,6 +51,16 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.54 — portability + self-healing
+
+- **Supported systems:** Ubuntu 20.04 → 26.04 and Debian 10 → 13+, on amd64, arm64 (Oracle Ampere) and armv7. Anything else is refused up front (override: `AUTOVPN_ALLOW_UNSUPPORTED=1`).
+- **Certificate never kills the install:** Let's Encrypt (retries) → ZeroSSL → self-signed stand-in. Every service that reads `/etc/xray/cert.crt` still starts; fix DNS/port 80 then run `tools/cert-renew.sh --force`.
+- **nginx compatibility:** the site template is converted to the right `http2` syntax for the installed nginx (`http2 on;` only exists in nginx ≥ 1.25.1), IPv6 listens are dropped on hosts without IPv6, and the HAProxy port-move now matches both syntaxes.
+- **OS firewall opened:** Oracle's default iptables REJECT rule no longer blocks 80/443 and the VPN ports (ufw / firewalld handled too).
+- **apt hardened:** waits for the unattended-upgrades lock, retries, repairs dpkg, EOL Debian → archive.debian.org, and installs packages one by one when a single package is missing on that release.
+- **Go ≥ 1.21 toolchain** is installed from go.dev when the distro Go is too old (SlowDNS, SSH WebSocket); SSH WebSocket falls back to the bundled Python services if the build fails.
+- **Self-healing:** every module is retried up to 3 times with an environment repair in between; at the end `heal_services` restarts any service that is down and re-runs its installer module if a restart is not enough. Optional extras (BadVPN, UDP Custom) can no longer block the core SSH services. Unsupported-on-this-CPU modules (e.g. Mieru on armv7) are skipped, not failed.
+
 ## v2.53 — new in this version
 
 - **SSH accounts visible again (v2.52 regression fixed)**: v2.52 made `list_users ssh` count ONLY users with an ssh-protocol JSON record in `/etc/vpn/users/`, so a real SSH login account with no record (e.g. `abdelrahman` on Oracle) vanished from the SSH menu, the main-menu TOTAL and the panel Users page. `lib.sh` now restores the system-account fallback, but narrowly: only UID ≥ 1000 accounts with a login shell AND a set (non-locked) password in `/etc/shadow`, excluding known non-VPN accounts (`root`, `ubuntu`, `opc`, `mita`, `nobody`), and skipping users already listed from an ssh record — so the cloud default user is no longer counted as a VPN user (the thing v2.52 was guarding against). A user whose record is another protocol (e.g. tuic) is still listed as SSH if they can log in via SSH. Note: `abdoo` was deleted from Oracle on 2026-12-03 (by `userdel`); any client config still using `abdoo` will fail auth — use `abdelrahman`.

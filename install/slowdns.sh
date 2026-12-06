@@ -21,7 +21,7 @@ source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing SlowDNS (DNSTT)..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
-run_with_progress "Installing SlowDNS dependencies" apt install -y golang-go git iptables \
+run_with_progress "Installing SlowDNS dependencies" apt install -y git iptables \
     || warn "Some SlowDNS dependencies failed to install."
 
 mkdir -p /etc/vpn /etc/slowdns
@@ -44,12 +44,21 @@ warn "SlowDNS needs an NS record at your DNS provider: $NS_DOMAIN NS -> $(cat /r
 if ! command -v dnstt-server >/dev/null 2>&1 && [[ ! -x /usr/local/bin/dnstt-server ]]; then
     step "Building DNSTT from Bam Software git source..."
     rm -rf /tmp/dnstt
-    if run_with_progress "Cloning DNSTT" git clone https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt; then
+    ensure_go || warn "No usable Go toolchain — the DNSTT build will probably fail."
+    export HOME="${HOME:-/root}" GOFLAGS="-buildvcs=false"
+    _cloned=0
+    for _try in 1 2 3; do
+        rm -rf /tmp/dnstt
+        if run_with_progress "Cloning DNSTT (try $_try/3)" git clone --depth 1 https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt; then _cloned=1; break; fi
+        sleep 5
+    done
+    if (( _cloned == 1 )); then
         cd /tmp/dnstt || exit 1
-        run_with_progress "Building DNSTT" bash -c 'go build -o /usr/local/bin/dnstt-server ./dnstt-server 2>/dev/null || go build -o /usr/local/bin/dnstt-server ./cmd/dnstt-server 2>/dev/null' \
+        # Build errors are shown (they used to be sent to /dev/null).
+        run_with_progress "Building DNSTT" bash -c 'go build -o /usr/local/bin/dnstt-server ./dnstt-server || go build -o /usr/local/bin/dnstt-server ./cmd/dnstt-server' \
             || warn "DNSTT build failed — SlowDNS will not start."
         chmod +x /usr/local/bin/dnstt-server 2>/dev/null || true
-        rm -rf /tmp/dnstt
+        cd / && rm -rf /tmp/dnstt
     else
         warn "Could not clone the DNSTT git source — SlowDNS will not start."
     fi

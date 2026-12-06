@@ -7,6 +7,9 @@
 # ==========================================================
 
 COPYRIGHT_LINE="Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+# Ubuntu 22.04+ ships needrestart, which opens a TUI dialog after apt and hangs an
+# unattended install. Make it automatic / silent.
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1 UCF_FORCE_CONFFOLD=1
 REPO_URL="https://github.com/PacketBreaker/AutoVPN-Pro"
 REPO_DIR="/root/AutoVPN-Pro"
 
@@ -52,7 +55,7 @@ err()  { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 # from /dev/null no read can ever block or stop the install.
 INSTALL_LOG="${INSTALL_LOG:-/root/log-install.txt}"
 AUTOVPN_APT_TIMEOUT="${AUTOVPN_APT_TIMEOUT:-900}"
-run_with_progress() {
+_run_with_progress_once() {
     local label="$1"; shift
     local tmp start rc cmd_timeout=0
     tmp="$(mktemp)"
@@ -111,6 +114,58 @@ run_with_progress() {
     return "$rc"
 }
 
+# run_with_progress LABEL CMD... — resilient wrapper (v2.54).
+# Non-apt commands run once, exactly as before. apt/apt-get/dpkg commands:
+#  1. wait for the dpkg lock (unattended-upgrades / cloud-init on first boot)
+#  2. `apt update` failing on an EOL Debian release -> switch to archive.debian.org
+#  3. any other failure -> dpkg --configure -a / apt -f install, then retry
+#  4. `apt install a b c` still failing -> install each package on its own and
+#     skip the ones this OS release does not have (one missing package used to
+#     abort the whole transaction, e.g. resolvconf / libtomcrypt1 on newer
+#     releases, and with it every package in the same command).
+run_with_progress() {
+    local label="$1"; shift
+    local is_apt=0 rc a
+    local -a pkgs=() failed=() skipped=()
+    case "${1:-}" in apt|apt-get|dpkg) is_apt=1 ;; esac
+    if (( is_apt == 0 )); then
+        _run_with_progress_once "$label" "$@"
+        return $?
+    fi
+    apt_wait_lock || true
+    _run_with_progress_once "$label" "$@"; rc=$?
+    (( rc == 0 )) && return 0
+    if [[ "${1:-}" != dpkg && "${2:-}" == update ]]; then
+        if fix_apt_sources; then
+            _run_with_progress_once "$label (archive mirror)" "$@"; rc=$?
+        fi
+        if (( rc != 0 )); then
+            sleep 5
+            _run_with_progress_once "$label (retry)" "$@"; rc=$?
+        fi
+        return $rc
+    fi
+    warn "$label failed — repairing dpkg/apt and retrying..."
+    repair_environment
+    _run_with_progress_once "$label (retry)" "$@"; rc=$?
+    (( rc == 0 )) && return 0
+    if [[ "${1:-}" != dpkg && "${2:-}" == install ]]; then
+        for a in "${@:3}"; do [[ "$a" == -* ]] || pkgs+=("$a"); done
+        if (( ${#pkgs[@]} > 1 )); then
+            warn "Installing the packages one by one to isolate the failure..."
+            for a in "${pkgs[@]}"; do
+                if ! pkg_has_candidate "$a"; then skipped+=("$a"); continue; fi
+                apt_wait_lock || true
+                _run_with_progress_once "  $a" "$1" install -y "$a" || failed+=("$a")
+            done
+            (( ${#skipped[@]} )) && warn "Not available on this OS release (skipped): ${skipped[*]}"
+            if (( ${#failed[@]} == 0 )); then return 0; fi
+            warn "Could not install: ${failed[*]}"
+        fi
+    fi
+    return $rc
+}
+
 # ---------- copyright protection ----------
 # verify_copyright FILE — if the copyright line is missing or altered,
 # restore it (prepend it) and warn. Called by setup.sh for every
@@ -128,11 +183,23 @@ verify_copyright() {
 # ---------- architecture ----------
 # detect_arch -> amd64 | arm64 | armv7 (used to pick matching binaries)
 detect_arch() {
-    case "$(uname -m)" in
-        x86_64|amd64)   echo "amd64" ;;
-        aarch64|arm64)  echo "arm64" ;;
-        armv7l|armv7*)  echo "armv7" ;;
-        *)              err "Unsupported architecture: $(uname -m) — AutoVPN-Pro needs x86_64, aarch64 or armv7." >&2; exit 1 ;;
+    # The dpkg architecture is what packages/binaries must match (a 64-bit
+    # kernel can run a 32-bit userland). Never `exit` here: callers capture
+    # this with $(...), where exit only ends the subshell. Prints "unknown"
+    # for unsupported CPUs; setup.sh refuses to continue on that.
+    local deb="" m
+    command -v dpkg >/dev/null 2>&1 && deb="$(dpkg --print-architecture 2>/dev/null)"
+    case "$deb" in
+        amd64) echo "amd64"; return 0 ;;
+        arm64) echo "arm64"; return 0 ;;
+        armhf) echo "armv7"; return 0 ;;
+    esac
+    m="$(uname -m)"
+    case "$m" in
+        x86_64|amd64)            echo "amd64" ;;
+        aarch64|arm64)           echo "arm64" ;;
+        armv7*|armv8l|armhf)     echo "armv7" ;;
+        *) err "Unsupported architecture: $m (supported: x86_64, aarch64, armv7)."; echo "unknown"; return 1 ;;
     esac
 }
 
@@ -184,12 +251,19 @@ valid_domain() {
     [[ "$1" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]
 }
 
+# normalize_domain STR -> lower-case host: strips spaces, http(s)://, paths, ports
+# and a trailing dot (users paste URLs and mixed-case names; valid_domain is
+# strictly lower-case).
+normalize_domain() {
+    printf '%s' "$1" | tr -d '[:space:]' | tr 'A-Z' 'a-z' | sed -E 's#^[a-z]+://##; s#/.*$##; s#:[0-9]+$##; s#\.$##'
+}
+
 # setup_domain -> prints ONLY the domain on stdout; all logs to stderr.
 # Reads /root/domain if present, otherwise asks the user.
 setup_domain() {
     local domain=""
     if [[ -s /root/domain ]]; then
-        domain=$(tr -d '[:space:]' < /root/domain)
+        domain=$(normalize_domain "$(cat /root/domain)")
         step "Using saved domain: $domain"
     fi
     while [[ -z "$domain" ]]; do
@@ -199,7 +273,7 @@ setup_domain() {
             err "No domain given and no terminal to ask on (stdin is closed). Write the domain to /root/domain and re-run."
             return 1
         fi
-        domain=$(printf '%s' "$domain" | tr -d '[:space:]')
+        domain=$(normalize_domain "$domain")
         [[ -z "$domain" ]] && err "Domain must not be empty."
     done
     if ! valid_domain "$domain"; then
@@ -319,6 +393,7 @@ install_state_set() {  # install_state_set KEY DONE|FAILED — atomic
 # one "Skipped (already installed)" line — the [N/total] counter
 # still advances so the numbering stays aligned with the full list.
 FAILED_MODULES=()
+SKIPPED_MODULES=()
 MODULE_DONE=0
 MODULE_TOTAL=0
 run_module() {
@@ -346,11 +421,32 @@ run_module() {
     # Modules are always run via bash, so -f (not -x) is the right check:
     # a repo checkout may lose the exec bit and -x would skip every module.
     if [[ -f "$script" ]]; then
-        if bash "$script"; then
+        # v2.54: up to 3 attempts. Between attempts the environment is repaired
+        # (dpkg/apt lock + half-configured packages, systemd reload) so a
+        # transient mirror error / apt lock / flaky download does not leave the
+        # module FAILED. Exit code 3 = "not supported on this server" (e.g.
+        # Mieru on armv7): recorded SKIPPED, not retried, not counted as failed.
+        local attempt=1 max_attempts="${AUTOVPN_MODULE_ATTEMPTS:-3}" rc=0
+        while :; do
+            bash "$script"; rc=$?
+            (( rc == 0 || rc == 3 )) && break
+            if (( attempt >= max_attempts )); then break; fi
+            warn "$name failed (attempt $attempt/$max_attempts) — repairing the environment and retrying in 10s..."
+            repair_environment
+            sleep 10
+            attempt=$(( attempt + 1 ))
+            export AUTOVPN_RETRY=1
+        done
+        unset AUTOVPN_RETRY
+        if (( rc == 0 )); then
             printf '\033[1;38;5;48m✔ %s installed.\033[0m\n' "$name" >&2
             install_state_set "$key" DONE
+        elif (( rc == 3 )); then
+            warn "$name is not supported on this server (see the message above) — skipped."
+            SKIPPED_MODULES+=("$name")
+            install_state_set "$key" SKIPPED
         else
-            warn "$name failed; continuing with the rest of the install."
+            warn "$name failed after $max_attempts attempts; continuing with the rest of the install."
             FAILED_MODULES+=("$name")
             install_state_set "$key" FAILED
         fi
@@ -391,8 +487,13 @@ CHECKSUMS_FILE=""
 for _cf in "${SCRIPT_DIR:-}/install/checksums.sha256" "/etc/autoscriptvpn/install/checksums.sha256" "/root/AutoVPN-Pro/install/checksums.sha256"; do
     [[ -f "$_cf" ]] && { CHECKSUMS_FILE="$_cf"; break; }
 done
+# verify_sha256 FILE KEY [soft] — "soft" is for binaries downloaded from a FLOATING
+# url (releases/latest, a git branch): upstream may legitimately publish a new
+# build, so a hash mismatch warns instead of aborting the install (the old
+# behaviour broke ZiVPN / UDP Custom on ARM whenever upstream updated). Set
+# AUTOVPN_STRICT_CHECKSUMS=1 to make soft checks fatal again.
 verify_sha256() {
-    local file="$1" key="$2" want="" got=""
+    local file="$1" key="$2" soft="${3:-}" want="" got=""
     [[ -f "$file" ]] || { err "Cannot verify $key: file $file is missing."; return 1; }
     if [[ -n "$CHECKSUMS_FILE" ]]; then
         if grep -qE "^TODO[[:space:]]+$key([[:space:]]|$)" "$CHECKSUMS_FILE" 2>/dev/null; then
@@ -408,6 +509,10 @@ verify_sha256() {
     got=$(sha256sum "$file" 2>/dev/null | awk '{print $1}')
     if [[ "$got" == "$want" ]]; then
         step "SHA-256 verified for $key."
+        return 0
+    fi
+    if [[ "$soft" == "soft" && "${AUTOVPN_STRICT_CHECKSUMS:-0}" != "1" ]]; then
+        warn "SHA-256 differs for $key (floating upstream URL, newer build?) — expected $want, got ${got:-?}. Installing it anyway."
         return 0
     fi
     err "SHA-256 MISMATCH for $key: expected $want, got ${got:-?}. Refusing to install an unverified binary."
@@ -536,4 +641,488 @@ enable_service() {  # enable_service NAME
     printf '\033[1;38;5;203m✗ OFFLINE\033[0m\n' >&2
     warn "Service $1 is not active after 10s — check 'systemctl status $1'."
     return 1
+}
+
+# ==========================================================
+#  v2.54 — portability + self-healing layer
+#  Everything below exists so the SAME installer works on
+#  Ubuntu 20.04 -> 26.04, Debian 10 -> 13+, and on amd64 /
+#  arm64 / armv7 (Hostinger, Oracle Ampere ARM, any KVM VPS),
+#  and so a failed step repairs itself instead of killing the
+#  whole install.  Helpers never `exit` — they return a status.
+# ==========================================================
+
+# ---------- OS detection ----------
+OS_ID=""; OS_VER=""; OS_CODENAME=""; OS_MAJOR=0; OS_LIKE=""
+detect_os() {
+    OS_ID=""; OS_VER=""; OS_CODENAME=""; OS_MAJOR=0; OS_LIKE=""
+    if [[ -r /etc/os-release ]]; then
+        OS_ID="$(. /etc/os-release 2>/dev/null; printf '%s' "${ID:-}")"
+        OS_VER="$(. /etc/os-release 2>/dev/null; printf '%s' "${VERSION_ID:-}")"
+        OS_CODENAME="$(. /etc/os-release 2>/dev/null; printf '%s' "${VERSION_CODENAME:-}")"
+        OS_LIKE="$(. /etc/os-release 2>/dev/null; printf '%s' "${ID_LIKE:-}")"
+    fi
+    OS_MAJOR="${OS_VER%%.*}"
+    [[ "$OS_MAJOR" =~ ^[0-9]+$ ]] || OS_MAJOR=0
+}
+
+# check_os_supported -> 0 supported (or tolerated), 1 refused.
+# Supported: Ubuntu 20.04 -> 26.04 and Debian 10 and newer.
+# Newer-than-tested releases only warn. AUTOVPN_ALLOW_UNSUPPORTED=1
+# turns a refusal into a warning.
+check_os_supported() {
+    detect_os
+    command -v apt-get >/dev/null 2>&1 || { err "apt-get not found — AutoVPN-Pro supports Ubuntu 20.04-26.04 and Debian 10+ only."; return 1; }
+    local bad=0
+    case "$OS_ID" in
+        ubuntu)
+            if (( OS_MAJOR < 20 )); then bad=1
+            elif (( OS_MAJOR > 26 )); then warn "Ubuntu $OS_VER is newer than the tested range (20.04-26.04) — continuing."
+            fi ;;
+        debian)
+            if (( OS_MAJOR > 0 && OS_MAJOR < 10 )); then bad=1; fi ;;
+        *)
+            if [[ "$OS_LIKE" == *debian* || "$OS_LIKE" == *ubuntu* ]]; then
+                warn "$OS_ID is a Debian/Ubuntu derivative — continuing (not officially tested)."
+            else
+                bad=1
+            fi ;;
+    esac
+    if (( bad )); then
+        if [[ "${AUTOVPN_ALLOW_UNSUPPORTED:-0}" == "1" ]]; then
+            warn "Unsupported OS ($OS_ID $OS_VER) — continuing because AUTOVPN_ALLOW_UNSUPPORTED=1."
+            return 0
+        fi
+        err "Unsupported OS: ${OS_ID:-unknown} ${OS_VER:-?}. Supported: Ubuntu 20.04-26.04, Debian 10+. (Override: AUTOVPN_ALLOW_UNSUPPORTED=1)"
+        return 1
+    fi
+    return 0
+}
+
+# ---------- apt robustness ----------
+# Fresh Ubuntu/Debian VPS images run unattended-upgrades / cloud-init
+# on first boot and hold the dpkg lock for minutes; a plain apt call
+# then fails with "Could not get lock". Wait for it.
+apt_wait_lock() {
+    local waited=0 max="${AUTOVPN_APT_LOCK_WAIT:-600}" busy
+    while :; do
+        busy=0
+        pgrep -x apt >/dev/null 2>&1 && busy=1
+        pgrep -x apt-get >/dev/null 2>&1 && busy=1
+        pgrep -x dpkg >/dev/null 2>&1 && busy=1
+        pgrep -x aptitude >/dev/null 2>&1 && busy=1
+        pgrep -f unattended-upgrade >/dev/null 2>&1 && busy=1
+        if (( busy == 0 )) && command -v fuser >/dev/null 2>&1; then
+            fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1 && busy=1
+        fi
+        (( busy == 0 )) && return 0
+        (( waited == 0 )) && warn "Another package manager (unattended-upgrades / cloud-init) is running — waiting for it to finish..."
+        if (( waited >= max )); then
+            warn "Still locked after ${max}s — continuing anyway."
+            return 1
+        fi
+        sleep 5; waited=$(( waited + 5 ))
+    done
+}
+
+# fix_apt_sources — EOL Debian releases (10/buster, 11/bullseye...) are
+# removed from deb.debian.org and security.debian.org; `apt update`
+# then fails with 404 / "no longer has a Release file". Point them at
+# archive.debian.org. Returns 0 when something was changed.
+fix_apt_sources() {
+    detect_os
+    [[ "$OS_ID" == "debian" ]] || return 1
+    case "$OS_CODENAME" in buster|stretch|jessie|bullseye) ;; *) return 1 ;; esac
+    local changed=0 f
+    for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
+        [[ -f "$f" ]] || continue
+        if grep -Eq 'debian\.org|deb\.debian' "$f" && grep -Ev 'archive\.debian\.org' "$f" | grep -Eq 'debian\.org'; then
+            cp -n "$f" "$f.autovpn-orig" 2>/dev/null || true
+            sed -i -E \
+                -e '/archive\.debian\.org/!s#https?://security\.debian\.org(/debian-security)?/?#http://archive.debian.org/debian-security/#g' \
+                -e '/archive\.debian\.org/!s#https?://[A-Za-z0-9.-]*debian\.org/debian/?#http://archive.debian.org/debian/#g' \
+                "$f"
+            changed=1
+        fi
+    done
+    if (( changed )); then
+        mkdir -p /etc/apt/apt.conf.d
+        printf 'Acquire::Check-Valid-Until "false";\n' > /etc/apt/apt.conf.d/98-autovpn-eol
+        warn "Debian $OS_VER ($OS_CODENAME) is end-of-life — apt sources switched to archive.debian.org."
+        return 0
+    fi
+    return 1
+}
+
+# repair_environment — safe to call any time; fixes the usual reasons an
+# apt/dpkg step fails half way (interrupted dpkg, broken deps, stuck units).
+repair_environment() {
+    apt_wait_lock || true
+    DEBIAN_FRONTEND=noninteractive dpkg --configure -a --force-confdef --force-confold </dev/null >/dev/null 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive apt-get -f install -y </dev/null >/dev/null 2>&1 || true
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    local avail_mb
+    avail_mb=$(df -Pm / 2>/dev/null | awk 'NR==2{print $4}')
+    if [[ "$avail_mb" =~ ^[0-9]+$ ]] && (( avail_mb < 300 )); then
+        warn "Only ${avail_mb}MB free on / — installs may fail. Free some space (apt-get clean; journalctl --vacuum-size=50M)."
+        apt-get clean >/dev/null 2>&1 || true
+    fi
+}
+
+# pkg_has_candidate PKG -> 0 when apt knows an installable version.
+pkg_has_candidate() {
+    local c
+    c="$(apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/{print $2}')"
+    [[ -n "$c" && "$c" != "(none)" ]]
+}
+
+# ---------- network / system facts ----------
+default_iface() {
+    local i
+    i="$(ip -4 route show default 2>/dev/null | awk '{for(k=1;k<=NF;k++) if($k=="dev"){print $(k+1); exit}}')"
+    [[ -n "$i" ]] || i="$(ip -6 route show default 2>/dev/null | awk '{for(k=1;k<=NF;k++) if($k=="dev"){print $(k+1); exit}}')"
+    printf '%s' "$i"
+}
+
+public_ip() {
+    local u ip
+    for u in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com https://ipv4.icanhazip.com; do
+        ip="$(curl -4 -fsS --max-time 8 "$u" 2>/dev/null | tr -d '[:space:]')"
+        [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && { printf '%s' "$ip"; return 0; }
+    done
+    return 1
+}
+
+resolve_ipv4() { getent ahostsv4 "$1" 2>/dev/null | awk 'NR==1{print $1}'; }
+
+# domain_dns_check DOMAIN — warns (never fails the install) when the
+# domain does not point at this server: the #1 reason Let's Encrypt fails.
+domain_dns_check() {
+    local d="$1" dnsip pubip
+    dnsip="$(resolve_ipv4 "$d")"
+    pubip="$(public_ip || true)"
+    if [[ -z "$dnsip" ]]; then
+        warn "DNS: '$d' does not resolve yet. Create an A record -> ${pubip:-the server public IP} (DNS only / grey cloud)."
+        return 1
+    fi
+    if [[ -n "$pubip" && "$dnsip" != "$pubip" ]]; then
+        warn "DNS: '$d' resolves to $dnsip but this server is $pubip. If it is behind Cloudflare, switch the record to 'DNS only' (grey cloud) — otherwise Let's Encrypt validation can fail."
+        return 1
+    fi
+    ok "DNS: $d -> $dnsip (matches this server)."
+    return 0
+}
+
+ipv6_available() { [[ -r /proc/net/if_inet6 ]] && [[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 0)" != "1" ]]; }
+
+nginx_version_num() {  # -> e.g. 1018001 for 1.18.1 (0 when unknown)
+    local v
+    v="$(nginx -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
+    [[ -n "$v" ]] || { echo 0; return; }
+    awk -F. '{printf "%d", $1*1000000 + $2*1000 + $3}' <<<"$v"
+}
+
+# nginx_site_compat FILE — make a generated nginx site valid on EVERY
+# nginx we may meet:
+#  * nginx < 1.25.1 has no `http2 on;` directive (Ubuntu 20.04/22.04,
+#    Debian 10-12 ship 1.14-1.22) -> `nginx -t` fails. Fold it into
+#    `listen ... ssl http2;` there.
+#  * nginx >= 1.25.1 deprecates `listen ... http2`; use `http2 on;`.
+#  * hosts with IPv6 disabled cannot bind `listen [::]:...` -> drop them.
+nginx_site_compat() {
+    local f="${1:-/etc/nginx/conf.d/xray.conf}" ver
+    [[ -f "$f" ]] || return 0
+    ver="$(nginx_version_num)"
+    if (( ver > 0 && ver < 1025001 )); then
+        sed -i -E '/^[[:space:]]*http2[[:space:]]+on;[[:space:]]*$/d' "$f"
+        sed -i -E '/listen[^;]*443[^;]*ssl/{/http2/!s/ssl;/ssl http2;/}' "$f"
+    else
+        if ! grep -Eq '^[[:space:]]*http2[[:space:]]+on;' "$f" && grep -Eq 'listen[^;]*ssl[[:space:]]+http2;' "$f"; then
+            sed -i -E 's/(listen[^;]*ssl)[[:space:]]+http2;/\1;/' "$f"
+            sed -i -E '0,/(listen[^;]*443[^;]*ssl;)/s//\1\n    http2 on;/' "$f"
+        else
+            sed -i -E 's/(listen[^;]*ssl)[[:space:]]+http2;/\1;/' "$f"
+        fi
+    fi
+    if ! ipv6_available; then
+        sed -i -E '/^[[:space:]]*listen[[:space:]]+\[[^]]*\]/d' "$f"
+        [[ -f /etc/nginx/conf.d/default.conf ]] && sed -i -E '/^[[:space:]]*listen[[:space:]]+\[[^]]*\]/d' /etc/nginx/conf.d/default.conf
+    fi
+}
+
+# free_web_ports — stop other web servers that squat on 80/443
+# (Apache on Hostinger "LAMP" images, Caddy, lighttpd...).
+free_web_ports() {
+    local svc
+    for svc in apache2 httpd caddy lighttpd; do
+        if systemctl is-active --quiet "$svc" 2>/dev/null; then
+            warn "$svc is using port 80/443 — stopping and disabling it (nginx needs them)."
+            systemctl stop "$svc" >/dev/null 2>&1 || true
+            systemctl disable "$svc" >/dev/null 2>&1 || true
+        fi
+    done
+}
+
+# ensure_swap — Go builds / BadVPN builds get OOM-killed on 512MB-1GB VPSes.
+ensure_swap() {
+    local mem_kb swap_kb f=/swapfile-autovpn
+    mem_kb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null); swap_kb=$(awk '/^SwapTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+    [[ "$mem_kb" =~ ^[0-9]+$ && "$swap_kb" =~ ^[0-9]+$ ]] || return 0
+    (( mem_kb < 1500000 && swap_kb < 500000 )) || return 0
+    if [[ ! -f "$f" ]]; then
+        fallocate -l 1G "$f" 2>/dev/null || dd if=/dev/zero of="$f" bs=1M count=1024 status=none 2>/dev/null || return 0
+        chmod 600 "$f"; mkswap "$f" >/dev/null 2>&1 || { rm -f "$f"; return 0; }
+    fi
+    swapon "$f" >/dev/null 2>&1 && step "Low memory (${mem_kb}kB): temporary 1GB swap enabled for builds." || true
+}
+
+# ---------- firewall (OS level) ----------
+# Oracle Cloud Ubuntu images ship iptables rules that REJECT everything
+# except SSH — port 80 is closed, so Let's Encrypt validation (and every
+# service) fails even though the cloud security list is open. Insert
+# ACCEPT rules at the TOP of INPUT. Packets are seen AFTER the project's
+# nat REDIRECT/DNAT, so the post-NAT ports are listed too.
+open_firewall_ports() {
+    local tcp="22 80 443 109 143 8443 9443" udp="53 5300 1194 51820 5667 36712 443 500 4500 8443 9443 16491 16492 16493" p
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status: active'; then
+        for p in $tcp; do ufw allow "$p/tcp" >/dev/null 2>&1 || true; done
+        for p in $udp; do ufw allow "$p/udp" >/dev/null 2>&1 || true; done
+        ufw allow proto esp from any to any >/dev/null 2>&1 || true
+    fi
+    if systemctl is-active --quiet firewalld 2>/dev/null && command -v firewall-cmd >/dev/null 2>&1; then
+        for p in $tcp; do firewall-cmd --permanent --add-port="$p/tcp" >/dev/null 2>&1 || true; done
+        for p in $udp; do firewall-cmd --permanent --add-port="$p/udp" >/dev/null 2>&1 || true; done
+        firewall-cmd --reload >/dev/null 2>&1 || true
+    fi
+    local ipt
+    for ipt in iptables ip6tables; do
+        command -v "$ipt" >/dev/null 2>&1 || continue
+        for p in $tcp; do
+            "$ipt" -C INPUT -p tcp --dport "$p" -j ACCEPT 2>/dev/null || "$ipt" -I INPUT 1 -p tcp --dport "$p" -j ACCEPT 2>/dev/null || true
+        done
+        for p in $udp; do
+            "$ipt" -C INPUT -p udp --dport "$p" -j ACCEPT 2>/dev/null || "$ipt" -I INPUT 1 -p udp --dport "$p" -j ACCEPT 2>/dev/null || true
+        done
+        "$ipt" -C INPUT -p esp -j ACCEPT 2>/dev/null || "$ipt" -I INPUT 1 -p esp -j ACCEPT 2>/dev/null || true
+    done
+    command -v netfilter-persistent >/dev/null 2>&1 && netfilter-persistent save >/dev/null 2>&1 || true
+}
+
+# ---------- Go toolchain ----------
+# Distro Go is far too old on the older releases (Ubuntu 20.04: 1.13,
+# 22.04: 1.18, Debian 10: 1.11, 11: 1.15) and the project needs >= 1.21.
+# ensure_go installs an official toolchain from go.dev into /usr/local/go
+# for the right CPU, falling back to the distro package.
+GO_MIN_MINOR=21
+_go_ok() {
+    local g="$1" v
+    [[ -x "$g" ]] || return 1
+    v="$("$g" version 2>/dev/null | grep -oE 'go1\.[0-9]+' | head -n1 | cut -d. -f2)"
+    [[ "$v" =~ ^[0-9]+$ ]] && (( v >= GO_MIN_MINOR ))
+}
+ensure_go() {
+    local g
+    for g in /usr/local/go/bin/go "$(command -v go 2>/dev/null)"; do
+        [[ -n "$g" ]] && _go_ok "$g" && { export PATH="$(dirname "$g"):$PATH"; export HOME="${HOME:-/root}"; return 0; }
+    done
+    local arch garch ver tgz
+    arch="$(detect_arch)"
+    case "$arch" in amd64) garch=amd64 ;; arm64) garch=arm64 ;; armv7) garch=armv6l ;; *) garch="" ;; esac
+    if [[ -n "$garch" ]]; then
+        ver="$(curl -fsSL --max-time 15 'https://go.dev/VERSION?m=text' 2>/dev/null | head -n1 | tr -d '[:space:]')"
+        [[ "$ver" =~ ^go1\.[0-9]+(\.[0-9]+)?$ ]] || ver="go1.22.12"
+        tgz="/tmp/${ver}.linux-${garch}.tar.gz"
+        step "Installing Go toolchain $ver ($garch) — the distro Go is too old..."
+        if download "https://go.dev/dl/${ver}.linux-${garch}.tar.gz" "$tgz" \
+           || download "https://dl.google.com/go/${ver}.linux-${garch}.tar.gz" "$tgz" \
+           || { ver="go1.22.12"; tgz="/tmp/${ver}.linux-${garch}.tar.gz"; download "https://go.dev/dl/${ver}.linux-${garch}.tar.gz" "$tgz"; }; then
+            rm -rf /usr/local/go
+            if tar -C /usr/local -xzf "$tgz" 2>/dev/null; then
+                rm -f "$tgz"
+                ln -sf /usr/local/go/bin/go /usr/local/bin/go
+                ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+                export PATH="/usr/local/go/bin:$PATH"
+                _go_ok /usr/local/go/bin/go && return 0
+            fi
+            rm -f "$tgz"
+        fi
+        warn "Could not install the official Go toolchain — trying the distro package."
+    fi
+    run_with_progress "Installing Go (distro package)" apt-get install -y golang-go || true
+    g="$(command -v go 2>/dev/null)"
+    if [[ -n "$g" ]]; then
+        _go_ok "$g" || warn "Distro Go is older than 1.$GO_MIN_MINOR — the build may fail."
+        return 0
+    fi
+    return 1
+}
+
+# ---------- certificates ----------
+# install_acme — pinned acme.sh (no curl|sh). 0 when ~/.acme.sh/acme.sh exists.
+install_acme() {
+    [[ -f ~/.acme.sh/acme.sh ]] && { chmod +x ~/.acme.sh/acme.sh 2>/dev/null || true; return 0; }
+    local ACME_VER="3.1.1" tgz
+    tgz="/tmp/acme.sh-${ACME_VER}.tar.gz"
+    step "Installing acme.sh (pinned v$ACME_VER)..."
+    command -v crontab >/dev/null 2>&1 || apt-get install -y cron >/dev/null 2>&1 || true
+    systemctl enable --now cron >/dev/null 2>&1 || true
+    if download "https://github.com/acmesh-official/acme.sh/archive/refs/tags/${ACME_VER}.tar.gz" "$tgz" \
+        && [[ -s "$tgz" ]] && tar -tzf "$tgz" 2>/dev/null | grep -q "acme.sh-${ACME_VER}/acme.sh"; then
+        rm -rf "/tmp/acme.sh-${ACME_VER}"
+        tar -xzf "$tgz" -C /tmp 2>/dev/null || { err "Failed to extract the acme.sh archive."; return 1; }
+        if grep -q 'PROJECT_NAME="acme.sh"' "/tmp/acme.sh-${ACME_VER}/acme.sh" 2>/dev/null; then
+            ( cd "/tmp/acme.sh-${ACME_VER}" && sh acme.sh --install >/dev/null 2>&1 ) || warn "acme.sh install reported an error."
+            [[ -f ~/.acme.sh/acme.sh ]] && touch /etc/vpn/acme-project-installed 2>/dev/null || true
+        else
+            err "Downloaded acme.sh archive failed the marker check — refusing to run it."
+        fi
+        rm -rf "$tgz" "/tmp/acme.sh-${ACME_VER}"
+    else
+        err "Failed to download the pinned acme.sh ${ACME_VER} archive."
+    fi
+    [[ -f ~/.acme.sh/acme.sh ]] && { chmod +x ~/.acme.sh/acme.sh; return 0; }
+    return 1
+}
+
+# make_selfsigned_cert DOMAIN — last-resort cert so EVERY service that
+# reads /etc/xray/cert.crt still starts. Marked with /etc/vpn/cert-selfsigned
+# so a later run (or tools/cert-renew.sh) replaces it with a real one.
+make_selfsigned_cert() {
+    local d="$1"
+    mkdir -p /etc/xray /etc/ssl/private /etc/vpn
+    if openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+        -keyout /etc/xray/private.key -out /etc/xray/cert.crt \
+        -subj "/CN=$d" -addext "subjectAltName=DNS:$d" >/dev/null 2>&1 \
+       || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+        -keyout /etc/xray/private.key -out /etc/xray/cert.crt -subj "/CN=$d" >/dev/null 2>&1; then
+        chmod 600 /etc/xray/private.key; chmod 644 /etc/xray/cert.crt
+        # cert_paths() prefers the /etc/ssl copy when it exists — keep both in sync.
+        cp -f /etc/xray/cert.crt /etc/ssl/certs/vpn.crt 2>/dev/null || true
+        cp -f /etc/xray/private.key /etc/ssl/private/vpn.key 2>/dev/null || true
+        chmod 600 /etc/ssl/private/vpn.key 2>/dev/null || true
+        touch /etc/vpn/cert-selfsigned
+        return 0
+    fi
+    return 1
+}
+
+# obtain_certificate DOMAIN — Let's Encrypt (webroot) with retries, then
+# ZeroSSL, then a self-signed fallback. Never aborts the install: the
+# old code exited the whole Xray module on one ACME failure, which in
+# turn killed stunnel / Hysteria2 / sing-box / Juicity (no cert file).
+# Returns 0 = real certificate, 1 = self-signed fallback in place.
+obtain_certificate() {
+    local d="$1" ca attempt rc log
+    log="$(mktemp)"
+    domain_dns_check "$d" || true
+    install_acme || { warn "acme.sh unavailable."; }
+    if [[ -f ~/.acme.sh/acme.sh ]]; then
+        mkdir -p /var/www/html
+        # Port 80 must answer: make sure nginx is up and the firewall is open.
+        open_firewall_ports
+        systemctl start nginx >/dev/null 2>&1 || true
+        for ca in letsencrypt zerossl; do
+            ~/.acme.sh/acme.sh --set-default-ca --server "$ca" >/dev/null 2>&1 || true
+            ~/.acme.sh/acme.sh --register-account -m "admin@$d" --server "$ca" >/dev/null 2>&1 || true
+            for attempt in 1 2 3; do
+                step "Issuing SSL certificate for $d ($ca, attempt $attempt/3)..."
+                ~/.acme.sh/acme.sh --issue -d "$d" --webroot /var/www/html --keylength ec-256 >"$log" 2>&1
+                rc=$?
+                # rc 2 = "not due for renewal yet": the cert already exists — fine.
+                if (( rc == 0 || rc == 2 )) && [[ -f ~/.acme.sh/${d}_ecc/fullchain.cer ]]; then
+                    if ~/.acme.sh/acme.sh --install-cert -d "$d" --ecc \
+                        --key-file /etc/xray/private.key --fullchain-file /etc/xray/cert.crt \
+                        --reloadcmd "systemctl reload nginx 2>/dev/null; true" >/dev/null 2>&1; then
+                        mkdir -p /etc/ssl/private
+                        cp -f /etc/xray/cert.crt /etc/ssl/certs/vpn.crt 2>/dev/null || true
+                        cp -f /etc/xray/private.key /etc/ssl/private/vpn.key 2>/dev/null || true
+                        chmod 700 /etc/ssl/private 2>/dev/null || true
+                        chmod 600 /etc/ssl/private/vpn.key /etc/xray/private.key 2>/dev/null || true
+                        chmod 644 /etc/xray/cert.crt 2>/dev/null || true
+                        rm -f /etc/vpn/cert-selfsigned "$log"
+                        ok "SSL certificate issued for $d ($ca)."
+                        return 0
+                    fi
+                fi
+                warn "Certificate attempt failed. Last ACME output:"
+                tail -n 8 "$log" 2>/dev/null | sed 's/^/    /' >&2
+                # Rate-limited / unauthorized won't fix itself in 20s — go to the next CA.
+                grep -qiE 'rateLimited|too many|unauthorized|NXDOMAIN|no valid IP' "$log" 2>/dev/null && (( attempt >= 2 )) && break
+                (( attempt < 3 )) && sleep 20
+            done
+        done
+    fi
+    rm -f "$log"
+    warn "Could not get a trusted certificate for $d."
+    warn "Fix the cause (DNS A record -> this server, DNS-only/grey cloud, port 80 open in the cloud firewall), then run: bash /etc/autoscriptvpn/tools/cert-renew.sh"
+    if [[ -s /etc/xray/cert.crt && -s /etc/xray/private.key ]] && openssl x509 -in /etc/xray/cert.crt -noout -checkend 86400 >/dev/null 2>&1; then
+        warn "Keeping the existing certificate."
+        return 1
+    fi
+    if make_selfsigned_cert "$d"; then
+        warn "A SELF-SIGNED certificate was installed so all services still start. Clients must enable 'allow insecure' until a real certificate is issued."
+        return 1
+    fi
+    err "Could not even create a self-signed certificate."
+    return 2
+}
+
+# ---------- self-healing ----------
+# Unit -> installer module. Used by heal_services() at the end of setup.sh.
+HEAL_MAP=(
+    "nginx:nginx" "xray:xray" "dropbear:ssh" "dropbear-ws:ssh" "stunnel-ws:ssh"
+    "udpgw:ssh" "udp-custom:ssh" "stunnel4:stunnel" "wg-quick@wg0:wg"
+    "zivpn:zivpn" "openvpn-server@server:openvpn" "slowdns:slowdns"
+    "dns-router:dnsboost" "slipstream:slipstream" "hysteria-server:hysteria"
+    "sing-box:anytls" "juicity-server:juicity" "mita:mieru"
+    "strongswan-starter:ikev2" "strongswan:ikev2" "haproxy:haproxy" "autovpn-webui:webui"
+)
+HEALED_REPORT=()
+# heal_services — for every installed service that is not running:
+# reset-failed + restart; if it still fails, show the reason and re-run
+# its installer module once (modules are idempotent). Never aborts.
+heal_services() {
+    local pair unit mod rerun=" " i
+    step "Self-check: verifying every service..."
+    # A broken cert chain is the most common root cause — fix it first.
+    if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
+        local d; d="$(tr -d '[:space:]' < /etc/xray/domain 2>/dev/null)"
+        [[ -n "$d" ]] && obtain_certificate "$d" || true
+    fi
+    open_firewall_ports
+    for pair in "${HEAL_MAP[@]}"; do
+        unit="${pair%%:*}"; mod="${pair##*:}"
+        systemctl cat "$unit" >/dev/null 2>&1 || continue
+        systemctl is-active --quiet "$unit" 2>/dev/null && continue
+        # Unit exists but is neither enabled nor running: only touch it when
+        # its installer module finished (otherwise it is an unrelated unit).
+        if ! systemctl is-enabled "$unit" >/dev/null 2>&1; then install_state_is_done "$mod" || continue; fi
+        [[ "$unit" == "haproxy" && ! -f /etc/haproxy/haproxy.cfg ]] && continue
+        warn "Service '$unit' is not running — trying to recover it..."
+        systemctl reset-failed "$unit" >/dev/null 2>&1 || true
+        timeout 60 systemctl restart "$unit" >/dev/null 2>&1 || true
+        for i in 1 2 3 4 5 6; do systemctl is-active --quiet "$unit" 2>/dev/null && break; sleep 2; done
+        if [[ "$unit" == "mita" ]]; then mita start >/dev/null 2>&1 || true; fi
+        if systemctl is-active --quiet "$unit" 2>/dev/null; then
+            ok "'$unit' recovered after restart."; HEALED_REPORT+=("$unit: recovered by restart"); continue
+        fi
+        journalctl -u "$unit" -n 6 --no-pager 2>/dev/null | sed 's/^/    /' >&2 || true
+        if [[ "$rerun" != *" $mod "* && -f "$SCRIPT_DIR/install/$mod.sh" ]]; then
+            rerun+="$mod "
+            warn "Re-running the '$mod' installer to repair '$unit'..."
+            repair_environment
+            if AUTOVPN_RETRY=1 bash "$SCRIPT_DIR/install/$mod.sh" >/dev/null 2>&1 </dev/null \
+               || AUTOVPN_RETRY=1 bash "$SCRIPT_DIR/install/$mod.sh" </dev/null; then
+                install_state_set "$mod" DONE
+            fi
+        fi
+        systemctl reset-failed "$unit" >/dev/null 2>&1 || true
+        timeout 60 systemctl restart "$unit" >/dev/null 2>&1 || true
+        sleep 3
+        if systemctl is-active --quiet "$unit" 2>/dev/null; then
+            ok "'$unit' repaired by re-running '$mod'."; HEALED_REPORT+=("$unit: repaired by reinstalling module $mod")
+        else
+            warn "'$unit' is still down — see: journalctl -u $unit -n 50"; HEALED_REPORT+=("$unit: STILL DOWN (journalctl -u $unit)")
+        fi
+    done
 }

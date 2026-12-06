@@ -87,8 +87,8 @@ case "$ARCH" in
         FALLBACK_URL="https://github.com/AliRezaBeigy/slipstream-rust-deploy/releases/latest/download/slipstream-server-linux-amd64"
         ;;
     *)
-        err "Slipstream has no prebuilt binary for arch '$ARCH' (only amd64/arm64)."
-        exit 1
+        warn "Slipstream has no prebuilt binary for arch '$ARCH' (only amd64/arm64) — skipping it on this server."
+        exit 3
         ;;
 esac
 if [[ ! -x /usr/local/bin/slipstream-server ]]; then
