@@ -120,15 +120,22 @@ fi
 # a real user is added (every add regenerates from users.db).
 if ! mita describe config 2>/dev/null | grep -q "portBindings"; then
     _ph=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
-    cat > /tmp/mita.json <<EOF
+    # v3: write the fallback config to a private mktemp file, not the
+    # predictable /tmp/mita.json (a fixed /tmp path is a symlink-attack
+    # target and is world-readable by default). Clean it up in a trap.
+    _mita_tmp=$(mktemp /tmp/mita.XXXXXX.json)
+    chmod 600 "$_mita_tmp" 2>/dev/null || true
+    trap 'rm -f "$_mita_tmp"' EXIT
+    cat > "$_mita_tmp" <<EOF
 {
   "portBindings": [{ "port": 9443, "protocol": "TCP" }],
   "users": [{ "name": "placeholder", "password": "$_ph" }],
   "loggingLevel": "INFO"
 }
 EOF
-    mita replace config /tmp/mita.json 2>/dev/null || true
-    rm -f /tmp/mita.json
+    mita replace config "$_mita_tmp" 2>/dev/null || true
+    rm -f "$_mita_tmp"
+    trap - EXIT
 fi
 
 # Start the daemon first, THEN start the server, then verify.

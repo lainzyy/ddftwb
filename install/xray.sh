@@ -71,6 +71,55 @@ domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
 [[ -n "$domain" ]] || { err "File /root/domain not found. Run setup.sh first."; exit 1; }
 printf '%s\n' "$domain" > /etc/xray/domain
 
+# _write_nginx_site — regenerate /etc/nginx/conf.d/xray.conf from the
+# template with the current front-door binds. The nginx listen
+# addresses are template placeholders (__NGINX_HTTP_BIND__ etc.) in
+# config/xray.conf, substituted HERE — the single place that decides
+# public vs loopback for the generated site file. (v3 AVP-122: the
+# cert issue below needs nginx serving the HTTP-01 challenge, so the
+# fixed template must be in place BEFORE the cert operation — the old
+# order needed the possibly-broken on-disk config to work first, and
+# a stale template aborted the whole module even though the fix was
+# already in the repo.) HAProxy enabled => nginx on loopback
+# 127.0.0.1:10080/10443; HAProxy disabled => nginx on public 80/443.
+# (tools/haproxy.sh enable/disable still moves the LIVE file between
+# the same two states — it operates on the already-substituted literal
+# lines, so it keeps working unchanged.) Returns 1 on template drift
+# or a write failure.
+_write_nginx_site() {
+    local _http _http6 _https _https6
+    if systemctl is-enabled haproxy 2>/dev/null | grep -q '^enabled'; then
+        _http="127.0.0.1:10080"
+        _http6="[::1]:10080"
+        _https="127.0.0.1:10443 ssl http2"
+        _https6="[::1]:10443 ssl http2"
+    else
+        _http="80"
+        _http6="[::]:80"
+        _https="443 ssl http2"
+        _https6="[::]:443 ssl http2"
+    fi
+    sed -e "s/__DOMAIN__/$domain/g" \
+        -e "s|__NGINX_HTTP_BIND_V6__|$_http6|g" \
+        -e "s|__NGINX_HTTP_BIND__|$_http|g" \
+        -e "s|__NGINX_HTTPS_BIND_V6__|$_https6|g" \
+        -e "s|__NGINX_HTTPS_BIND__|$_https|g" \
+        "$BASE_DIR/config/xray.conf" > /etc/nginx/conf.d/xray.conf || return 1
+    # Guard: a leftover placeholder means the template drifted (a bind
+    # line was renamed or a new one added) — fail loudly instead of
+    # writing a config nginx cannot parse.
+    if grep -q '__NGINX_[A-Z_]*__' /etc/nginx/conf.d/xray.conf; then
+        err "Nginx site still contains an unsubstituted __NGINX_*__ placeholder — the template drifted. Fix config/xray.conf and re-run."
+        return 1
+    fi
+    chmod 644 /etc/nginx/conf.d/xray.conf
+    # Regenerating xray.conf from the template wipes the /panel/
+    # location the Web UI installer added — put it back when the Web
+    # UI exists.
+    ensure_panel_location
+    return 0
+}
+
 # ---------- acme.sh (Let's Encrypt by default) ----------
 systemctl enable cron >/dev/null 2>&1 || true
 systemctl restart cron >/dev/null 2>&1 || true
@@ -112,6 +161,11 @@ chmod +x ~/.acme.sh/acme.sh 2>/dev/null || true
 # ---------- issue certificate via webroot (Nginx serves the challenge) ----------
 step "Issuing SSL certificate for $domain (Let's Encrypt, webroot)..."
 mkdir -p /var/www/html
+# v3 AVP-122: install the fixed nginx template FIRST and verify it —
+# the on-disk config may be stale/broken (older template), and nginx
+# must serve the HTTP-01 challenge for the issue to succeed.
+_write_nginx_site || { err "Could not write the Nginx site config — aborting before the certificate issue."; exit 1; }
+nginx -t >/dev/null 2>&1 || { err "Nginx config test failed after writing the fixed template."; nginx -t || true; exit 1; }
 systemctl stop nginx 2>/dev/null || true
 systemctl start nginx 2>/dev/null || true
 # Re-issue when the cert is missing, expired, or does not cover the
@@ -286,22 +340,11 @@ sed -e "s/__DOMAIN__/$domain/g" -e "s/__MKCP_SEED__/$MKCP_SEED/g" \
     -e "s|__REALITY_DEST__|${REALITY_DEST:-www.google.com:443}|g" \
     -e "s|__REALITY_SNI__|${REALITY_SNI:-www.google.com}|g" \
     "$BASE_DIR/config/xray.json" > /etc/xray/config.json
-sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" > /etc/nginx/conf.d/xray.conf
 chmod 600 /etc/xray/config.json
-chmod 644 /etc/nginx/conf.d/xray.conf
-# Regenerating xray.conf from the template wipes the /panel/ location
-# the Web UI installer added — put it back when the Web UI exists.
-ensure_panel_location
-# Regenerating xray.conf also wipes the HAProxy port move (nginx back on
-# public 80/443) — if HAProxy is the front door, put the loopback ports
-# back before nginx restarts, or HAProxy can never bind again. Found
-# live 2026-12-03: the v2.30 update re-ran this installer and HAProxy
-# went OFFLINE with "Address already in use" (nginx had grabbed 80/443).
-# During a fresh install HAProxy is not enabled yet, so this is a no-op.
-if systemctl is-enabled haproxy 2>/dev/null | grep -q '^enabled'; then
-    sed -i 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl http2;/listen 127.0.0.1:10443 ssl http2;/; s/listen \[::\]:443 ssl http2;/listen [::1]:10443 ssl http2;/' \
-        /etc/nginx/conf.d/xray.conf
-fi
+# Regenerate the nginx site from the template (same function used
+# before the cert issue above — one place decides public vs loopback,
+# so the two writes can never drift apart).
+_write_nginx_site || exit 1
 # Regenerating config.json from the template wipes every V2Ray user
 # (the template has empty client lists) — carry the saved clients
 # into the new config. Found live 2026-12-03: the v2.30 update

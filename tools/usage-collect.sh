@@ -27,6 +27,16 @@
 #     -m owner --uid-owner <uid> -j RETURN. The rule's byte
 #     counter is outbound bytes sent by that user's processes
 #     (owner match cannot count inbound traffic).
+#     v3 (AVP-054, verified live 2026-12-05 with a real Dropbear
+#     session): this counts ONLY traffic from processes the user
+#     spawns in a shell. Port-forwarded VPN traffic is created by
+#     the root-owned Dropbear session child — the child drops
+#     privileges only when it execs a shell, not for direct-tcpip
+#     forwarding — so forwarded bytes are owned by UID 0 and never
+#     match the user's rule (proven: forwarded socket owner UID 0,
+#     shell-spawned socket owner UID 1000). SSH GB limits are
+#     therefore best-effort for VPN use. Do NOT present this as
+#     full VPN usage until a session-aware counter exists.
 #   - Hysteria2 users: the Hysteria2 Traffic Stats API. The
 #     server config enables trafficStats (see
 #     hysteria/rebuild-config.sh):
@@ -200,24 +210,46 @@ _mark_proto_users() {
 if command -v xray >/dev/null 2>&1 && [[ -f "$XRAY_CONFIG" ]]; then
     stats=$(xray api statsquery --server=127.0.0.1:10085 2>/dev/null || true)
     if [[ -n "$stats" ]]; then
-        # statsquery prints lines like:
-        #   user>>>alice>>>traffic>>>uplink: 12345
-        #   user>>>alice>>>traffic>>>downlink: 67890
-        printf '%s\n' "$stats" | while IFS= read -r line; do
-            name=$(printf '%s' "$line" | sed -n 's/^user>>>\([^>]*\)>>>traffic>>>\(uplink\|downlink\):[[:space:]]*\([0-9]*\).*/\1/p')
-            [[ -n "$name" ]] || continue
-            # No user record for this email (stale client left in the
-            # config, or a typo): skip it instead of creating an
-            # orphan usage file for a user that does not exist.
-            [[ -f "$USERS_DIR/$name.json" ]] || continue
-            kind=$(printf '%s' "$line" | sed -n 's/^user>>>[^>]*>>>traffic>>>\(uplink\|downlink\):.*/\1/p')
-            value=$(printf '%s' "$line" | grep -o '[0-9]*$')
-            [[ "$value" =~ ^[0-9]+$ ]] || continue
-            last=$(_last_counter "$name" "xray_$kind")
-            if (( value >= last )); then delta=$(( value - last )); else delta=$value; fi
-            _add_bytes "$name" "$delta"
-            _store_counter "$name" "xray_$kind" "$value"
-        done
+        # v3 (AVP-101): Xray 26.x statsquery emits JSON, not the flat
+        # lines the old parser expected:
+        #   {"stat":[{"name":"user>>>alice>>>traffic>>>uplink","value":178}, ...]}
+        # (a zero counter omits "value"). The old sed never matched,
+        # so Xray usage NEVER accumulated and Xray GB quotas NEVER
+        # fired (verified live against Xray 26.11.9, the pinned
+        # version). Parse the JSON with jq when available; keep the
+        # flat-line parser as a fallback for older xray output.
+        if command -v jq >/dev/null 2>&1 && printf '%s' "$stats" | jq -e . >/dev/null 2>&1; then
+            printf '%s' "$stats" | jq -r '.stat[]? | select(.name | test("^user>>>[^>]+>>>traffic>>>(uplink|downlink)$")) | (.name | split(">>>")) as $p | "\($p[1]) \($p[3]) \(.value // 0)"' 2>/dev/null | while read -r name kind value; do
+                # No user record for this email (stale client left in
+                # the config, or a typo): skip it instead of creating
+                # an orphan usage file for a user that does not exist.
+                [[ -f "$USERS_DIR/$name.json" ]] || continue
+                [[ "$value" =~ ^[0-9]+$ ]] || continue
+                last=$(_last_counter "$name" "xray_$kind")
+                if (( value >= last )); then delta=$(( value - last )); else delta=$value; fi
+                _add_bytes "$name" "$delta"
+                _store_counter "$name" "xray_$kind" "$value"
+            done
+        else
+            # Legacy flat-line format (older xray):
+            #   user>>>alice>>>traffic>>>uplink: 12345
+            #   user>>>alice>>>traffic>>>downlink: 67890
+            printf '%s\n' "$stats" | while IFS= read -r line; do
+                name=$(printf '%s' "$line" | sed -n 's/^user>>>\([^>]*\)>>>traffic>>>\(uplink\|downlink\):[[:space:]]*\([0-9]*\).*/\1/p')
+                [[ -n "$name" ]] || continue
+                # No user record for this email (stale client left in the
+                # config, or a typo): skip it instead of creating an
+                # orphan usage file for a user that does not exist.
+                [[ -f "$USERS_DIR/$name.json" ]] || continue
+                kind=$(printf '%s' "$line" | sed -n 's/^user>>>[^>]*>>>traffic>>>\(uplink\|downlink\):.*/\1/p')
+                value=$(printf '%s' "$line" | grep -o '[0-9]*$')
+                [[ "$value" =~ ^[0-9]+$ ]] || continue
+                last=$(_last_counter "$name" "xray_$kind")
+                if (( value >= last )); then delta=$(( value - last )); else delta=$value; fi
+                _add_bytes "$name" "$delta"
+                _store_counter "$name" "xray_$kind" "$value"
+            done
+        fi
     fi
 fi
 

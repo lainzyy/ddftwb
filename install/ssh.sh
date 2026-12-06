@@ -162,10 +162,14 @@ fi
 # ---------- UDP Custom (old repo's exact release file) ----------
 # amd64: the old repo ships an x86-64 binary. Upstream
 # (http-custom/udp-custom) is closed-source and publishes amd64 only.
-# ARM: there is no official arm64 build. The only arm64 build is an
-# unverified third-party one (powermx/udp-custom-arm64) — used here
-# because there is no official alternative. It was verified working
-# on Oracle Ampere ARM64 (v2.21). Use at your own risk.
+# ARM: there is no official arm64 build. The arm64 build is a
+# third-party one (powermx/udp-custom-arm64) — used here because
+# there is no official alternative — BUT it is SHA-256-pinned in
+# install/checksums.sha256 (udp-custom-arm64) and verify_sha256
+# below refuses to install it on a mismatch, so it is NOT an
+# unverified fallback (v3: the stale "unverified" wording is fixed;
+# Qwen audit #7 does not apply here — the binary IS verified).
+# It was verified working on Oracle Ampere ARM64 (v2.21).
 step "Installing UDP Custom..."
 if [[ "$ARCH" == "amd64" ]]; then
     # v2.55: download to a temp file and `install` it into place —
@@ -183,7 +187,7 @@ if [[ "$ARCH" == "amd64" ]]; then
     chmod 644 /etc/udp-custom/config.json
     cp "$BASE_DIR/sshws/udp-custom.service" /etc/systemd/system/udp-custom.service
 else
-    warn "UDP Custom has no official $ARCH build — using third-party arm64 build (powermx/udp-custom-arm64, unverified)..."
+    warn "UDP Custom has no official $ARCH build — using the third-party arm64 build (powermx/udp-custom-arm64, SHA-256-pinned and verified below)..."
     # v2.55: download to a temp file and `install` it into place —
     # `curl -o` directly onto the running binary fails with ETXTBSY
     # (curl error 23) on a re-run, which aborted this whole module

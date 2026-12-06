@@ -78,13 +78,11 @@ case "$ARCH" in
         TARBALL="slipstream-linux-arm64.tar.gz"
         BIN_URL="https://github.com/Mygod/slipstream-rust/releases/download/v0.1.1/slipstream-linux-arm64.tar.gz"
         BIN_SHA_URL="https://github.com/Mygod/slipstream-rust/releases/download/v0.1.1/slipstream-linux-arm64.sha256"
-        FALLBACK_URL="https://github.com/AliRezaBeigy/slipstream-rust-deploy/releases/latest/download/slipstream-server-linux-arm64"
         ;;
     amd64)
         TARBALL="slipstream-linux-x86_64.tar.gz"
         BIN_URL="https://github.com/Mygod/slipstream-rust/releases/download/v0.1.1/slipstream-linux-x86_64.tar.gz"
         BIN_SHA_URL="https://github.com/Mygod/slipstream-rust/releases/download/v0.1.1/slipstream-linux-x86_64.sha256"
-        FALLBACK_URL="https://github.com/AliRezaBeigy/slipstream-rust-deploy/releases/latest/download/slipstream-server-linux-amd64"
         ;;
     *)
         err "Slipstream has no prebuilt binary for arch '$ARCH' (only amd64/arm64)."
@@ -93,45 +91,47 @@ case "$ARCH" in
 esac
 if [[ ! -x /usr/local/bin/slipstream-server ]]; then
     TMPD=$(mktemp -d)
-    GOT_BIN=0
-    if curl -fsSL -o "$TMPD/$TARBALL" "$BIN_URL" 2>/dev/null; then
-        # v2.47: a checksum failure is FATAL. Never install an
-        # unverified tarball — a mismatched or unverifiable download
-        # aborts the install instead of being installed anyway.
-        if ! curl -fsSL -o "$TMPD/slip.sha256" "$BIN_SHA_URL" 2>/dev/null; then
-            err "Could not download the Slipstream checksum file — refusing to install an unverified tarball."
-            rm -rf "$TMPD"
-            exit 1
-        fi
-        if ! (cd "$TMPD" && sha256sum -c slip.sha256 >/dev/null 2>&1); then
-            err "Slipstream checksum MISMATCH — the downloaded tarball does not match the published checksum. Refusing to install it."
-            rm -rf "$TMPD"
-            exit 1
-        fi
-        step "Slipstream checksum OK (upstream .sha256)."
-        verify_sha256 "$TMPD/$TARBALL" "slipstream-$ARCH" \
-            || { err "Slipstream tarball failed the pinned SHA-256 check."; rm -rf "$TMPD"; exit 1; }
-        if tar -xzf "$TMPD/$TARBALL" -C "$TMPD" 2>/dev/null; then
-            BIN_SRC=$(find "$TMPD" -name "slipstream-server" -type f 2>/dev/null | head -1)
-            if [[ -n "$BIN_SRC" ]]; then
-                install -m 755 "$BIN_SRC" /usr/local/bin/slipstream-server
-                GOT_BIN=1
-            fi
-        fi
+    # v3: the official Mygod release is the ONLY source. The old
+    # AliRezaBeigy fallback downloaded an unverified third-party
+    # binary (no checksum) and executed it as root — removed
+    # (Qwen audit #7). If the official download or its checksum
+    # fails, abort with a clear error instead of installing
+    # unverified code. Security outweighs convenience.
+    if ! curl -fsSL -o "$TMPD/$TARBALL" "$BIN_URL" 2>/dev/null; then
+        err "Could not download the official Slipstream release ($BIN_URL). Check network access, then re-run."
+        rm -rf "$TMPD"
+        exit 1
     fi
-    if [[ "$GOT_BIN" != "1" ]]; then
-        # Fallback only when the OFFICIAL download itself failed (not
-        # on a checksum failure — that path already exited above).
-        # The fallback build has no published checksum, so it is
-        # unverified: say so loudly (v2.47).
-        warn "Official release download failed — trying the fallback build (UNVERIFIED: no checksum exists for it)."
-        if curl -fsSL -o /usr/local/bin/slipstream-server "$FALLBACK_URL" 2>/dev/null; then
-            chmod 755 /usr/local/bin/slipstream-server
-            GOT_BIN=1
-        fi
+    # v2.47: a checksum failure is FATAL. Never install an
+    # unverified tarball — a mismatched or unverifiable download
+    # aborts the install instead of being installed anyway.
+    if ! curl -fsSL -o "$TMPD/slip.sha256" "$BIN_SHA_URL" 2>/dev/null; then
+        err "Could not download the Slipstream checksum file — refusing to install an unverified tarball."
+        rm -rf "$TMPD"
+        exit 1
     fi
+    if ! (cd "$TMPD" && sha256sum -c slip.sha256 >/dev/null 2>&1); then
+        err "Slipstream checksum MISMATCH — the downloaded tarball does not match the published checksum. Refusing to install it."
+        rm -rf "$TMPD"
+        exit 1
+    fi
+    step "Slipstream checksum OK (upstream .sha256)."
+    verify_sha256 "$TMPD/$TARBALL" "slipstream-$ARCH" \
+        || { err "Slipstream tarball failed the pinned SHA-256 check."; rm -rf "$TMPD"; exit 1; }
+    if ! tar -xzf "$TMPD/$TARBALL" -C "$TMPD" 2>/dev/null; then
+        err "Failed to extract the Slipstream tarball."
+        rm -rf "$TMPD"
+        exit 1
+    fi
+    BIN_SRC=$(find "$TMPD" -name "slipstream-server" -type f 2>/dev/null | head -1)
+    if [[ -z "$BIN_SRC" ]]; then
+        err "Slipstream binary not found inside the downloaded tarball."
+        rm -rf "$TMPD"
+        exit 1
+    fi
+    install -m 755 "$BIN_SRC" /usr/local/bin/slipstream-server \
+        || { err "Failed to install slipstream-server."; rm -rf "$TMPD"; exit 1; }
     rm -rf "$TMPD"
-    [[ "$GOT_BIN" == "1" ]] || { err "Could not download slipstream-server for $ARCH."; exit 1; }
 fi
 /usr/local/bin/slipstream-server --help >/dev/null 2>&1 \
     || /usr/local/bin/slipstream-server --version >/dev/null 2>&1 \

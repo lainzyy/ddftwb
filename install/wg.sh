@@ -12,7 +12,17 @@ source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing WireGuard..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
-run_with_progress "Installing WireGuard" apt install -y wireguard wireguard-tools qrencode resolvconf || warn "Some WireGuard packages failed to install."
+# v3: resolvconf is NOT installed here. WireGuard's server config
+# (wg0.conf) has no DNS line, so wg-quick never invokes resolvconf
+# on the server — the DNS= lines live only in CLIENT peer configs
+# (used by the client's own device). Ubuntu 24.04 manages
+# /etc/resolv.conf via systemd-resolved, and installing resolvconf
+# re-points it and can break DNS (then apt and Let's Encrypt).
+# Verified live 2026-12-05: resolvconf is absent on both live
+# servers (Oracle + Hostinger) and DNS works fine via
+# systemd-resolved. The DNS-tunnel modules do not use it either.
+# (setup.sh base packages still lists it — remove it there too.)
+run_with_progress "Installing WireGuard" apt install -y wireguard wireguard-tools qrencode || warn "Some WireGuard packages failed to install."
 
 mkdir -p /etc/wireguard
 cd /etc/wireguard || exit 1

@@ -52,7 +52,10 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
         WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
         # v2.48: NEVER print the password (it lands in the install
         # log) — write it to a 600 file the admin can read instead.
+        # v3: the directory itself must be 700 — it holds account
+        # files with plaintext passwords and .ovpn bundles.
         mkdir -p /root/accounts
+        chmod 700 /root/accounts 2>/dev/null || true
         printf '%s\n' "$WEBUI_PASS" > /root/accounts/webui-admin-password.txt
         chmod 600 /root/accounts/webui-admin-password.txt
         step "No terminal for the Web UI password prompt — a random admin password was generated and saved to /root/accounts/webui-admin-password.txt (600). Change it after first login: Tools > Change Web UI password"
@@ -70,7 +73,9 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
         # saved to a 600 file like the no-terminal path below.
         if [[ -z "$WEBUI_PASS" ]]; then
             WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
+            # v3: the directory itself must be 700 (see above).
             mkdir -p /root/accounts
+            chmod 700 /root/accounts 2>/dev/null || true
             printf '%s\n' "$WEBUI_PASS" > /root/accounts/webui-admin-password.txt
             chmod 600 /root/accounts/webui-admin-password.txt
             step "No password entered (input closed) — a random admin password was generated and saved to /root/accounts/webui-admin-password.txt (600). Change it after first login: Tools > Change Web UI password"

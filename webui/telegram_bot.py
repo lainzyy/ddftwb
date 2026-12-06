@@ -4,8 +4,13 @@
 # Telegram bot for AutoVPN-Pro. Python standard library ONLY
 # (urllib + json, getUpdates long polling). No extra packages.
 # Token and chat ID come from /etc/vpn/telegram.conf (mode 600).
-# The token is never logged or printed. Only the configured CHAT_ID
-# may use the bot; every other chat is ignored silently.
+# The token is never logged or printed. Only the configured admin
+# may use the bot: the destination chat must be CHAT_ID AND the
+# sender (message.from.id) must be the admin user — authorizing by
+# the group chat id alone made EVERY group member an admin (v3
+# AVP-067). ADMIN_USER_ID is optional: when it is empty the sender
+# must be CHAT_ID itself, which is exactly the admin's user id in a
+# private chat with the bot.
 
 import json
 import os
@@ -113,10 +118,37 @@ def load_telegram_config():
 TG_CFG = load_telegram_config()
 TOKEN = TG_CFG["BOT_TOKEN"]
 CHAT_ID = TG_CFG["CHAT_ID"]
+# v3 AVP-067: the admin's Telegram user id. Empty means "the sender
+# must be CHAT_ID" (a private chat, where chat id == user id).
+ADMIN_USER_ID = TG_CFG.get("ADMIN_USER_ID", "").strip()
+if not ADMIN_USER_ID and CHAT_ID.startswith("-"):
+    sys.stderr.write(
+        "WARNING: CHAT_ID %s is a group, but ADMIN_USER_ID is not set "
+        "in %s — bot commands will be ignored until ADMIN_USER_ID "
+        "(the admin's user id from @userinfobot) is configured.\n"
+        % (CHAT_ID, TELEGRAM_CONF))
 API = "https://api.telegram.org/bot%s" % TOKEN
 
 
 # ------------------------------------------------------------ telegram api
+
+def _is_authorized(chat_id, sender_id):
+    """True only if the update is in the configured chat AND sent by
+    the admin user. (v3 AVP-067: the old check compared only the chat
+    id, so every member of a notification group was an admin.) When
+    ADMIN_USER_ID is set it is the sender check; otherwise the sender
+    must be CHAT_ID itself — in a private chat the chat id IS the
+    admin's user id, so existing private-chat setups keep working
+    unchanged. A sender of None (e.g. a channel post, which has no
+    from.id) is never authorized."""
+    if str(chat_id) != CHAT_ID:
+        return False
+    if sender_id is None:
+        return False
+    if ADMIN_USER_ID:
+        return str(sender_id) == ADMIN_USER_ID
+    return str(sender_id) == CHAT_ID
+
 
 def api_call(method, payload):
     """POST to the Telegram Bot API. Returns the decoded JSON result."""
@@ -367,8 +399,12 @@ def create_ssh_fallback(username, password, days):
         run_cmd(["netfilter-persistent", "save"])
     try:
         os.makedirs("/root/accounts", exist_ok=True)
+        # v3: the accounts dir holds plaintext-password files and
+        # .ovpn bundles — keep it root-only, and the file 600.
+        os.chmod("/root/accounts", 0o700)
         with open("/root/accounts/%s.txt" % username, "w", encoding="utf-8") as fh:
             fh.write("SSH ACCOUNT\nUsername: %s\nExpired: %s\n" % (username, expiry_from_days(days)))
+        os.chmod("/root/accounts/%s.txt" % username, 0o600)
     except OSError:
         pass
     return True, ""
@@ -1367,7 +1403,31 @@ def handle_callback(query):
         return
 
     if action == "svc" and len(parts) > 2:
-        sub, unit = parts[1], parts[2]
+        sub = parts[1]
+        # v3 AVP-073: a confirm callback is "svc:do:<act>:<unit>" (4
+        # parts). The old code read parts[2] ("restart") as the unit
+        # and rejected EVERY confirm as "Unknown service: restart",
+        # so the whole service confirm flow was dead. Handle "do"
+        # first, with its own 4-part shape and validation.
+        if sub == "do":
+            if len(parts) != 4:
+                show_error(chat_id, message_id,
+                           "Bad service action.", "menu:services")
+                return
+            act, unit = parts[2], parts[3]
+            if unit not in SERVICES or act not in (
+                    "start", "stop", "restart", "enable", "disable"):
+                show_error(chat_id, message_id,
+                           "Unknown service or action.", "menu:services")
+                return
+            working(chat_id, message_id)
+            ok, msg = service_action(unit, act)
+            if ok:
+                edit_message(chat_id, message_id, esc(msg), BACK_KEYBOARD)
+            else:
+                show_error(chat_id, message_id, msg, "menu:services")
+            return
+        unit = parts[2]
         # Only units in SERVICES may be shown or acted on: a forged
         # callback with any other unit string used to reach
         # service_detail / confirm dialogs unchecked.
@@ -1387,14 +1447,6 @@ def handle_callback(query):
                         "%s service <b>%s</b>?"
                         % (sub.capitalize(), esc(unit)),
                         "svc:do:%s:%s" % (sub, unit))
-        elif sub == "do" and len(parts) > 3:
-            act, unit = parts[2], parts[3]
-            working(chat_id, message_id)
-            ok, msg = service_action(unit, act)
-            if ok:
-                edit_message(chat_id, message_id, esc(msg), BACK_KEYBOARD)
-            else:
-                show_error(chat_id, message_id, msg, "menu:services")
         return
 
     if action == "tool" and len(parts) > 1:
@@ -1471,13 +1523,19 @@ def main():
             try:
                 if "callback_query" in update:
                     query = update["callback_query"]
-                    # Restricted to the configured chat; ignore others silently.
-                    if str(query["message"]["chat"]["id"]) != CHAT_ID:
+                    # v3 AVP-067: authorize by the SENDER (from.id),
+                    # not only the chat — a group chat id alone made
+                    # every group member an admin.
+                    if not _is_authorized(
+                            query["message"]["chat"]["id"],
+                            query["from"]["id"]):
                         continue
                     handle_callback(query)
                 elif "message" in update:
                     message = update["message"]
-                    if str(message["chat"]["id"]) != CHAT_ID:
+                    if not _is_authorized(
+                            message["chat"]["id"],
+                            message.get("from", {}).get("id")):
                         continue
                     handle_message(message)
             except RuntimeError as exc:

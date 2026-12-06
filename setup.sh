@@ -47,8 +47,9 @@ while [[ $# -gt 0 ]]; do
             INSTALL_FORCE=1
             INSTALL_RESUME=0
             # v2.47: --force never reset the install-state file, so a
-            # "fresh" run still skipped DONE modules. Remove it.
-            rm -f "$INSTALL_STATE_FILE" 2>/dev/null || true
+            # "fresh" run still skipped DONE modules. The reset is
+            # done after the root check below (v3) — arg parsing
+            # must not write anything before root is verified.
             shift
             ;;
         --help|-h)
@@ -65,6 +66,20 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# ---------- root check (v3) ----------
+# Must run before ANY filesystem write: the old code wrote
+# /etc/apt/apt.conf.d/99-autovpn-pro and /root/log-install.txt (and
+# removed the install-state file on --force) before checking root,
+# so a non-root run left stray files behind.
+if [[ "${EUID}" -ne 0 ]]; then
+    err "This script must be run as root."
+    exit 1
+fi
+# --force state reset, deferred from arg parsing (see above).
+if [[ "$INSTALL_FORCE" == "1" ]]; then
+    rm -f "$INSTALL_STATE_FILE" 2>/dev/null || true
+fi
 
 # Never let a dpkg conffile prompt hang the install either: when a
 # package ships a config the script already rewrote (e.g. the
@@ -88,12 +103,6 @@ APTEOF
 # appends each step's full output below this header.
 { printf '\n===== AutoVPN-Pro setup run %s =====\n' "$(date -u +%FT%TZ)"; } >> /root/log-install.txt 2>/dev/null || true
 start_time=$(date +%s)
-
-# ---------- root check ----------
-if [[ "${EUID}" -ne 0 ]]; then
-    err "This script must be run as root."
-    exit 1
-fi
 
 # ---------- virtualization check ----------
 if [[ "$(systemd-detect-virt 2>/dev/null)" == "openvz" ]]; then
@@ -131,7 +140,12 @@ fi
 # the right firewall. On ARM (e.g. Oracle Ampere) the amd64 binaries
 # cannot run at all, so the choice is printed clearly here instead of
 # failing silently in a module later.
-ARCH="$(detect_arch)"
+# v3: fail hard here. detect_arch() exits 1 inside the command
+# substitution, which only kills the subshell — the old bare
+# assignment swallowed that status and the install continued with
+# ARCH="", silently mis-selecting binaries in every module.
+# (detect_arch already prints the error itself, so no duplicate.)
+ARCH="$(detect_arch)" || exit 1
 CLOUD="$(detect_cloud)"
 step "Detected architecture: $(uname -m) ($ARCH)."
 if [[ "$ARCH" == "arm64" ]]; then
@@ -151,7 +165,19 @@ fi
 print_ports_warning
 
 # ---------- /etc/hosts fix ----------
-localip=$(hostname -I 2>/dev/null | awk '{print $1}')
+# v3: the IP must be the one on the default route, not the first
+# address hostname -I returns — on multi-homed hosts that was often
+# a private (RFC1918) or loopback address, which then got written
+# into /etc/hosts as the server's own hostname. RFC1918/loopback
+# addresses are skipped entirely; an empty result just skips the
+# write (the v2.52 guard below already requires a non-empty $localip).
+localip=$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}')
+case "$localip" in
+    127.*|10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|::1|fe80:*|"") localip="" ;;
+esac
+if [[ -z "$localip" ]]; then
+    localip=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -vE '^(127\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|::1$|fe80:)' | head -n1)
+fi
 hostname_now=$(hostname)
 # v2.52: only add the line when hostname -I actually returned an
 # address — an empty $localip wrote a malformed " hostname" line.
@@ -187,8 +213,12 @@ else
         || warn "apt update failed; continuing."
     if run_with_progress "Base packages" apt install -y curl wget git screen unzip bzip2 gzip coreutils python3 \
         python3-pip iptables iptables-persistent netfilter-persistent vnstat \
-        openssl jq socat cron lsof gnupg ca-certificates qrencode \
-        resolvconf; then
+        openssl jq socat cron lsof gnupg ca-certificates qrencode; then
+        # v3: resolvconf REMOVED — verified live on both servers that it is
+        # not installed and not needed (systemd-resolved stub works fine;
+        # wg0.conf has no DNS line so wg-quick never calls it; the DNS
+        # tunnels do not use it). Installing it can re-point
+        # /etc/resolv.conf and break DNS, apt and Let's Encrypt.
         install_state_set base-packages DONE
     else
         warn "Some base packages failed to install."
@@ -332,24 +362,11 @@ fi
 # cover the extensionless submenu scripts (m-ssh, m-zivpn, ...) too, not
 # just *.sh: a copy that only took *.sh left every submenu missing and
 # option 7 closed the whole SSH session (menu.sh runs `exec menu`).
-chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
-          /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
-          /etc/autoscriptvpn/openvpn/*.sh \
-          /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/anytls/*.sh \
-          /etc/autoscriptvpn/juicity/*.sh /etc/autoscriptvpn/mieru/*.sh \
-          /etc/autoscriptvpn/tuic/*.sh /etc/autoscriptvpn/ikev2/*.sh \
-          /etc/autoscriptvpn/dnsboost/*.sh /etc/autoscriptvpn/reality/*.sh /etc/autoscriptvpn/slipstream/*.sh \
-          /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
-          /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
-          /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
-          /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
-          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/openvpn/m-openvpn /etc/autoscriptvpn/hysteria/m-hysteria \
-          /etc/autoscriptvpn/anytls/m-anytls /etc/autoscriptvpn/juicity/m-juicity \
-          /etc/autoscriptvpn/mieru/m-mieru /etc/autoscriptvpn/tuic/m-tuic \
-          /etc/autoscriptvpn/ikev2/m-ikev2 /etc/autoscriptvpn/dnsboost/m-dnsboost \
-          /etc/autoscriptvpn/reality/m-reality /etc/autoscriptvpn/slipstream/m-slipstream \
-          /etc/autoscriptvpn/tools/tools-menu \
-          2>/dev/null || true
+# v3: chmod by discovery, not by a hardcoded list — a new submenu
+# silently stayed non-executable when the list was not updated with
+# it. Every *.sh and every extensionless m-* / tools-menu file under
+# the installed tree gets 755.
+find /etc/autoscriptvpn -type f \( -name '*.sh' -o -name 'm-*' -o -name 'tools-menu' \) -exec chmod 755 {} + 2>/dev/null || true
 chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 
 # Menu entry points. These are SYMLINKS to /etc/autoscriptvpn/menu.sh,
@@ -384,7 +401,13 @@ printf 'AutoVPN-Pro installed %s\n' "$(date -u +%F)" > /etc/vpn/.autovpn-install
 # ---------- auto menu on root login ----------
 # v2.48: back up an existing .profile first — the old blind overwrite
 # destroyed the user's own login customisations on a re-install.
-[[ -f /root/.profile ]] && cp -f /root/.profile "/root/.profile.autovpn-backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
+# v3: keep ONE backup, overwritten each run — the old timestamped
+# name accumulated a new file on every re-install. The cp is a
+# separate statement (not `A && B || C`) so a failed copy is not
+# masked by the trailing `|| true`.
+if [[ -f /root/.profile ]]; then
+    cp -f /root/.profile /root/.profile.autovpn-backup 2>/dev/null || warn "Could not back up the existing /root/.profile."
+fi
 cat > /root/.profile <<'EOF'
 if [ "$BASH" ]; then
     if [ -f ~/.bashrc ]; then
@@ -392,8 +415,14 @@ if [ "$BASH" ]; then
     fi
 fi
 
-clear
-menu
+# v3: only auto-launch the menu on an INTERACTIVE login shell.
+# The old unconditional `clear; menu` trapped every non-interactive
+# session (ssh 'cmd', scp, sftp, automation) — the menu consumed
+# stdin and the session hung. $- contains "i" only for interactive
+# shells, and -t 0 / -t 1 confirm a real terminal on stdin/stdout.
+case $- in
+    *i*) [ -t 0 ] && [ -t 1 ] && { clear; menu; } ;;
+esac
 EOF
 chmod 644 /root/.profile
 
@@ -453,12 +482,22 @@ print_svc xray "mKCP + XHTTP-H3 (in Xray)"
 # Web UI / Telegram used to print just "y"/"n" — "y" even when the
 # service had failed to start. Now they show the live service state
 # when installed, and "not installed" when skipped.
-if [[ "$INSTALL_WEBUI" == "y" ]]; then
+# v3: "installed" derives from GROUND TRUTH, not from this run's
+# prompt answers. On a resumed run the user may answer "n" to a
+# module that is already installed and running — the old code then
+# printed "not installed" for a live service. A service counts as
+# installed when its systemd unit exists (systemctl cat) or its
+# module is recorded DONE in the install state (keys: webui,
+# telegram — the module script basenames, see run_module()).
+_svc_installed() {  # _svc_installed UNIT KEY -> 0 when installed
+    systemctl cat "$1.service" >/dev/null 2>&1 || install_state_is_done "$2"
+}
+if _svc_installed autovpn-webui webui; then
     print_svc autovpn-webui "Web UI (Flask panel)"
 else
     printf '  %-44s %s\n' "Web UI (Flask panel)" "not installed"
 fi
-if [[ "$INSTALL_TELEGRAM" == "y" ]]; then
+if _svc_installed autovpn-telegram telegram; then
     print_svc autovpn-telegram "Telegram Bot"
 else
     printf '  %-44s %s\n' "Telegram Bot" "not installed"

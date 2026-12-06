@@ -34,12 +34,24 @@ verify_copyright /etc/nginx/nginx.conf
 # certificate — so without this site nothing listens on port 80
 # and Let's Encrypt issuance times out, failing the whole Xray
 # module. This file stays: the challenge location is harmless.
-cat > /etc/nginx/conf.d/default.conf <<'EOF'
+# v3 AVP-121: when HAProxy owns the public :80, this site must
+# listen on the loopback port HAProxy forwards to (10080) — a
+# reinstall that recreated a public :80 site made nginx fail to
+# bind and took nginx/panel dark mid-install. Same detection as
+# install/xray.sh (HAProxy enabled => loopback, else public).
+if systemctl is-enabled haproxy 2>/dev/null | grep -q '^enabled'; then
+    _CHALLENGE_HTTP="127.0.0.1:10080"
+    _CHALLENGE_HTTP_V6="[::1]:10080"
+else
+    _CHALLENGE_HTTP="80"
+    _CHALLENGE_HTTP_V6="[::]:80"
+fi
+cat > /etc/nginx/conf.d/default.conf <<EOF
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 # AutoVPN-Pro minimal port-80 site: serves only the ACME HTTP-01 challenge.
 server {
-    listen 80 default_server;
-    listen [::]:80 default_server;
+    listen $_CHALLENGE_HTTP default_server;
+    listen $_CHALLENGE_HTTP_V6 default_server;
     server_name _;
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/html;

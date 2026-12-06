@@ -165,7 +165,10 @@ ovpn_build_bundle() {
     [[ -n "$domain" ]]       || { echo "No domain or public IP found for the remote line." >&2; return 1; }
     [[ "$domain" == "N/A" ]] && { echo "No domain or public IP found for the remote line." >&2; return 1; }
 
+    # v3: the accounts directory holds .ovpn bundles (inline private
+    # keys) and plaintext-password account files — it must be 700.
     mkdir -p "$OVPN_ACCOUNTS_DIR"
+    chmod 700 "$OVPN_ACCOUNTS_DIR" 2>/dev/null || true
 
     # easy-rsa 3.1 writes the issued certificate with its human
     # readable text dump in front of the PEM block (openssl ca
@@ -310,6 +313,73 @@ ovpn_revoke_batch() {
         echo "OpenVPN failed to restart after revocation — check 'systemctl status openvpn-server@server'." >&2
         return 2
     }
+    return 0
+}
+
+# ovpn_ensure_crl -> 0 when /etc/openvpn/server/crl.pem exists,
+# 1 when no CRL could be produced. Generates an (initially empty)
+# CRL from the current PKI and installs it, and appends crl-verify
+# to an EXISTING server.conf (best-effort; the installer writes the
+# directive itself when it regenerates server.conf).
+# v3 (AVP-123): the old installer rewrote server.conf with no
+# crl-verify, so a reinstall silently re-enabled every revoked
+# certificate. Call this BEFORE writing server.conf and include
+# crl-verify only when it succeeds — OpenVPN refuses to start
+# when crl-verify points at a missing file, so never add the
+# directive without the file.
+ovpn_ensure_crl() {
+    [[ -x "$OVPN_EASYRSA_DIR/easyrsa" && -f "$OVPN_PKI/ca.crt" ]] || return 1
+    if [[ ! -f "$OVPN_SERVER_DIR/crl.pem" ]]; then
+        ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch gen-crl >/dev/null 2>&1 ) || return 1
+        [[ -f "$OVPN_PKI/crl.pem" ]] || return 1
+        cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" 2>/dev/null || return 1
+        chmod 644 "$OVPN_SERVER_DIR/crl.pem" 2>/dev/null || true
+    fi
+    [[ -f "$OVPN_SERVER_DIR/crl.pem" ]] || return 1
+    if [[ -f "$OVPN_SERVER_DIR/server.conf" ]] && ! grep -q '^crl-verify' "$OVPN_SERVER_DIR/server.conf" 2>/dev/null; then
+        printf 'crl-verify crl.pem\n' >> "$OVPN_SERVER_DIR/server.conf" 2>/dev/null || true
+    fi
+    return 0
+}
+
+# ovpn_refresh_crl -> 0 when the CRL is fresh (or was refreshed and
+# OpenVPN restarted), 1 when no refresh was possible. Quiet success
+# (0) when OpenVPN is not installed, so daily sweeps stay silent on
+# servers without it.
+# v3 (AVP-125): easy-rsa CRLs live 180 days (EASYRSA_CRL_DAYS) and
+# nothing refreshed them — once nextUpdate passed, valid clients
+# were rejected while OpenVPN still showed ONLINE. Regenerates
+# when 30 days or less remain (gen-crl reads the PKI index, so
+# existing revocations are preserved, not wiped) and restarts
+# OpenVPN so the new CRL is loaded. Called by the daily expiry
+# sweep (tools/expire-accounts.sh); a refresh happens at most
+# once per ~150 days.
+ovpn_refresh_crl() {
+    ovpn_installed || return 0
+    local crl="$OVPN_SERVER_DIR/crl.pem" _next _next_epoch _now _days_left _changed=0
+    if [[ ! -f "$crl" ]]; then
+        ovpn_ensure_crl || { echo "Warning: could not generate the OpenVPN CRL — revocation is not enforced until a CRL exists." >&2; return 1; }
+        _changed=1
+    fi
+    command -v openssl >/dev/null 2>&1 || return 1
+    _next=$(openssl crl -in "$crl" -noout -nextupdate 2>/dev/null | sed 's/^nextUpdate=//')
+    [[ -n "$_next" ]] || return 1
+    _next_epoch=$(date -d "$_next" +%s 2>/dev/null) || return 1
+    _now=$(date +%s)
+    _days_left=$(( (_next_epoch - _now) / 86400 ))
+    if (( _days_left > 30 )); then
+        # Fresh CRL. If we just created it (and its crl-verify
+        # line), restart once so the directive takes effect.
+        if (( _changed == 1 )); then
+            ovpn_restart || return 1
+        fi
+        return 0
+    fi
+    ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch gen-crl >/dev/null 2>&1 ) || return 1
+    [[ -f "$OVPN_PKI/crl.pem" ]] || return 1
+    cp -f "$OVPN_PKI/crl.pem" "$crl" 2>/dev/null || return 1
+    chmod 644 "$crl" 2>/dev/null || true
+    ovpn_restart || return 1
     return 0
 }
 

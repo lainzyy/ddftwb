@@ -70,6 +70,12 @@ else
         warn "acme.sh not found — cannot expand the certificate. Install Xray first."
     fi
 fi
+# v3: re-assert 600 on the private key after install-cert — acme.sh
+# rewrites /etc/xray/private.key and its umask may leave it 644.
+# (install/xray.sh and tools/cert-renew.sh already do this after
+# their own install-cert calls; this one was missing.)
+chmod 600 /etc/xray/private.key 2>/dev/null || true
+chmod 644 /etc/xray/cert.crt 2>/dev/null || true
 
 # --- Download sing-box (latest release, amd64/arm64/armv7) ---
 step "Downloading sing-box..."

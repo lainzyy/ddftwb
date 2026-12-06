@@ -53,14 +53,28 @@ user_record() {
     fi
     local _created
     _created="$(date +%F)"
+    # v3 (AVP-005): never write the live record directly. The old
+    # code redirected jq/python output straight into the record, so
+    # a failed generation (disk full, killed process) left a
+    # TRUNCATED record — the user lost both auth and metadata.
+    # Stage to a hidden temp file in the SAME directory (so the final
+    # rename is atomic), validate it, then rename it into place.
+    # The temp name starts with "." so `*.json` globs (list_users)
+    # never see a half-written record as a user. A stale temp from a
+    # killed process is harmless: hidden, and never read as a record.
+    local _tmp
+    _tmp=$(mktemp "$USERS_DIR/.${user}.XXXXXX.json") || { echo "ERROR: Cannot create a temp record for $user." >&2; return 1; }
     if command -v jq >/dev/null 2>&1; then
         jq -n --arg u "$user" --arg p "$proto" --arg id "$uuid" --arg e "$exp" \
               --argjson gb "$gb" --argjson conn "$conn" --arg c "$_created" \
               '{username: $u, protocol: $p, uuid: $id, expiry: $e,
                 data_limit_gb: $gb, conn_limit: $conn, created: $c}' \
-            > "$USERS_DIR/$user.json" || return 1
+            > "$_tmp" || { rm -f "$_tmp"; return 1; }
+        # Validate the staged record with the same tool that wrote
+        # it before it goes live.
+        jq empty "$_tmp" >/dev/null 2>&1 || { rm -f "$_tmp"; echo "ERROR: Generated record for $user failed validation — live record untouched." >&2; return 1; }
     elif command -v python3 >/dev/null 2>&1; then
-        python3 - "$user" "$proto" "$uuid" "$exp" "$gb" "$conn" "$_created" "$USERS_DIR/$user.json" <<'PYEOF' || return 1
+        python3 - "$user" "$proto" "$uuid" "$exp" "$gb" "$conn" "$_created" "$_tmp" <<'PYEOF' || { rm -f "$_tmp"; return 1; }
 import json, sys
 user, proto, uuid, exp, gb, conn, created, path = sys.argv[1:9]
 rec = {"username": user, "protocol": proto, "uuid": uuid, "expiry": exp,
@@ -69,11 +83,15 @@ with open(path, "w") as f:
     json.dump(rec, f, indent=2)
     f.write("\n")
 PYEOF
+        python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$_tmp" 2>/dev/null \
+            || { rm -f "$_tmp"; echo "ERROR: Generated record for $user failed validation — live record untouched." >&2; return 1; }
     else
+        rm -f "$_tmp"
         echo "ERROR: Neither jq nor python3 is available — cannot write the user record safely." >&2
         return 1
     fi
-    chmod 600 "$USERS_DIR/$user.json"
+    chmod 600 "$_tmp" 2>/dev/null || { rm -f "$_tmp"; return 1; }
+    mv -f "$_tmp" "$USERS_DIR/$user.json" || { rm -f "$_tmp"; return 1; }
 }
 
 user_field() {  # user_field USERNAME FIELD -> value (or empty)
@@ -84,10 +102,19 @@ user_field() {  # user_field USERNAME FIELD -> value (or empty)
         # v2.48: also read UNQUOTED numeric fields (data_limit_gb,
         # conn_limit are written as bare numbers) — the old fallback
         # only matched quoted strings and returned empty for them.
-        grep -o "\"$2\"[[:space:]]*:[[:space:]]*-\\?[0-9][0-9.]*" "$USERS_DIR/$1.json" \
-            | head -n1 | sed 's/^"[^"]*":[[:space:]]*//' \
-        || grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$USERS_DIR/$1.json" \
-            | head -n1 | sed 's/^"[^"]*":[[:space:]]*"//; s/"$//'
+        # v3: the old `grep | head | sed || grep | head | sed`
+        # could never reach the second branch — a pipeline's exit
+        # status is its LAST command's, and sed exits 0 even on
+        # empty input, so the || fallback was dead code and string
+        # fields silently returned empty when jq was absent. Test
+        # with grep -q first, then run only the matching branch.
+        local _f="$USERS_DIR/$1.json" _v=""
+        if grep -q "\"$2\"[[:space:]]*:[[:space:]]*-\\?[0-9][0-9.]*" "$_f" 2>/dev/null; then
+            _v=$(grep -o "\"$2\"[[:space:]]*:[[:space:]]*-\\?[0-9][0-9.]*" "$_f" | head -n1 | sed 's/^"[^"]*":[[:space:]]*//')
+        elif grep -q "\"$2\"[[:space:]]*:[[:space:]]*\"" "$_f" 2>/dev/null; then
+            _v=$(grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$_f" | head -n1 | sed 's/^"[^"]*":[[:space:]]*"//; s/"$//')
+        fi
+        [[ -n "$_v" ]] && printf '%s\n' "$_v"
     fi
 }
 
@@ -201,7 +228,9 @@ list_users() {
         return 0
     fi
     if [[ "$proto" == "zivpn" ]]; then
-        awk '{print $1"|"$2"|"}' /etc/zivpn/users.db 2>/dev/null
+        # v3: NF>=2 guard + skip comments — blank lines printed
+        # as "||" and comment lines as "#|...|" empty user rows.
+        awk 'NF>=2 && $1 !~ /^#/ {print $1"|"$2"|"}' /etc/zivpn/users.db 2>/dev/null
         return 0
     fi
     if [[ "$proto" == "openvpn" ]]; then
@@ -250,9 +279,94 @@ list_users() {
     done
 }
 
+# ---------- shared locks (v3, AVP-004) ----------
+# Canonical lock dir: root-owned 0700 under /run (tmpfs — a stale
+# lock can never survive a reboot). Lock files are 0600 and are
+# NEVER deleted while held: flock releases when the holder's fd
+# closes, even on SIGKILL, so deleting the file would only invite
+# two holders. The fd is allocated dynamically (exec {var}>>) so
+# it can never collide with the fixed fd 9 that usage-collect.sh
+# and check-limits.sh already use for their own locks. A depth
+# counter makes nested lock/unlock pairs safe (a nested acquire
+# is a no-op, a nested release only decrements).
+AUTOVPN_RUN_DIR="/run/autovpn"
+AUTOVPN_XRAY_LOCK="$AUTOVPN_RUN_DIR/xray.lock"
+_XRAY_LOCK_FD=""
+_XRAY_LOCK_DEPTH=0
+
+# xray_lock — take the exclusive Xray config lock (blocking, max
+# 120s). Every read-modify-write of /etc/xray/config.json must hold
+# it, or two concurrent writers read the same old config and the
+# second apply silently restores the first writer's removed
+# credential (a revoked user comes back). Returns 1 on failure.
+xray_lock() {
+    if (( _XRAY_LOCK_DEPTH > 0 )); then
+        _XRAY_LOCK_DEPTH=$(( _XRAY_LOCK_DEPTH + 1 ))
+        return 0
+    fi
+    mkdir -p "$AUTOVPN_RUN_DIR" 2>/dev/null || return 1
+    chmod 700 "$AUTOVPN_RUN_DIR" 2>/dev/null || true
+    local _fd
+    exec {_fd}>>"$AUTOVPN_XRAY_LOCK" 2>/dev/null || return 1
+    chmod 600 "$AUTOVPN_XRAY_LOCK" 2>/dev/null || true
+    if ! flock -w 120 "$_fd" 2>/dev/null; then
+        exec {_fd}>&- 2>/dev/null || true
+        echo "ERROR: Could not acquire the Xray config lock ($AUTOVPN_XRAY_LOCK) within 120s — another Xray edit may be stuck. Aborting (config untouched)." >&2
+        return 1
+    fi
+    _XRAY_LOCK_FD="$_fd"
+    _XRAY_LOCK_DEPTH=1
+    return 0
+}
+
+# xray_unlock — release the Xray config lock.
+xray_unlock() {
+    (( _XRAY_LOCK_DEPTH > 0 )) || return 0
+    _XRAY_LOCK_DEPTH=$(( _XRAY_LOCK_DEPTH - 1 ))
+    (( _XRAY_LOCK_DEPTH > 0 )) && return 0
+    flock -u "$_XRAY_LOCK_FD" 2>/dev/null || true
+    exec {_XRAY_LOCK_FD}>&- 2>/dev/null || true
+    _XRAY_LOCK_FD=""
+    return 0
+}
+
+# xray_edit_locked JQ_PROGRAM [JQ_ARGS...] — run one jq program
+# against the live Xray config under the Xray lock and apply the
+# result atomically (via xray_apply). The program reads
+# $XRAY_CONFIG and writes the new config to stdout; JQ_ARGS are
+# jq options (--arg/--argjson) passed BEFORE the program, exactly
+# as jq expects. Returns 0 on success, 1 on failure with the live
+# config untouched. All CLI Xray writers must go through this —
+# the panel/bot still write the config directly, so a CLI-vs-panel
+# race remains until app.py takes the same lock (follow-up).
+xray_edit_locked() {
+    local _prog="$1"; shift
+    local _tmp _rc
+    xray_lock || return 1
+    _tmp=$(mktemp --suffix=.json) || { xray_unlock; return 1; }
+    if jq "$@" "$_prog" "$XRAY_CONFIG" > "$_tmp" 2>/dev/null; then
+        xray_apply "$_tmp"
+        _rc=$?
+    else
+        rm -f "$_tmp"
+        _rc=1
+    fi
+    xray_unlock
+    return "$_rc"
+}
+
 # ---------- Xray config helpers ----------
-# xray_backup — copy config to .bak (called before every edit)
-xray_backup() { cp -f "$XRAY_CONFIG" "$XRAY_CONFIG.bak" 2>/dev/null || true; chmod 600 "$XRAY_CONFIG.bak" 2>/dev/null || true; }
+# xray_backup — copy config to .bak (called before every edit).
+# v3 (AVP-003): the old `|| true` swallowed a failed backup, so an
+# edit could commit with NO way back. A failed backup is now a
+# hard error (callers that ignore the status still fail loudly at
+# xray_apply, which takes its own checked backup before replacing).
+xray_backup() {
+    [[ -f "$XRAY_CONFIG" ]] || return 1
+    cp -f "$XRAY_CONFIG" "$XRAY_CONFIG.bak" 2>/dev/null || return 1
+    chmod 600 "$XRAY_CONFIG.bak" 2>/dev/null || return 1
+    return 0
+}
 
 # xray_validate FILE -> 0 when the JSON is valid and xray accepts it.
 # NOTE: `xray -test` decides the config format from the file EXTENSION,
@@ -273,21 +387,76 @@ xray_validate() {
     return 0
 }
 
-# xray_apply TMPFILE — validate, replace, restart; restores backup on failure
+# xray_apply TMPFILE — validate, replace, restart; restores backup on failure.
+# v3 (AVP-003): the old code moved the caller's temp file straight
+# onto the live config. Two problems: (1) the caller's mktemp is
+# usually on /tmp — a DIFFERENT filesystem — where mv is copy +
+# unlink, not atomic, and can fail midway leaving a half-written
+# config; (2) mv/cp/chmod failures were never checked, so a failed
+# commit could still print success, and a failed rollback left the
+# broken config in place. Now: the candidate is staged into the
+# SAME directory as the live config (hidden .staging name, .json
+# suffix so xray_validate tests it directly), re-validated as the
+# exact bytes that will go live, a CHECKED backup is taken first,
+# the publish is a single atomic rename, and every I/O step is
+# checked — any failure aborts before the live config changes, and
+# a failed restart restores the backup and verifies the restore.
 xray_apply() {
-    local tmp="$1"
+    local tmp="$1" stage
     if ! xray_validate "$tmp"; then
         echo "ERROR: New Xray config is invalid — keeping the old one." >&2
         rm -f "$tmp"
         return 1
     fi
-    mv "$tmp" "$XRAY_CONFIG"
-    chmod 600 "$XRAY_CONFIG"
+    # Stage beside the live config so the publish is one atomic
+    # rename on the same filesystem (never a cross-device copy).
+    # Hidden name (leading dot): a stale stage from a killed process
+    # is never listed as a config and never swept into a backup.
+    stage="$(dirname "$XRAY_CONFIG")/.config.staging.$$.json"
+    if ! cp -f "$tmp" "$stage" 2>/dev/null; then
+        echo "ERROR: Could not stage the new Xray config — keeping the old one." >&2
+        rm -f "$tmp" "$stage"
+        return 1
+    fi
+    rm -f "$tmp"
+    if ! chmod 600 "$stage" 2>/dev/null; then
+        echo "ERROR: Could not set permissions on the staged Xray config — keeping the old one." >&2
+        rm -f "$stage"
+        return 1
+    fi
+    # Re-validate the exact staged bytes (a copy can corrupt).
+    if ! xray_validate "$stage"; then
+        echo "ERROR: Staged Xray config failed validation — keeping the old one." >&2
+        rm -f "$stage"
+        return 1
+    fi
+    # Checked rollback copy FIRST: never commit without a way back.
+    if [[ -f "$XRAY_CONFIG" ]]; then
+        if ! cp -f "$XRAY_CONFIG" "$XRAY_CONFIG.bak" 2>/dev/null; then
+            echo "ERROR: Could not back up the current Xray config — refusing to replace it." >&2
+            rm -f "$stage"
+            return 1
+        fi
+        chmod 600 "$XRAY_CONFIG.bak" 2>/dev/null || { rm -f "$stage"; return 1; }
+    fi
+    # Atomic publish (same directory, one rename).
+    if ! mv -f "$stage" "$XRAY_CONFIG" 2>/dev/null; then
+        echo "ERROR: Could not publish the new Xray config — keeping the old one." >&2
+        rm -f "$stage"
+        return 1
+    fi
     systemctl restart xray 2>/dev/null || true
     if ! systemctl is-active --quiet xray 2>/dev/null; then
-        echo "ERROR: Xray failed to start — restoring backup." >&2
-        cp -f "$XRAY_CONFIG.bak" "$XRAY_CONFIG"
-        systemctl restart xray 2>/dev/null || true
+        echo "ERROR: Xray failed to start with the new config — restoring backup." >&2
+        if [[ -f "$XRAY_CONFIG.bak" ]] && cp -f "$XRAY_CONFIG.bak" "$XRAY_CONFIG" 2>/dev/null; then
+            chmod 600 "$XRAY_CONFIG" 2>/dev/null || true
+            systemctl restart xray 2>/dev/null || true
+            if systemctl is-active --quiet xray 2>/dev/null; then
+                echo "Restored the previous Xray config; Xray is running again." >&2
+                return 1
+            fi
+        fi
+        echo "ERROR: Xray rollback FAILED — the config at $XRAY_CONFIG may be broken. Restore $XRAY_CONFIG.bak manually and run: systemctl restart xray" >&2
         return 1
     fi
     return 0

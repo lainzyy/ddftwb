@@ -42,12 +42,14 @@ echo ""
 # ---------- current status ----------
 BOT_TOKEN=""
 CHAT_ID=""
+ADMIN_USER_ID=""
 if [[ -f "$TG_CONF" ]]; then
     # shellcheck disable=SC1090
     source "$TG_CONF" 2>/dev/null || true
 fi
 BOT_TOKEN="${BOT_TOKEN:-}"
 CHAT_ID="${CHAT_ID:-}"
+ADMIN_USER_ID="${ADMIN_USER_ID:-}"
 
 if [[ -n "$BOT_TOKEN" && -n "$CHAT_ID" ]]; then
     theme_ok "Bot is configured."
@@ -64,6 +66,11 @@ if [[ -n "$CHAT_ID" ]]; then
 else
     theme_kv "Chat ID" "not set"
 fi
+if [[ -n "$ADMIN_USER_ID" ]]; then
+    theme_kv "Admin User ID" "$(_mask_chat "$ADMIN_USER_ID")"
+else
+    theme_kv "Admin User ID" "not set (private chat)"
+fi
 if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
     theme_kv "Bot Service" "ACTIVE"
 else
@@ -71,7 +78,7 @@ else
 fi
 echo ""
 echo "Get a token from @BotFather and your chat ID from @userinfobot."
-echo "Press Enter to keep the current chat ID (the token must always be typed)."
+echo "Press Enter to keep the current chat ID / admin ID (the token must always be typed)."
 echo ""
 
 # ---------- ask for the token ----------
@@ -114,13 +121,33 @@ while true; do
     break
 done
 
+# ---------- ask for the admin user ID (v3 AVP-067) ----------
+# Only needed when the chat is a GROUP: the bot must know which
+# member is the admin, since the group chat id is not a user id.
+# Empty keeps the current value; in a private chat with the admin
+# it stays empty (chat id == user id there).
+while true; do
+    if ! read -rp "Admin User ID (from @userinfobot, empty = private chat): " new_admin; then
+        theme_err "No input (stdin is closed). Run this from a terminal."
+        exit 1
+    fi
+    if [[ -z "$new_admin" ]]; then
+        new_admin="$ADMIN_USER_ID"
+    fi
+    if [[ -n "$new_admin" ]] && [[ ! "$new_admin" =~ ^-?[0-9]+$ ]]; then
+        theme_err "Admin User ID must be a number. Try again."
+        continue
+    fi
+    break
+done
+
 # ---------- save + restart the bot ----------
 echo ""
 echo "Saving..."
 mkdir -p /etc/vpn
-printf '# %s\nBOT_TOKEN=%s\nCHAT_ID=%s\n' \
+printf '# %s\nBOT_TOKEN=%s\nCHAT_ID=%s\nADMIN_USER_ID=%s\n' \
     "${COPYRIGHT_LINE:-Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.}" \
-    "$new_token" "$new_chat" > "$TG_CONF"
+    "$new_token" "$new_chat" "$new_admin" > "$TG_CONF"
 chmod 600 "$TG_CONF"
 theme_ok "Saved to $TG_CONF (mode 600)."
 

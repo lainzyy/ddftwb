@@ -30,11 +30,12 @@ xray_domain() { cat /etc/xray/domain 2>/dev/null | tr -d '[:space:]'; }
 # from each inbound's own .settings.method (they are all aes-128-gcm),
 # with that value as a fallback. VMess/VLESS use "id", Trojan and
 # Shadowsocks use "password"; only Shadowsocks needs the method.
+# v3 (AVP-004): the read-modify-write runs under the Xray lock via
+# xray_edit_locked, so two concurrent adds cannot lose each other.
 _jq_add() {
-    local proto="$1" uuid="$2" user="$3" field="$4" tmp
-    tmp=$(mktemp --suffix=.json)
-    if ! jq --arg uuid "$uuid" --arg user "$user" --arg field "$field" --arg proto "$proto" \
-        --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
+    local proto="$1" uuid="$2" user="$3" field="$4" _tags
+    _tags=$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")') || return 1
+    xray_edit_locked '
         .inbounds |= map(
             if (.tag as $t | $tags | index($t)) then
                 .settings.clients += [
@@ -44,38 +45,31 @@ _jq_add() {
                 ]
             else . end
         )
-    ' "$XRAY_CONFIG" > "$tmp"; then
-        rm -f "$tmp"; return 1
-    fi
-    xray_apply "$tmp"
+    ' --arg uuid "$uuid" --arg user "$user" --arg field "$field" --arg proto "$proto" \
+      --argjson tags "$_tags"
 }
 
 # _jq_remove PROTO USER — remove the client from every inbound of PROTO
+# v3 (AVP-004): locked edit — see _jq_add.
 _jq_remove() {
-    local proto="$1" user="$2" tmp
-    tmp=$(mktemp --suffix=.json)
-    if ! jq --arg user "$user" \
-        --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
+    local proto="$1" user="$2" _tags
+    _tags=$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")') || return 1
+    xray_edit_locked '
         (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) |=
         map(select(.email != $user))
-    ' "$XRAY_CONFIG" > "$tmp"; then
-        rm -f "$tmp"; return 1
-    fi
-    xray_apply "$tmp"
+    ' --arg user "$user" --argjson tags "$_tags"
 }
 
 # _jq_set_uuid PROTO USER NEW_UUID — replace the client id/password everywhere
+# v3 (AVP-004): locked edit — see _jq_add.
 _jq_set_uuid() {
-    local proto="$1" user="$2" uuid="$3" field="$4" tmp
-    tmp=$(mktemp --suffix=.json)
-    if ! jq --arg user "$user" --arg uuid "$uuid" --arg field "$field" \
-        --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
+    local proto="$1" user="$2" uuid="$3" field="$4" _tags
+    _tags=$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")') || return 1
+    xray_edit_locked '
         (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) |=
         map(if .email == $user then .[$field] = $uuid else . end)
-    ' "$XRAY_CONFIG" > "$tmp"; then
-        rm -f "$tmp"; return 1
-    fi
-    xray_apply "$tmp"
+    ' --arg user "$user" --arg uuid "$uuid" --arg field "$field" \
+      --argjson tags "$_tags"
 }
 
 # _pick_user PROTO — numbered list (to stderr), prints the chosen username
@@ -490,10 +484,15 @@ xray_show_links() {
             echo -e "ServiceName    : trojan-grpc"
             echo -e "$line"
             echo -e "Link TLS       :"
-            echo -e "trojan://$uuid@$domain:443?security=tls&sni=$domain&type=ws&path=%2Ftrojan-ws#$user"
+            # v3 (AVP-018): the password is percent-encoded — a
+            # password containing '#' or '?' would otherwise break
+            # the link (fragment / query delimiter). UUIDs pass
+            # through unchanged (jq @uri leaves unreserved chars).
+            _trojan_pass=$(printf '%s' "$uuid" | jq -Rr @uri 2>/dev/null || printf '%s' "$uuid")
+            echo -e "trojan://$_trojan_pass@$domain:443?security=tls&sni=$domain&type=ws&path=%2Ftrojan-ws#$user"
             echo -e "$line"
             echo -e "Link gRPC      :"
-            echo -e "trojan://$uuid@$domain:443?security=tls&sni=$domain&type=grpc&serviceName=trojan-grpc#$user"
+            echo -e "trojan://$_trojan_pass@$domain:443?security=tls&sni=$domain&type=grpc&serviceName=trojan-grpc#$user"
             echo -e "$line"
             echo -e "Expired On     : $exp"
             echo -e "$line"
@@ -512,10 +511,15 @@ xray_show_links() {
             echo -e "Expired On     : $exp"
             echo -e "$line"
             echo -e "Link TLS       :"
-            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:443' "$uuid" "$domain" | base64 -w 0 | tr '+/' '-_' | tr -d '=')/?plugin=v2ray-plugin%3Btls%3Bhost%3D$domain%3Bpath%3D%2Fss-ws#$user"
+            # v3 (AVP-018): SIP002 requires base64url of ONLY
+            # "method:password", with a literal @host:port outside.
+            # The old form encoded the whole authority
+            # ("method:password@host:port") — strict SIP002 clients
+            # cannot import it. The plugin query is unchanged.
+            echo -e "ss://$(printf 'aes-128-gcm:%s' "$uuid" | base64 -w 0 | tr '+/' '-_' | tr -d '=')@$domain:443/?plugin=v2ray-plugin%3Btls%3Bhost%3D$domain%3Bpath%3D%2Fss-ws#$user"
             echo -e "$line"
             echo -e "Link None TLS  :"
-            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:80' "$uuid" "$domain" | base64 -w 0 | tr '+/' '-_' | tr -d '=')/?plugin=v2ray-plugin%3Bhost%3D$domain%3Bpath%3D%2Fss-ws#$user"
+            echo -e "ss://$(printf 'aes-128-gcm:%s' "$uuid" | base64 -w 0 | tr '+/' '-_' | tr -d '=')@$domain:80/?plugin=v2ray-plugin%3Bhost%3D$domain%3Bpath%3D%2Fss-ws#$user"
             echo -e "$line"
             echo -e "Link gRPC      : (no client link form for Shadowsocks over gRPC — use the WS TLS link above, or set network grpc + serviceName ss-grpc manually)"
             echo -e "$line"

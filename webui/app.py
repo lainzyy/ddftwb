@@ -637,8 +637,12 @@ def create_ssh_fallback(username, password, days):
         run_cmd(["netfilter-persistent", "save"])
     try:
         os.makedirs("/root/accounts", exist_ok=True)
+        # v3: the accounts dir holds plaintext-password files and
+        # .ovpn bundles — keep it root-only, and the file 600.
+        os.chmod("/root/accounts", 0o700)
         with open("/root/accounts/%s.txt" % username, "w", encoding="utf-8") as fh:
             fh.write("SSH ACCOUNT\nUsername: %s\nExpired: %s\n" % (username, expiry_from_days(days)))
+        os.chmod("/root/accounts/%s.txt" % username, 0o600)
     except OSError:
         pass
     return True, ""
