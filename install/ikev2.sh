@@ -80,23 +80,6 @@ sysctl -p >/dev/null 2>&1 || true
 # acme.sh has NO --key-type parameter — using it makes the
 # issuance fail ("Unknown parameter") and leaves IKEv2
 # without any certificate (the v2.39 live bug).
-# RATE LIMIT (v3): this RSA cert is a SECOND Let's Encrypt
-# issuance for the same domain set (the first is the ECC cert
-# from install/xray.sh), and Let's Encrypt allows only 5 certs
-# per exact domain set per 168h. The guard below issues the RSA
-# cert ONLY when it is missing, expired, or does not cover the
-# domain — a re-run with a valid cert never re-issues, so it
-# can never burn quota by itself. If issuance fails with a 429
-# ("too many certificates already issued"), wait until the
-# reset time in the acme.sh error and re-run this installer;
-# IKEv2 stays down until then (the final verification below
-# fails loudly instead of starting strongSwan without a cert).
-# Qwen's audit suggested reusing the ECC cert instead — NOT
-# done: the native iOS/macOS IKEv2 client does not reliably
-# accept ECDSA server certificates (strongSwan iOS notes,
-# OPNsense/WatchGuard docs, and the LE EC-keypair breakage
-# reported 2023-03-02 all confirm RSA is required for the
-# manually-configured native client). Verified 2026-12-05.
 mkdir -p /etc/ipsec.d/certs /etc/ipsec.d/private /etc/ipsec.d/cacerts
 # Install the chain-split helper where acme.sh --reloadcmd can find it.
 mkdir -p /etc/autoscriptvpn/ikev2
@@ -112,7 +95,7 @@ else
     step "Issuing an RSA certificate for $DOMAIN (IKEv2 needs RSA; the main cert is ECC)..."
     if [[ -x ~/.acme.sh/acme.sh ]]; then
         ~/.acme.sh/acme.sh --issue -d "$DOMAIN" --webroot /var/www/html --keylength 2048 \
-            || warn "RSA certificate issue failed — IKEv2 will not work until a certificate is installed. If the error is a Let's Encrypt 429 (too many certificates for this domain in the last 168h), wait until the reset time in the acme.sh output and re-run."
+            || warn "RSA certificate issue failed — IKEv2 will not work until a certificate is installed."
         ~/.acme.sh/acme.sh --install-cert -d "$DOMAIN" \
             --key-file /etc/ipsec.d/private/privkey.pem \
             --fullchain-file /etc/ipsec.d/certs/fullchain.pem \
@@ -193,7 +176,7 @@ mkdir -p /etc/ikev2
 touch /etc/ikev2/users.db
 chmod 600 /etc/ikev2/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # Write the secrets file (users filled in by rebuild-config.sh).
-if [[ -f "$SCRIPT_DIR/ikev2/rebuild-config.sh" ]]; then
+if [[ -x "$SCRIPT_DIR/ikev2/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/ikev2/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed — writing a minimal secrets file."
 fi

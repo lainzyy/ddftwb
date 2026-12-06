@@ -125,19 +125,9 @@ cp "$BASE_DIR/sshws/ws-stunnel.service" /etc/systemd/system/ws-stunnel.service
 # verified working on Oracle Ampere ARM64 (v2.21).
 step "Installing BadVPN UDPGW..."
 if [[ "$ARCH" == "amd64" ]]; then
-    # v2.55: download to a temp file and `install` it into place.
-    # `curl -o` directly onto /usr/local/bin/badvpn-udpgw fails with
-    # ETXTBSY ("Text file busy", curl error 23) when the gateway is
-    # already running from that path on a re-run — the module then
-    # aborts before starting dropbear-ws / stunnel-ws. `install`
-    # unlinks and recreates the file, so a running binary is never
-    # truncated in place. (Same pattern as the Xray module.)
-    download "${RELEASE_URL}/badvpn-udpgw" /tmp/badvpn-udpgw \
+    download "${RELEASE_URL}/badvpn-udpgw" /usr/local/bin/badvpn-udpgw \
         || { err "Failed to download BadVPN UDPGW."; exit 1; }
-    verify_sha256 /tmp/badvpn-udpgw "badvpn-udpgw" || exit 1
-    install -m 755 /tmp/badvpn-udpgw /usr/local/bin/badvpn-udpgw \
-        || { err "Failed to install BadVPN UDPGW."; exit 1; }
-    rm -f /tmp/badvpn-udpgw
+    verify_sha256 /usr/local/bin/badvpn-udpgw "badvpn-udpgw" || exit 1
     chmod +x /usr/local/bin/badvpn-udpgw
     cp "$BASE_DIR/sshws/udpgw.service" /etc/systemd/system/udpgw.service
 else
@@ -162,42 +152,25 @@ fi
 # ---------- UDP Custom (old repo's exact release file) ----------
 # amd64: the old repo ships an x86-64 binary. Upstream
 # (http-custom/udp-custom) is closed-source and publishes amd64 only.
-# ARM: there is no official arm64 build. The arm64 build is a
-# third-party one (powermx/udp-custom-arm64) — used here because
-# there is no official alternative — BUT it is SHA-256-pinned in
-# install/checksums.sha256 (udp-custom-arm64) and verify_sha256
-# below refuses to install it on a mismatch, so it is NOT an
-# unverified fallback (v3: the stale "unverified" wording is fixed;
-# Qwen audit #7 does not apply here — the binary IS verified).
-# It was verified working on Oracle Ampere ARM64 (v2.21).
+# ARM: there is no official arm64 build. The only arm64 build is an
+# unverified third-party one (powermx/udp-custom-arm64) — used here
+# because there is no official alternative. It was verified working
+# on Oracle Ampere ARM64 (v2.21). Use at your own risk.
 step "Installing UDP Custom..."
 if [[ "$ARCH" == "amd64" ]]; then
-    # v2.55: download to a temp file and `install` it into place —
-    # `curl -o` directly onto the running binary fails with ETXTBSY
-    # (curl error 23) on a re-run; see the BadVPN note above.
-    download "${RELEASE_URL}/udp-custom-linux-amd64" /tmp/udp-custom \
+    download "${RELEASE_URL}/udp-custom-linux-amd64" /usr/local/bin/udp-custom \
         || { err "Failed to download UDP Custom."; exit 1; }
-    verify_sha256 /tmp/udp-custom "udp-custom-amd64" || exit 1
-    install -m 755 /tmp/udp-custom /usr/local/bin/udp-custom \
-        || { err "Failed to install UDP Custom."; exit 1; }
-    rm -f /tmp/udp-custom
+    verify_sha256 /usr/local/bin/udp-custom "udp-custom-amd64" || exit 1
     chmod +x /usr/local/bin/udp-custom
     mkdir -p /etc/udp-custom
     cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json
     chmod 644 /etc/udp-custom/config.json
     cp "$BASE_DIR/sshws/udp-custom.service" /etc/systemd/system/udp-custom.service
 else
-    warn "UDP Custom has no official $ARCH build — using the third-party arm64 build (powermx/udp-custom-arm64, SHA-256-pinned and verified below)..."
-    # v2.55: download to a temp file and `install` it into place —
-    # `curl -o` directly onto the running binary fails with ETXTBSY
-    # (curl error 23) on a re-run, which aborted this whole module
-    # (and left dropbear-ws / stunnel-ws stopped) on 2026-12-05.
-    download "https://raw.githubusercontent.com/powermx/udp-custom-arm64/main/udp-custom-linux-arm64" /tmp/udp-custom \
+    warn "UDP Custom has no official $ARCH build — using third-party arm64 build (powermx/udp-custom-arm64, unverified)..."
+    download "https://raw.githubusercontent.com/powermx/udp-custom-arm64/main/udp-custom-linux-arm64" /usr/local/bin/udp-custom \
         || { err "Failed to download UDP Custom (arm64)."; exit 1; }
-    verify_sha256 /tmp/udp-custom "udp-custom-arm64" || exit 1
-    install -m 755 /tmp/udp-custom /usr/local/bin/udp-custom \
-        || { err "Failed to install UDP Custom (arm64)."; exit 1; }
-    rm -f /tmp/udp-custom
+    verify_sha256 /usr/local/bin/udp-custom "udp-custom-arm64" || exit 1
     chmod +x /usr/local/bin/udp-custom
     mkdir -p /etc/udp-custom
     cp "$BASE_DIR/config/udp-custom.json" /etc/udp-custom/config.json
@@ -281,13 +254,9 @@ _chk_listen() { # $1=unit $2=ss flags $3=pattern
 }
 _chk_listen ssh -tln ':22 '
 _chk_listen dropbear -tln ':109 '
-# v2.54: match tools/update.sh check_svc (fixed v2.50/v2.47) — the Go
-# services bind 0.0.0.0, not loopback, and udpgw listens on TCP, not
-# UDP. The old loopback/UDP patterns never matched a healthy server,
-# so every fresh install reported SSH + WebSocket as failed.
-_chk_listen dropbear-ws -tln ':2082 '
-_chk_listen stunnel-ws -tln ':2096 '
-_chk_listen udpgw -tln ':7300 '
+_chk_listen dropbear-ws -tln '127.0.0.1:2082'
+_chk_listen stunnel-ws -tln '127.0.0.1:2096'
+_chk_listen udpgw -uln ':7300 '
 _chk_listen udp-custom -uln ':36712 '
 if [[ -n "$_SSH_FAILED" ]]; then
     warn "These SSH services are not listening after a restart:${_SSH_FAILED} — check 'systemctl status <service>'."

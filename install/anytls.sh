@@ -70,12 +70,6 @@ else
         warn "acme.sh not found — cannot expand the certificate. Install Xray first."
     fi
 fi
-# v3: re-assert 600 on the private key after install-cert — acme.sh
-# rewrites /etc/xray/private.key and its umask may leave it 644.
-# (install/xray.sh and tools/cert-renew.sh already do this after
-# their own install-cert calls; this one was missing.)
-chmod 600 /etc/xray/private.key 2>/dev/null || true
-chmod 644 /etc/xray/cert.crt 2>/dev/null || true
 
 # --- Download sing-box (latest release, amd64/arm64/armv7) ---
 step "Downloading sing-box..."
@@ -109,7 +103,7 @@ printf 'ANYTLS_DOMAIN=%s\n' "$ANYTLS_DOMAIN" > /etc/vpn/anytls.conf
 chmod 600 /etc/vpn/anytls.conf
 
 # Write the sing-box config (users filled in by rebuild-config.sh).
-if [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+if [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed — writing a minimal config."
 fi
@@ -140,7 +134,7 @@ EOF
     # v2.48: the fallback used to write an AnyTLS-only config, wiping
     # the TUIC inbound on an AnyTLS re-install. If TUIC is installed,
     # re-add its inbound via the shared builder.
-    if [[ -f /etc/vpn/tuic-installed || -s /etc/sing-box/tuic-users.db ]] && [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
+    if [[ -f /etc/vpn/tuic-installed || -s /etc/sing-box/tuic-users.db ]] && [[ -x "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
         bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null || true
     fi
 fi

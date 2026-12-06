@@ -52,10 +52,7 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
         WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
         # v2.48: NEVER print the password (it lands in the install
         # log) — write it to a 600 file the admin can read instead.
-        # v3: the directory itself must be 700 — it holds account
-        # files with plaintext passwords and .ovpn bundles.
         mkdir -p /root/accounts
-        chmod 700 /root/accounts 2>/dev/null || true
         printf '%s\n' "$WEBUI_PASS" > /root/accounts/webui-admin-password.txt
         chmod 600 /root/accounts/webui-admin-password.txt
         step "No terminal for the Web UI password prompt — a random admin password was generated and saved to /root/accounts/webui-admin-password.txt (600). Change it after first login: Tools > Change Web UI password"
@@ -73,9 +70,7 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
         # saved to a 600 file like the no-terminal path below.
         if [[ -z "$WEBUI_PASS" ]]; then
             WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
-            # v3: the directory itself must be 700 (see above).
             mkdir -p /root/accounts
-            chmod 700 /root/accounts 2>/dev/null || true
             printf '%s\n' "$WEBUI_PASS" > /root/accounts/webui-admin-password.txt
             chmod 600 /root/accounts/webui-admin-password.txt
             step "No password entered (input closed) — a random admin password was generated and saved to /root/accounts/webui-admin-password.txt (600). Change it after first login: Tools > Change Web UI password"
@@ -115,12 +110,17 @@ ensure_panel_location
 
 enable_service autovpn-webui
 # Verify the listener — enable_service only checks is-active,
-# and a service can report active while not bound.
-# v3.0.1: poll with verify_listener (Slice A) — the old loop only
-# tried twice and restarted the service between attempts (the v2.56
-# anti-pattern: each restart kills the listener). Web UI failed the
-# Hostinger v3.0 first run and passed the re-run unchanged — a timing
-# false-failure on a loaded box while the app was still starting up.
-verify_listener autovpn-webui 18080 tcp 10 || exit 1
+# and a service can report active while not bound. One retry,
+# then fail loudly instead of printing ok for a dead panel.
+_WU_OK=0
+for _i in 1 2; do
+    if ss -tln 2>/dev/null | grep -q '127.0.0.1:18080'; then _WU_OK=1; break; fi
+    sleep 2
+    systemctl restart autovpn-webui >/dev/null 2>&1 || true
+done
+if (( _WU_OK == 0 )); then
+    warn "Web UI is not listening on 127.0.0.1:18080 after 2 attempts — check 'systemctl status autovpn-webui'."
+    exit 1
+fi
 domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
 ok "Web UI installed. Open https://$domain/panel/ and log in."

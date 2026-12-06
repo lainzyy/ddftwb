@@ -267,11 +267,9 @@ for rec in "$USERS_DIR"/*.json; do
 done
 
 # ---------- batch apply (v2.48): one Xray edit + one restart ----------
-# v3 (AVP-004): the whole read-modify-write runs under the Xray
-# lock via xray_edit_locked, so a concurrent add/delete cannot be
-# lost by this batch lock/unlock (or vice versa).
 if [[ -n "${_XRAY_LOCK:-}" || -n "${_XRAY_UNLOCK:-}" ]]; then
     xray_backup
+    tmp=$(mktemp --suffix=.json)
     _jq_prog="."
     for _e in $_XRAY_LOCK; do
         _u="${_e%%|*}"; _p="${_e##*|}"
@@ -284,7 +282,7 @@ if [[ -n "${_XRAY_LOCK:-}" || -n "${_XRAY_UNLOCK:-}" ]]; then
         _tags=$(printf '%s' "$(xray_tags_for "$_p")" | jq -R 'split(" ")')
         _jq_prog="$_jq_prog | (.inbounds[] | select(.tag as \$t | $_tags | index(\$t)) | .settings.clients) += [ if \"$_field\" == \"id\" then {\"id\": \"$_uuid\", \"email\": \"$_u\"} elif \"$_p\" == \"ssws\" then {\"password\": \"$_uuid\", \"email\": \"$_u\", \"method\": (.settings.method // \"aes-128-gcm\")} else {\"password\": \"$_uuid\", \"email\": \"$_u\"} end ]"
     done
-    if xray_edit_locked "$_jq_prog"; then
+    if jq "$_jq_prog" "$XRAY_CONFIG" > "$tmp" 2>/dev/null && xray_apply "$tmp"; then
         for _e in $_XRAY_LOCK; do
             _u="${_e%%|*}"; _p="${_e##*|}"
             touch "$USERS_DIR/$_u.locked" 2>/dev/null || true
@@ -296,6 +294,7 @@ if [[ -n "${_XRAY_LOCK:-}" || -n "${_XRAY_UNLOCK:-}" ]]; then
             echo "Unlocked $_p user $_u (limit raised above usage)."
         done
     else
+        rm -f "$tmp"
         echo "WARNING: batched Xray lock/unlock apply failed — limits were NOT enforced this run." >&2
     fi
 fi

@@ -158,11 +158,9 @@ for rec in "$USERS_DIR"/*.json; do
 done
 
 # ---------- batch apply (v2.48): one validate + one restart per service ----------
-# v3 (AVP-004): the whole read-modify-write runs under the Xray
-# lock via xray_edit_locked, so a concurrent add cannot be lost by
-# this batch removal (or vice versa).
 if [[ -n "${_XRAY_REMOVE:-}" ]]; then
     xray_backup
+    tmp=$(mktemp --suffix=.json)
     # Build one jq program removing every collected user from its
     # protocol's inbounds (tags are per-user; duplicates are harmless).
     # Usernames are passed with --arg, never interpolated into the
@@ -179,10 +177,14 @@ if [[ -n "${_XRAY_REMOVE:-}" ]]; then
     done
     _jq_prog="${_jq_prog# | }"
     _XRAY_APPLIED=0
-    if xray_edit_locked "$_jq_prog" "${_jq_args[@]}"; then
-        _XRAY_APPLIED=1
+    if jq "${_jq_args[@]}" "$_jq_prog" "$XRAY_CONFIG" > "$tmp" 2>/dev/null; then
+        if xray_apply "$tmp"; then
+            _XRAY_APPLIED=1
+        else
+            echo "WARNING: Xray config apply failed after batch expiry removal."
+        fi
     else
-        echo "WARNING: could not build/apply the batched Xray config — expired Xray users were NOT removed from the config."
+        rm -f "$tmp"; echo "WARNING: could not build the batched Xray config — expired Xray users were NOT removed from the config."
     fi
     # v2.52: delete the deferred Xray records only now that the
     # batched removal succeeded. On failure the records survive so
@@ -236,23 +238,6 @@ if [[ -n "${_OVPN_EXPIRE:-}" ]]; then
         fi
     else
         echo "Warning: ovpn-lib.sh not found — expired OpenVPN users were NOT revoked (their certs stay valid)." >&2
-    fi
-fi
-
-# ---------- OpenVPN CRL refresh (v3, AVP-125) ----------
-# easy-rsa CRLs live 180 days; without a refresh, valid clients
-# start being rejected once nextUpdate passes while OpenVPN still
-# shows ONLINE. Runs on every sweep (cheap no-op when the CRL is
-# fresh) and never fails the sweep over it.
-if [[ -f /etc/openvpn/server/server.conf ]]; then
-    _ovpn_lib=""
-    for _l in /etc/autoscriptvpn/openvpn/ovpn-lib.sh /root/AutoVPN-Pro/openvpn/ovpn-lib.sh ./openvpn/ovpn-lib.sh; do
-        [[ -f "$_l" ]] && { _ovpn_lib="$_l"; break; }
-    done
-    if [[ -n "$_ovpn_lib" ]]; then
-        # shellcheck disable=SC1090
-        source "$_ovpn_lib"
-        ovpn_refresh_crl 2>/dev/null || echo "Warning: OpenVPN CRL refresh did not run — check the CRL expiry (openssl crl -in /etc/openvpn/server/crl.pem -noout -nextupdate)." >&2
     fi
 fi
 

@@ -49,19 +49,12 @@ _gb_used() {
 # _send TEXT — post one message to the admin chat.
 # The text uses \n escapes; printf '%b' turns them into real
 # newlines before curl URL-encodes the whole message.
-# v3 AVP-084: the bot token used to be part of the curl URL, so any
-# local user could read it with `ps`. The URL now comes from curl's
-# config on stdin (--config -), so the token never appears in the
-# process arguments. Only the (non-secret) message text stays on the
-# command line, as --data-urlencode.
 _send() {
     local msg
     msg=$(printf '%b' "$1")
-    {
-        printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$BOT_TOKEN"
-        printf 'data = "chat_id=%s"\n' "$CHAT_ID"
-        printf 'data = "parse_mode=HTML"\n'
-    } | curl -s -m 15 --config - --data-urlencode "text=$msg" >/dev/null 2>&1 || true
+    curl -s -m 15 "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+        -d "chat_id=${CHAT_ID}" -d "parse_mode=HTML" \
+        --data-urlencode "text=$msg" >/dev/null 2>&1 || true
 }
 
 # _once USER CONDITION — true only if this alert was NOT already

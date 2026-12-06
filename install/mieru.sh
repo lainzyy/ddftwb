@@ -107,35 +107,24 @@ chmod 600 /etc/mieru/users.db 2>/dev/null || true  # v2.48: user DB holds passwo
 # No default user is created; a fresh install starts empty.
 
 # Write the base config (users are filled in by rebuild-config.sh).
-if [[ -f "$SCRIPT_DIR/mieru/rebuild-config.sh" ]]; then
+if [[ -x "$SCRIPT_DIR/mieru/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/mieru/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed — writing a minimal config."
 fi
 # Fallback: if the config is still not applied (rebuild script absent
 # or failed), apply a minimal one directly so the service can start.
-# v2.54: an EMPTY users list is NOT valid — `mita start` refuses it
-# ("no user found", found live on a fresh install). Write a random
-# `placeholder` user instead (mirrors Hysteria2's placeholder):
-# never shown, not a real user, replaced on the first rebuild after
-# a real user is added (every add regenerates from users.db).
+# An empty users list is valid — the proxy runs, but nobody can
+# authenticate until a user is added.
 if ! mita describe config 2>/dev/null | grep -q "portBindings"; then
-    _ph=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
-    # v3: write the fallback config to a private mktemp file, not the
-    # predictable /tmp/mita.json (a fixed /tmp path is a symlink-attack
-    # target and is world-readable by default). Clean it up in a trap.
-    _mita_tmp=$(mktemp /tmp/mita.XXXXXX.json)
-    chmod 600 "$_mita_tmp" 2>/dev/null || true
-    trap 'rm -f "$_mita_tmp"' EXIT
-    cat > "$_mita_tmp" <<EOF
+    cat > /tmp/mita.json <<'EOF'
 {
   "portBindings": [{ "port": 9443, "protocol": "TCP" }],
-  "users": [{ "name": "placeholder", "password": "$_ph" }],
+  "users": [],
   "loggingLevel": "INFO"
 }
 EOF
-    mita replace config "$_mita_tmp" 2>/dev/null || true
-    rm -f "$_mita_tmp"
-    trap - EXIT
+    mita replace config /tmp/mita.json 2>/dev/null || true
+    rm -f /tmp/mita.json
 fi
 
 # Start the daemon first, THEN start the server, then verify.
@@ -163,11 +152,11 @@ done
 if (( _MI_OK == 0 )); then
     warn "Mieru server is not listening on TCP 9443 after 3 attempts. mita status:"
     mita status 2>&1 | head -5 >&2 || true
-    # NOTE (v2.54): an empty users list is NOT valid — `mita start`
-    # refuses it ("no user found", verified live on a fresh install).
-    # The installer now always writes a random `placeholder` user
-    # when users.db is empty (see rebuild-config.sh), so a missing
-    # :9443 listener here is a real start failure.
+    # NOTE (v2.48): an empty users list is valid — the proxy runs with
+    # zero users (see the config comment above); a missing :9443
+    # listener here is a real start failure, not "no users yet".
+    # Could not verify the zero-user listen live in this session (no
+    # server install was run); the listener check above is the guard.
     exit 1
 fi
 # v2.52: `mita start` is runtime-only state — a daemon restart (or a

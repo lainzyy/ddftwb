@@ -136,12 +136,6 @@ user_record "$user" "ssh" "" "$EXP" "$gb" "$conn" \
     || { theme_err "Failed to save the user record."; userdel -f "$user" 2>/dev/null || true; exit 1; }
 
 # iptables accounting: count this user's outbound bytes (see README).
-# v3 (AVP-054): owner-match counts only traffic from processes the
-# user spawns in a shell. Port-forwarded VPN traffic is created by
-# the root-owned Dropbear session child, so it is NOT counted —
-# SSH GB limits are best-effort for VPN use (see
-# tools/usage-collect.sh). The rule is still installed: it measures
-# real shell traffic, which is better than nothing.
 if command -v iptables >/dev/null 2>&1; then
     iptables -N VPNACCT 2>/dev/null || true
     iptables -C OUTPUT -j VPNACCT 2>/dev/null || iptables -A OUTPUT -j VPNACCT 2>/dev/null || true
@@ -152,10 +146,7 @@ if command -v iptables >/dev/null 2>&1; then
 fi
 
 # Details file (same layout as the old script).
-# v3: the directory itself must be 700 — it holds account files
-# with plaintext passwords. (The file gets chmod 600 below.)
 mkdir -p /root/accounts
-chmod 700 /root/accounts 2>/dev/null || true
 ACCOUNT_FILE="/root/accounts/${user}.txt"
 cat > "$ACCOUNT_FILE" <<EOF
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━

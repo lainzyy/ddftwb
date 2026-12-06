@@ -79,15 +79,6 @@ fi
     # first real user is added (the config is rebuilt from
     # users.db, which has no placeholder in it).
     printf '%s' "$HY_USERPASS_LINES"
-    # v3 (AVP-026): command substitution strips the trailing
-    # newline, so the last user line and the next key
-    # ("trafficStats:" / "masquerade:") were joined on one line —
-    # invalid YAML that Hysteria refused to start with (verified
-    # with a real parse: "expected <block end>, but found
-    # '<scalar>'"). Emit the newline explicitly. (The no-jq
-    # fallback already ends each line with \n, so the extra blank
-    # line there is harmless.)
-    [[ "$HY_NUSERS" -gt 0 ]] && printf '\n'
     if [[ "$HY_NUSERS" -eq 0 ]]; then
         echo "    placeholder: $(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)"
     fi
@@ -111,33 +102,21 @@ chmod 600 "$CFG"
 # Validate + restart if the service exists. v2.48: a failed
 # validation aborts (keeping the previous config) instead of
 # restarting on a broken config anyway.
-# v3 (AVP-025): `hysteria server --test` does NOT exist (pinned
-# 2.14.0: "Error: unknown flag: --test") — the old check failed
-# every rebuild, so no Hysteria user change could ever apply.
-# Hysteria2 has no config-test mode; validate the YAML syntax
-# when a parser is available (python3 + yaml, best-effort — the
-# config is generated from a fixed template with jq-escaped
-# values), then prove it by restarting and checking the service
-# is active. A failed restart restores the previous config and
-# tries once more, instead of leaving the service down.
-if command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' 2>/dev/null; then
-    if ! python3 -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' "$CFG" 2>/dev/null; then
-        echo "ERROR: new Hysteria2 config is not valid YAML — keeping the previous config." >&2
+# Use the PATH-resolved binary (not a hardcoded path) for validation.
+_HYSTERIA_BIN=$(command -v hysteria 2>/dev/null || true)
+if [[ -n "$_HYSTERIA_BIN" ]]; then
+    if ! "$_HYSTERIA_BIN" server -c "$CFG" --test 2>/dev/null; then
+        echo "ERROR: new Hysteria2 config failed validation — keeping the previous config." >&2
         [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
         exit 1
     fi
 fi
-# A failed restart must not be swallowed: restore the previous
-# config and try once more, then report it and exit non-zero.
+# A failed restart must not be swallowed: report it and exit non-zero.
 if ! systemctl restart hysteria-server 2>/dev/null; then
-    echo "ERROR: failed to restart hysteria-server — restoring the previous config." >&2
-    [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
-    systemctl restart hysteria-server 2>/dev/null || true
+    echo "ERROR: failed to restart hysteria-server." >&2
     exit 1
 fi
 if [[ "$(systemctl is-active hysteria-server 2>/dev/null)" != "active" ]]; then
-    echo "ERROR: hysteria-server is not active after restart — restoring the previous config." >&2
-    [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
-    systemctl restart hysteria-server 2>/dev/null || true
+    echo "ERROR: hysteria-server is not active after restart." >&2
     exit 1
 fi

@@ -81,7 +81,7 @@ grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
 sysctl -p >/dev/null 2>&1 || true
 
 # Write the base config (users are filled in by rebuild-config.sh).
-if [[ -f "$SCRIPT_DIR/juicity/rebuild-config.sh" ]]; then
+if [[ -x "$SCRIPT_DIR/juicity/rebuild-config.sh" ]]; then
     bash "$SCRIPT_DIR/juicity/rebuild-config.sh" 2>/dev/null \
         || warn "rebuild-config.sh failed — writing a minimal config."
 fi

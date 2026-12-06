@@ -4,13 +4,11 @@
 #  AutoVPN-Pro - tools/services.sh
 #  Manage services: list every VPN / system service with its
 #  real state (ONLINE / OFFLINE from systemctl is-active),
-#  then restart, disable (stop + disable), enable + start,
-#  or REINSTALL any of them (re-runs the install module
-#  non-interactively, users/config/keys kept), or restart
-#  ALL services at once. Restart works even on a stopped
-#  service. Disabling the web panel stops it, so that choice
-#  asks for a typed confirmation first — the panel is the only
-#  way back in from the browser.
+#  then restart, disable (stop + disable) or enable + start
+#  any of them. Restart works even on a stopped service.
+#  Disabling the web panel stops it, so that choice asks for
+#  a typed confirmation first — the panel is the only way
+#  back in from the browser.
 # ==========================================================
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }
@@ -58,76 +56,6 @@ _row() {
         "$MAGENTA" "$GOLD" "$1" "$MAGENTA" "$NC" "$2" "$color" "$3" "$NC"
 }
 
-# _restart_all — restart every service that is currently
-# ONLINE, then print a summary table. OFFLINE services are
-# left alone: restarting one would resurrect a service the
-# admin deliberately disabled. Asks for a typed confirmation
-# first — every connection drops briefly. A failed restart
-# never stops the loop; the summary shows which services
-# came back ONLINE and which did not.
-_restart_all() {
-    clear
-    theme_banner "RESTART ALL SERVICES"
-    echo ""
-    theme_warn "This restarts every service that is currently ONLINE."
-    theme_warn "All connections will drop briefly."
-    theme_warn "Services that are OFFLINE are left alone."
-    echo ""
-    read -rp "Type y to confirm: " confirm
-    if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
-        echo "Cancelled."
-        sleep 1
-        return 0
-    fi
-    echo ""
-    local i unit name restarted=0 skipped=0 failed=0
-    local -a _results=()
-    for i in "${!UNITS[@]}"; do
-        unit="${UNITS[$i]}"
-        name="${NAMES[$i]}"
-        if systemctl is-active --quiet "$unit" 2>/dev/null; then
-            printf '  Restarting %-36s ... ' "$name"
-            systemctl restart "$unit" 2>/dev/null || true
-            # v2.48: restarting the mita daemon wipes the "started"
-            # runtime state, so the proxy ends STOPPED with no
-            # :9443 listener — re-start it after every restart.
-            [[ "$unit" == "mita" ]] && mita start 2>/dev/null || true
-            if systemctl is-active --quiet "$unit" 2>/dev/null; then
-                printf '%bONLINE%b\n' "$NEON" "$NC"
-                _results+=("$name|ONLINE")
-                restarted=$((restarted + 1))
-            else
-                printf '%bOFFLINE%b\n' "$ROSE" "$NC"
-                _results+=("$name|OFFLINE")
-                failed=$((failed + 1))
-            fi
-        else
-            _results+=("$name|SKIPPED")
-            skipped=$((skipped + 1))
-        fi
-    done
-    echo ""
-    theme_banner "RESTART ALL — SUMMARY"
-    echo ""
-    local entry st color
-    for entry in "${_results[@]}"; do
-        name="${entry%%|*}"
-        st="${entry##*|}"
-        case "$st" in
-            ONLINE) color="$NEON" ;;
-            OFFLINE) color="$ROSE" ;;
-            *) color="$GOLD" ;;
-        esac
-        printf '  %-36s %b%s%b\n' "$name" "$color" "$st" "$NC"
-    done
-    echo ""
-    theme_kv "Restarted" "$restarted online"
-    theme_kv "Still OFFLINE" "$failed"
-    theme_kv "Skipped (were OFFLINE)" "$skipped"
-    echo ""
-    pause
-}
-
 while true; do
     clear
     theme_banner "MANAGE SERVICES"
@@ -136,15 +64,10 @@ while true; do
         _row "$((i + 1))" "${NAMES[$i]} (${UNITS[$i]})" "$(_state "${UNITS[$i]}")"
     done
     echo ""
-    theme_item "a" "Restart all services"
     theme_item "x" "Back to main menu"
     theme_footer
-    read -rp "$(echo -e "${GOLD}Select service number (or 'a' for all): ${NC}")" pick
+    read -rp "$(echo -e "${GOLD}Select service number: ${NC}")" pick
     [[ "$pick" == "x" || "$pick" == "X" ]] && exec menu
-    if [[ "$pick" == "a" || "$pick" == "A" ]]; then
-        _restart_all
-        continue
-    fi
     if [[ ! "$pick" =~ ^[0-9]+$ ]] || (( pick < 1 || pick > ${#UNITS[@]} )); then
         theme_err "Invalid service number!"
         sleep 1
@@ -165,8 +88,7 @@ while true; do
         theme_item "1" "Restart service"
         theme_item "2" "Disable service (stop + disable)"
         theme_item "3" "Enable + start service"
-        theme_item "4" "Reinstall service (re-run installer, keeps users/config)"
-        theme_item "5" "Back to service list"
+        theme_item "4" "Back to service list"
         theme_footer
         read -rp "$(echo -e "${GOLD}Select action: ${NC}")" act
         case "$act" in
@@ -214,31 +136,7 @@ while true; do
                 theme_err "$name failed to start."
             fi
             ;;
-        4)
-            # Reinstall: re-run the install module for this unit
-            # non-interactively (users/config/keys kept). The work
-            # lives in tools/reinstall-service.sh so the panel and
-            # the bot can reuse it later; it asks for the typed
-            # confirmation itself and reports the result.
-            _helper=""
-            for _h in "$(dirname "$0")/reinstall-service.sh" /etc/autoscriptvpn/tools/reinstall-service.sh /root/AutoVPN-Pro/tools/reinstall-service.sh ./tools/reinstall-service.sh; do
-                [[ -f "$_h" ]] && { _helper="$_h"; break; }
-            done
-            if [[ -z "$_helper" ]]; then
-                theme_err "Reinstall helper (tools/reinstall-service.sh) not found — run Tools > Update first."
-                echo ""
-                pause
-                break
-            fi
-            bash "$_helper" "$unit"
-            _rc=$?
-            # 2 = user cancelled at the confirmation prompt —
-            # show the action menu again, no pause.
-            if (( _rc == 2 )); then
-                continue
-            fi
-            ;;
-        5) break ;;
+        4) break ;;
         *)
             theme_err "Invalid option!"
             sleep 1

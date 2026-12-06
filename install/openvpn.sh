@@ -79,23 +79,6 @@ if [[ ! -f /etc/openvpn/server/ca.crt || "$_OVPN_PKI_OK" == "0" ]]; then
     chmod 600 /etc/openvpn/server/server.key /etc/openvpn/server/ta.key
 fi
 
-# ---------- CRL (v3, AVP-123): revocation must survive a reinstall ----------
-# The old installer rewrote server.conf from a heredoc with no
-# crl-verify, so a reinstall silently re-enabled every revoked
-# certificate. Generate/install a CRL (empty when nothing is
-# revoked) BEFORE writing server.conf, and include crl-verify
-# only when the CRL file actually exists — OpenVPN refuses to
-# start when crl-verify points at a missing file.
-_OVPN_CRL_LINE=""
-if [[ -f "$SCRIPT_DIR/openvpn/ovpn-lib.sh" ]]; then
-    # shellcheck disable=SC1091
-    source "$SCRIPT_DIR/openvpn/ovpn-lib.sh"
-    if ovpn_ensure_crl 2>/dev/null; then
-        _OVPN_CRL_LINE="crl-verify crl.pem"
-    fi
-fi
-[[ -n "$_OVPN_CRL_LINE" ]] || warn "No OpenVPN CRL could be generated — server.conf will be written without crl-verify (revoked certificates will NOT be rejected until a CRL is installed)."
-
 # ---------- server config (in /etc/openvpn/server/ — where systemd looks) ----------
 cat > /etc/openvpn/server/server.conf <<EOF
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
@@ -106,7 +89,6 @@ ca ca.crt
 cert server.crt
 key server.key
 dh dh.pem
-$_OVPN_CRL_LINE
 topology subnet
 server 10.8.0.0 255.255.255.0
 ifconfig-pool-persist /etc/openvpn/server/ipp.txt

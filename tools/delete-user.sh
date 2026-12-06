@@ -23,15 +23,15 @@ case "$proto" in
         netfilter-persistent save >/dev/null 2>&1 || true
         ;;
     vmess|vless|trojan|ssws|reality)
-        # v3 (AVP-004): one locked read-modify-write — a concurrent
-        # add cannot be lost by this delete (or vice versa).
         xray_backup
-        if ! xray_edit_locked '
+        tmp=$(mktemp --suffix=.json)
+        if jq --arg u "$user" \
+            --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
             (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) |=
-            map(select(.email != $u))' \
-            --arg u "$user" \
-            --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')"; then
-            echo "Failed to edit the Xray config."; exit 1
+            map(select(.email != $u))' "$XRAY_CONFIG" > "$tmp" 2>/dev/null; then
+            xray_apply "$tmp" || exit 1
+        else
+            rm -f "$tmp"; echo "Failed to edit the Xray config."; exit 1
         fi
         ;;
     zivpn)

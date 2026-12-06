@@ -16,25 +16,14 @@ mkdir -p /etc/juicity
 touch "$DB"
 
 # Build the users object with jq (handles escaping).
-# v3 (AVP-027): the old `|| echo "{}"` collapsed a jq parse
-# failure into a valid EMPTY user map — a corrupt .db silently
-# dropped every user. Fail closed instead: a parse failure aborts
-# the rebuild and keeps the previous config.
-if ! USERS_JSON=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") | {(.[1]): .[2]}] | add // {}' "$DB" 2>/dev/null); then
-    echo "ERROR: failed to parse /etc/juicity/users.db — keeping the previous config." >&2
-    exit 1
-fi
+USERS_JSON=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") | {(.[1]): .[2]}] | add // {}' "$DB" 2>/dev/null || echo "{}")
 
 # v2.52 (M5): JSON validity alone is not enough — a malformed .db
 # line (missing uuid or password) used to pass `jq empty` and go
 # live as a broken user. Reject it before writing anything.
-# v3 (AVP-027): also require every key to be a real UUID — a
-# malformed line used to go live with a non-UUID key. (An empty
-# users map is valid: `all(...)` on [] is true, and the server
-# starts with nobody able to authenticate.)
 if command -v jq >/dev/null 2>&1; then
-    if ! printf '%s' "$USERS_JSON" | jq -e 'to_entries | all(.key != null and .key != "" and .key != "null" and .value != null and .value != "" and (.key | test("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")))' >/dev/null 2>&1; then
-        echo "ERROR: /etc/juicity/users.db has a malformed line (missing uuid/password, or uuid is not a valid UUID) — keeping the previous config." >&2
+    if ! printf '%s' "$USERS_JSON" | jq -e 'to_entries | all(.key != null and .key != "" and .key != "null" and .value != null and .value != "")' >/dev/null 2>&1; then
+        echo "ERROR: /etc/juicity/users.db has a malformed line (missing uuid or password) — keeping the previous config." >&2
         exit 1
     fi
 fi
@@ -66,12 +55,11 @@ chmod 600 "$CFG"
 # missing uuid/password builds valid JSON with a null key/value
 # (jq turns a null key into "null"), which the server rejects at
 # runtime. Require every user to have a non-empty uuid AND a
-# non-empty password. v3 (AVP-027): the uuid must also be a valid
-# UUID, same as the pre-write check above.
+# non-empty password.
 if command -v juicity-server >/dev/null 2>&1; then
     if ! jq empty "$CFG" >/dev/null 2>&1 \
-        || ! jq -e '.users | to_entries | all(.key != null and .key != "" and .value != null and .value != "" and (.key | test("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")))' "$CFG" >/dev/null 2>&1; then
-        echo "ERROR: new Juicity config is not valid (bad JSON, or a user with an empty/invalid uuid/password) — keeping the previous config." >&2
+        || ! jq -e '.users | to_entries | all(.key != null and .key != "" and .value != null and .value != "")' "$CFG" >/dev/null 2>&1; then
+        echo "ERROR: new Juicity config is not valid (bad JSON, or a user with an empty uuid/password) — keeping the previous config." >&2
         [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
         exit 1
     fi

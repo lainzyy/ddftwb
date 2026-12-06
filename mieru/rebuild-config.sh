@@ -16,16 +16,6 @@ touch "$DB"
 # Build the users array with jq (handles escaping).
 USERS_JSON=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") | {name: .[0], password: .[1]}]' "$DB" 2>/dev/null || echo "[]")
 
-# v2.54: Mieru refuses to start with zero users ("no user found"), so
-# on a fresh install with an empty users.db write a placeholder with
-# a random password nobody knows (mirrors Hysteria2's placeholder).
-# It disappears the moment the first real user is added (the config
-# is rebuilt from users.db, which has no placeholder in it).
-if [[ "$USERS_JSON" == "[]" ]]; then
-    _ph=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
-    USERS_JSON=$(jq -n --arg pw "$_ph" '[{name: "placeholder", password: $pw}]')
-fi
-
 TMPF="$(mktemp)"
 jq -n --argjson users "$USERS_JSON" '{
   portBindings: [{ port: 9443, protocol: "TCP" }],

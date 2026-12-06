@@ -405,14 +405,6 @@ verify_sha256() {
         warn "No SHA-256 pinned for $key (not in install/checksums.sha256) — installing unverified."
         return 0
     fi
-    # v2.56: a pinned hash that is not 64 hex chars can never match —
-    # the truncated zivpn-amd64 hash (56 chars) broke ZiVPN on every
-    # x86_64 fresh install. Fail loudly here so a bad pin is caught
-    # at the source instead of silently failing every install.
-    if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
-        err "Pinned SHA-256 for $key is malformed (not 64 hex chars): '$want'. Fix install/checksums.sha256 — refusing to install."
-        return 1
-    fi
     got=$(sha256sum "$file" 2>/dev/null | awk '{print $1}')
     if [[ "$got" == "$want" ]]; then
         step "SHA-256 verified for $key."
@@ -511,111 +503,37 @@ PYEOF
 }
 
 # ---------- service helper ----------
-# wait_for_port UNIT PORT PROTO [TIMEOUT] — the ONE shared readiness
-# primitive (v3). Polls until UNIT is active AND PORT is listening
-# (PROTO tcp|udp), up to TIMEOUT seconds (default 10). Returns 0 when
-# both hold, 1 on timeout. It NEVER restarts the service while
-# polling: restarting opens a window where nothing listens, so a
-# check that restarts on every failed attempt can report a healthy
-# service as dead (the v2.56 ZiVPN bug). Pattern follows the robust
-# 10-iterations-x-1s loop already in install/dnsboost.sh, which
-# checks BOTH systemctl is-active and the ss output.
-# PROTO must be tcp or udp. PORT is matched as ":PORT " (trailing
-# space) so :5667 never matches :56671.
-wait_for_port() {  # wait_for_port UNIT PORT PROTO [TIMEOUT]
-    local _unit="$1" _port="$2" _proto="${3:-tcp}" _timeout="${4:-10}"
-    case "$_proto" in
-        tcp|udp) ;;
-        *) err "wait_for_port: unknown protocol '$_proto' (want tcp|udp)."; return 1 ;;
-    esac
-    case "$_port" in
-        ''|*[!0-9]*) err "wait_for_port: bad port '$_port'."; return 1 ;;
-    esac
-    case "$_timeout" in
-        ''|*[!0-9]*|0) err "wait_for_port: bad timeout '$_timeout'."; return 1 ;;
-    esac
-    local _i
-    for _i in $(seq 1 "$_timeout"); do
-        if systemctl is-active --quiet "$_unit" 2>/dev/null; then
-            if [[ "$_proto" == "udp" ]]; then
-                ss -uln 2>/dev/null | grep -q ":$_port " && return 0
-            else
-                ss -tln 2>/dev/null | grep -q ":$_port " && return 0
-            fi
-        fi
-        sleep 1
-    done
-    return 1
-}
-
-# verify_listener UNIT PORT PROTO [TIMEOUT] — thin wrapper around
-# wait_for_port for modules to call: 0 when UNIT is active and PORT
-# is listening, 1 otherwise (with a clear warning). One place for
-# protocol, port and retry logic instead of the duplicated,
-# inconsistent polling loops scattered across 15+ scripts.
-verify_listener() {  # verify_listener UNIT PORT PROTO [TIMEOUT]
-    local _unit="$1" _port="$2" _proto="${3:-tcp}" _timeout="${4:-10}"
-    if wait_for_port "$_unit" "$_port" "$_proto" "$_timeout"; then
-        return 0
-    fi
-    warn "$_unit is not listening on $_proto $_port after ${_timeout}s — check 'systemctl status $_unit'."
-    return 1
-}
-
-# enable_service NAME [restart] — enable + start a service and show
-# its live status on one clear line, so the install output reads as an
+# enable_service NAME — enable + (re)start a service and show its live
+# status on one clear line, so the install output reads as an
 # interactive checklist instead of a silent log.
-# v2.38: two fixes for misleading output. (1) The start/restart is
-# bounded with `timeout 60` when available: a service that hangs
-# while starting used to block the installer forever with
-# "activating ..." and no further output. If the client times out the
-# start itself still proceeds on the systemd side, so the verdict
-# below — not the start's exit code — decides ACTIVE vs OFFLINE.
-# (2) The verdict is polled for up to 10s instead of checked once:
-# several services (Xray, sing-box) report inactive for a second or
-# two while they are still coming up, and a single immediate check
+# v2.38: two fixes for misleading output. (1) The restart is bounded
+# with `timeout 60` when available: a service that hangs while
+# starting used to block the installer forever with "activating ..."
+# and no further output. If the client times out the start itself
+# still proceeds on the systemd side, so the verdict below — not
+# the restart's exit code — decides ACTIVE vs OFFLINE. (2) The
+# verdict is polled for up to 10s instead of checked once: several
+# services (Xray, sing-box) report inactive for a second or two
+# while they are still coming up, and a single immediate check
 # printed a false ✗ OFFLINE right after a successful install.
-# v3: no longer restarts unconditionally. A healthy running service
-# is NOT interrupted: if the unit is already active it is left alone
-# (its config was already applied by the module's own rebuild/restart,
-# or the module made no config change). A restart happens only when
-# the unit is inactive/failed (then it is started, not restarted) or
-# when the caller passes the second argument "restart" — the explicit
-# signal that the module just changed the service's config and the
-# new config must be loaded. All existing one-argument callers keep
-# working; they simply stop interrupting a running service.
-enable_service() {  # enable_service NAME [restart]
-    local _name="$1" _want_restart="${2:-}"
+enable_service() {  # enable_service NAME
     systemctl daemon-reload 2>/dev/null || true
-    systemctl enable "$_name" >/dev/null 2>&1 || warn "Could not enable $_name."
-    printf '  activating %-24s ' "$_name" >&2
-    if [[ "$_want_restart" == "restart" ]]; then
-        # Caller changed the config: load it into the running service.
-        if command -v timeout >/dev/null 2>&1; then
-            timeout 60 systemctl restart "$_name" >/dev/null 2>&1 || true
-        else
-            systemctl restart "$_name" >/dev/null 2>&1 || true
-        fi
-    elif ! systemctl is-active --quiet "$_name" 2>/dev/null; then
-        # Not running: start it. A restart on a stopped unit is just
-        # a start, but `start` states the intent and never touches a
-        # running process.
-        if command -v timeout >/dev/null 2>&1; then
-            timeout 60 systemctl start "$_name" >/dev/null 2>&1 || true
-        else
-            systemctl start "$_name" >/dev/null 2>&1 || true
-        fi
+    systemctl enable "$1" >/dev/null 2>&1 || warn "Could not enable $1."
+    printf '  activating %-24s ' "$1" >&2
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 60 systemctl restart "$1" >/dev/null 2>&1 || true
+    else
+        systemctl restart "$1" >/dev/null 2>&1 || true
     fi
-    # Else: already active — leave it alone (no interruption).
     local _i
     for _i in $(seq 1 10); do
-        if systemctl is-active --quiet "$_name" 2>/dev/null; then
+        if systemctl is-active --quiet "$1" 2>/dev/null; then
             printf '\033[1;38;5;48m✔ ACTIVE\033[0m\n' >&2
             return 0
         fi
         sleep 1
     done
     printf '\033[1;38;5;203m✗ OFFLINE\033[0m\n' >&2
-    warn "Service $_name is not active after 10s — check 'systemctl status $_name'."
+    warn "Service $1 is not active after 10s — check 'systemctl status $1'."
     return 1
 }
