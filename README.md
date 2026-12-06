@@ -51,6 +51,11 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## v2.57 — ZiVPN checksum fix (the truncated hash is back)
+
+- **ZiVPN installs again on fresh installs:** the pinned SHA-256 for `zivpn-amd64` in `install/checksums.sha256` was truncated to 56 chars (missing `c238ceb2`) — the same bug fixed in the Dec 5 v2.56-ZiVPN round, lost again when the tree was reverted to v2.53. `verify_sha256()` refused the correct binary on every attempt, so the zivpn module failed (3 retries) on every fresh install. The pin is now the full 64-char hash `df6658c195882ff2f6cefb44050e8cb2c238ceb2b6e3fbefb931698f4f0519cb`, verified against the binary the installer actually downloads. All 24 pinned hashes in the file are now 64 chars.
+- **Note:** if you already cloned v2.56 and the install failed on ZiVPN, fix the pin in place (`sed` the hash in `install/checksums.sha256`) and re-run `./setup.sh` — it resumes and retries the failed module. No other changes in this release.
+
 ## v2.56 — new Web UI (Manus redesign)
 
 - **Completely new admin UI (frontend only — `app.py` untouched):** deep blue `#2563EB` + vivid orange `#F97316` on dark slate; no violet/magenta. Sidebar navigation (Dashboard, Users, Online, Services, Tools, Usage, Settings), dark/light mode toggle, stat cards, services status, online users, system load, traffic charts. All 10 templates + local CSS/JS/logo (`webui/static/`, no CDN/external dependencies, works offline). Copyright `Eng. Abdelrahman Rabie` + `Telegram: @PacketBreaker` in the footer of every page including Login.

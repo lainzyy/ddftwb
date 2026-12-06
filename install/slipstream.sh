@@ -294,7 +294,15 @@ else
     err "Port 5303 (slipstream) is NOT listening — check 'systemctl status slipstream'."
     exit 1
 fi
-if ss -uln 2>/dev/null | grep -q ":5300 "; then
+ROUTER_UP=0
+for _i in 1 2 3 4 5 6 7 8 9 10; do
+    if ss -uln 2>/dev/null | grep -q ":5300 "; then
+        ROUTER_UP=1
+        break
+    fi
+    sleep 1
+done
+if [[ "$ROUTER_UP" == "1" ]]; then
     ok "DNS router is listening on UDP 5300 (old + new + slip branches)."
 else
     err "DNS router is NOT on 5300 — the old paths may be down. Check 'systemctl status dns-router'."
