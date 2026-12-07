@@ -248,6 +248,20 @@ EOF
     return 0
 }
 
+# Repeated revocation must recognise an already revoked certificate even when
+# Easy-RSA retains its issued certificate/request files after a partial failure.
+ovpn_revoke_certificate() {
+    local user="$1" state
+    valid_username "$user" || return 1
+    [[ -r "$OVPN_PKI/index.txt" ]] || { echo "OpenVPN PKI index is missing." >&2; return 1; }
+    state=$(awk -F '\t' -v subject="/CN=$user" '$6 == subject {print $1}' "$OVPN_PKI/index.txt") || return 1
+    [[ "$state" != R ]] || return 0
+    if [[ "$state" == V || "$state" == E ]] || ovpn_cert_exists "$user"; then
+        (cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch revoke "$user" >/dev/null 2>&1) \
+            || { echo "Failed to revoke $user; account metadata was retained." >&2; return 1; }
+    fi
+}
+
 # ovpn_revoke USER -> revokes the client cert and regenerates the
 # CRL into /etc/openvpn/server/crl.pem, enabling crl-verify in
 # server.conf (appended once) so the revoked cert is actually
@@ -256,25 +270,24 @@ EOF
 # when the cert IS revoked and the CRL IS installed but the service
 # did not restart (the account is dead — only the restart needs
 # attention; callers must NOT report "nothing was revoked").
-# No-op (0) when the user has no certificate in the PKI.
+# Rebuild the CRL on retry even if the certificate was already revoked.
 ovpn_revoke() {
     local user="$1"
-    ovpn_cert_exists "$user" || return 0
+    valid_username "$user" || return 1
     cd "$OVPN_EASYRSA_DIR" || return 1
     # NOTE: do NOT export EASYRSA_BATCH — easy-rsa 3.1.7 treats an
     # option set both via environment and --batch as an "Option
     # conflict" (same rule as install/openvpn.sh).
-    ./easyrsa --batch revoke "$user" >/dev/null 2>&1 \
-        || echo "Warning: easyrsa revoke reported a failure for $user — continuing with the CRL rebuild." >&2
+    ovpn_revoke_certificate "$user" || return 1
     ./easyrsa --batch gen-crl >/dev/null 2>&1 \
         || { echo "Failed to regenerate the CRL." >&2; return 1; }
     [[ -f "$OVPN_PKI/crl.pem" ]] || { echo "CRL not found after gen-crl." >&2; return 1; }
     cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" \
         || { echo "Failed to install the CRL." >&2; return 1; }
-    chmod 644 "$OVPN_SERVER_DIR/crl.pem"
+    chmod 644 "$OVPN_SERVER_DIR/crl.pem" || return 1
     # Revocation only bites when the server checks the CRL.
     if ! grep -q '^crl-verify' "$OVPN_SERVER_DIR/server.conf" 2>/dev/null; then
-        printf 'crl-verify crl.pem\n' >> "$OVPN_SERVER_DIR/server.conf"
+        printf 'crl-verify crl.pem\n' >> "$OVPN_SERVER_DIR/server.conf" || return 1
     fi
     ovpn_restart || {
         echo "OpenVPN failed to restart after revocation — check 'systemctl status openvpn-server@server'." >&2
@@ -287,24 +300,22 @@ ovpn_revoke() {
 # CRL rebuild and one restart for the whole batch (used by
 # tools/expire-accounts.sh). Return codes match ovpn_revoke:
 # 0 ok, 1 revoke/CRL failed, 2 CRL installed but restart failed.
-# 0 when none of the users has a certificate (nothing to do).
+# A retry still rebuilds/publishes the CRL after a previous partial failure.
 ovpn_revoke_batch() {
-    local user="" any=0
+    local user=""
+    (( $# > 0 )) || return 0
     for user in "$@"; do
-        ovpn_cert_exists "$user" || continue
-        any=1
-        ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch revoke "$user" >/dev/null 2>&1 ) \
-            || echo "Warning: easyrsa revoke failed for $user." >&2
+        ovpn_revoke_certificate "$user" || return 1
     done
-    [[ "$any" == "1" ]] || return 0
+    # Retry CRL publication even after a previous attempt revoked every cert.
     ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch gen-crl >/dev/null 2>&1 ) \
         || { echo "Failed to regenerate the CRL." >&2; return 1; }
     [[ -f "$OVPN_PKI/crl.pem" ]] || { echo "CRL not found after gen-crl." >&2; return 1; }
     cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" \
         || { echo "Failed to install the CRL." >&2; return 1; }
-    chmod 644 "$OVPN_SERVER_DIR/crl.pem"
+    chmod 644 "$OVPN_SERVER_DIR/crl.pem" || return 1
     if ! grep -q '^crl-verify' "$OVPN_SERVER_DIR/server.conf" 2>/dev/null; then
-        printf 'crl-verify crl.pem\n' >> "$OVPN_SERVER_DIR/server.conf"
+        printf 'crl-verify crl.pem\n' >> "$OVPN_SERVER_DIR/server.conf" || return 1
     fi
     ovpn_restart || {
         echo "OpenVPN failed to restart after revocation — check 'systemctl status openvpn-server@server'." >&2
@@ -400,7 +411,7 @@ ovpn_repair_pki() {
     [[ -f "$OVPN_PKI/crl.pem" ]] || { echo "CRL not found after gen-crl." >&2; return 1; }
     cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" \
         || { echo "Failed to install the CRL." >&2; return 1; }
-    chmod 644 "$OVPN_SERVER_DIR/crl.pem"
+    chmod 644 "$OVPN_SERVER_DIR/crl.pem" || return 1
     # The client template may be gone too — recreate it from the
     # current domain so new accounts get a working remote line.
     if [[ ! -f "$OVPN_TEMPLATE" ]]; then

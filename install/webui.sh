@@ -11,6 +11,14 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "autovpn-webui nginx" \
+    /etc/autoscriptvpn/webui \
+    /etc/vpn/webui.conf \
+    /etc/vpn/webui-secret \
+    /etc/systemd/system/autovpn-webui.service \
+    /root/accounts/webui-admin-password.txt \
+    /etc/nginx/conf.d/xray.conf || exit 1
+
 
 step "Installing the Web UI..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
@@ -27,8 +35,10 @@ fi
 python3 -c "import flask" 2>/dev/null || warn "Flask is not available — the Web UI cannot start without it."
 python3 -c "import flask" 2>/dev/null || { err "Flask is not installed. Install it and re-run this script."; exit 1; }
 
-mkdir -p /etc/autoscriptvpn/webui /etc/vpn
-cp -rf "$SCRIPT_DIR/webui/"* /etc/autoscriptvpn/webui/ 2>/dev/null || true
+mkdir -p /etc/autoscriptvpn/webui /etc/vpn || exit 1
+if [[ "$SCRIPT_DIR/webui" != /etc/autoscriptvpn/webui ]]; then
+    cp -a "$SCRIPT_DIR/webui/." /etc/autoscriptvpn/webui/ || exit 1
+fi
 chmod 755 /etc/autoscriptvpn/webui/app.py /etc/autoscriptvpn/webui/telegram_bot.py 2>/dev/null || true
 
 # ---------- admin credentials (asked, never defaulted) ----------
@@ -59,9 +69,9 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
         WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
         # v2.48: NEVER print the password (it lands in the install
         # log) — write it to a 600 file the admin can read instead.
-        mkdir -p /root/accounts
+        mkdir -p /root/accounts || exit 1
         printf '%s\n' "$WEBUI_PASS" > /root/accounts/webui-admin-password.txt
-        chmod 600 /root/accounts/webui-admin-password.txt
+        chmod 600 /root/accounts/webui-admin-password.txt || exit 1
         step "No terminal for the Web UI password prompt — a random admin password was generated and saved to /root/accounts/webui-admin-password.txt (600). Change it after first login: Tools > Change Web UI password"
     else
         WEBUI_PASS=""
@@ -77,9 +87,9 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
         # saved to a 600 file like the no-terminal path below.
         if [[ -z "$WEBUI_PASS" ]]; then
             WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
-            mkdir -p /root/accounts
+            mkdir -p /root/accounts || exit 1
             printf '%s\n' "$WEBUI_PASS" > /root/accounts/webui-admin-password.txt
-            chmod 600 /root/accounts/webui-admin-password.txt
+            chmod 600 /root/accounts/webui-admin-password.txt || exit 1
             step "No password entered (input closed) — a random admin password was generated and saved to /root/accounts/webui-admin-password.txt (600). Change it after first login: Tools > Change Web UI password"
         fi
     fi
@@ -91,31 +101,31 @@ import sys
 print(generate_password_hash(sys.stdin.read()))" 2>/dev/null)
     unset WEBUI_PASS
     [[ -n "$WEBUI_HASH" ]] || { err "Could not hash the password."; exit 1; }
-    cat > /etc/vpn/webui.conf <<EOF
+    cat > /etc/vpn/webui.conf <<EOF || exit 1
 # 2026//ddftwb
 WEBUI_USER=$WEBUI_USER
 WEBUI_PASS_HASH=$WEBUI_HASH
 WEBUI_PORT=18080
 WEBUI_BIND=127.0.0.1
 EOF
-    chmod 600 /etc/vpn/webui.conf
+    chmod 600 /etc/vpn/webui.conf || exit 1
     step "Web UI admin user: $WEBUI_USER (change the password after first login: Tools > Change Web UI password)"
 fi
 
 # ---------- secret key ----------
 if [[ ! -f /etc/vpn/webui-secret ]]; then
     python3 -c "import secrets; print(secrets.token_hex(32))" > /etc/vpn/webui-secret 2>/dev/null || true
-    chmod 600 /etc/vpn/webui-secret
+    chmod 600 /etc/vpn/webui-secret || exit 1
 fi
 
 # ---------- service ----------
-cp "$SCRIPT_DIR/webui/autovpn-webui.service" /etc/systemd/system/autovpn-webui.service
-chmod 644 /etc/systemd/system/autovpn-webui.service
+cp "$SCRIPT_DIR/webui/autovpn-webui.service" /etc/systemd/system/autovpn-webui.service || exit 1
+chmod 644 /etc/systemd/system/autovpn-webui.service || exit 1
 
 # ---------- Nginx /panel/ location (TLS server block only) ----------
-ensure_panel_location
+ensure_panel_location || exit 1
 
-enable_service autovpn-webui
+enable_service autovpn-webui || exit 1
 # Verify the listener — enable_service only checks is-active,
 # and a service can report active while not bound.
 # v2.55 (E8): patient listener wait. Flask's first start (imports

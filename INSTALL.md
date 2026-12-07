@@ -37,15 +37,18 @@ The installer:
 2. Installs base packages.
 3. Asks for your **main domain** (see section 3).
 4. Asks whether to install the Web UI and the Telegram bot.
-5. Installs, in order: Nginx, Xray + SSL certificate, SSH + WebSocket,
-   WireGuard, UDP ZiVPN, OpenVPN, SlowDNS (DNSTT), DNS Boost (parallel
-   DNSTT + V2Ray over DNS), HAProxy, Web UI,
-   Telegram bot, account limits.
+5. Runs the protocol modules, including Nginx, Xray + certificate, SSH
+   WS/WSS + stunnel, WireGuard, ZiVPN, OpenVPN, SlowDNS, DNS Boost,
+   Slipstream, Hysteria1/2, sing-box AnyTLS/TUIC, Juicity, Mieru and
+   IKEv2, followed by HAProxy and the selected management services.
+   Unsupported modules are recorded as skipped.
 6. Installs the menu (`menu` / `vpn`) and all sub-menus and tools.
 
-A failed module prints a warning and the install **continues** — the menu
-is always installed. Failed modules are listed at the end; re-run the
-matching `install/<module>.sh` script to retry one.
+A failed module prints a warning and installation continues through the
+remaining modules. The final deployment stages the menu and script tree;
+failed modules or deployment errors produce a nonzero exit status. Read the
+final report before rebooting, and re-run the matching
+`install/<module>.sh` script to retry a failed module.
 
 When the install finishes, a reboot is recommended:
 
@@ -193,15 +196,21 @@ The Web UI is installed at `https://<your-domain>/panel/`
 ### Updating to the latest version
 
 From the main menu: **Tools (8) → Update AutoVPN-Pro (10)**.
-It downloads the latest release from GitHub, backs up the current
-install to `/root/autovpn-backup-<date>`, replaces the installed
-scripts in `/etc/autoscriptvpn`, and refreshes managed gateway listeners,
-SSH transports and certificate deployment hooks. Account records are retained.
-The backup contains scripts and separate snapshots of service configuration
-and account directories. Restore each snapshot to its original path; do not
-copy every backup subdirectory into `/etc/autoscriptvpn`. The update also
-installs services introduced since the installed version. A failed migration
-reports its error and the backup path; the update is not a single transaction.
+It downloads the current main branch to a private temporary directory and
+backs up managed files under `/root/autovpn-update-backups/.module-install.*`.
+Scripts, SSH transports, gateway listeners and certificate deployment hooks
+are refreshed; account DBs are retained. Changes apply even when VERSION
+is unchanged. VERSION is published only after the update's service checks.
+Previously stopped services stay stopped; source checkouts are not reset.
+Install missing protocols explicitly through setup or their menu action.
+
+Reported failures restore the managed files and previous service states.
+The retained private snapshot has a `paths` manifest mapping numbered
+entries to original paths and a `services` manifest of prior active/enabled
+states. Missing numbered entries mean the original path did not exist.
+Do not copy the whole snapshot into `/etc/autoscriptvpn`, and do not restore
+old account DBs over newer account changes. Package-manager, external ACME
+and live firewall effects are not reversed. See [AUDIT.md](AUDIT.md).
 
 If the server is on an older version that does not have the Update
 command yet, bootstrap it with one command (no reinstall needed):
@@ -286,17 +295,15 @@ NekoBox or Stash** (it does NOT work in DarkTunnel, sing-box or
 Clash Meta). Note: upstream Juicity is dormant (latest v0.5.0,
 June 2025, no commits since) — the binary still works, but do not
 expect upstream fixes. The SNI must match the server certificate
-(the main domain), so Juicity uses main data, not a Facebook-only
-bundle.
+(the main domain). Carrier billing depends on the operator and plan.
 
 ### Mieru (obfuscated, port 9443 TCP)
 
 Mieru is installed by default (menu option **21**, server binary
 `mita`). It is an obfuscation protocol whose traffic looks like
-random data, so DPI cannot classify it as a VPN — the strongest
-stealth of all protocols here. It runs on TCP port 9443, needs no
-TLS certificate, no domain and no SNI, so it cannot use the
-Facebook-bundle SNI trick (its traffic carries no SNI at all).
+random data. It runs on TCP port 9443 and needs no TLS certificate,
+domain or SNI. This does not guarantee resistance to traffic analysis
+or establish eligibility for a carrier-specific data bundle.
 Add users from the Mieru menu; each user gets a `mierus://` link
 to import into the **official Mieru app or Clash Meta**. Note:
 Mieru keys are time-derived — the client and server clocks must
@@ -314,7 +321,7 @@ second inbound on UDP 9443. It authenticates with a per-user UUID
 `tuic://` link to import into **Hiddify, NekoBox, sing-box,
 Clash Meta, Streisand or Shadowrocket** (it does NOT work in
 DarkTunnel). The SNI must match the server certificate (the main
-domain), so TUIC uses main data, not a Facebook-only bundle.
+domain). Carrier billing depends on the operator and plan.
 
 ### IKEv2/IPsec (UDP 500 + 4500, no app needed)
 
@@ -328,8 +335,8 @@ EAP-MSCHAPv2 username/password (no PSK). Note: iOS rejects ECDSA
 certificates, and the main Let's Encrypt cert is ECC, so the
 installer issues a **separate RSA certificate** for the same
 domain and installs it for StrongSwan (with a renewal hook).
-IKEv2 has no SNI, so it cannot use a Facebook-only bundle — it
-uses main data. Client pool: 10.10.10.0/24.
+IKEv2 has no TLS SNI; carrier billing depends on the operator and plan.
+Client pool: 10.10.10.0/24.
 
 ### VLESS / VMess over mKCP (UDP 16491 / 16492)
 
@@ -649,11 +656,16 @@ inbound (port 10085) — check that `xray` is active.
 ```bash
 bash /etc/autoscriptvpn/uninstall.sh
 ```
-It asks twice, then removes every service, unit, binary, config, menu
-entry, cron job and iptables rule the installer created, and restores
-the Nginx default site, the stock `/root/.profile` and the default SSH
-banner. VPN system user accounts are listed, not deleted — remove them
-yourself with `userdel -f <username>`.
+It confirms full removal and separately offers to delete the source folder.
+The shared installer lock prevents overlap with setup/update. It stops managed
+services, removes project configurations and recognised firewall rules,
+cleans Mieru startup hooks, restores an available Nginx default and removes
+the marked login-menu block while retaining other root profile settings.
+Unscoped MASQUERADE rules cannot be attributed safely and are retained when
+not already removed by wg-quick. Existing input allowances may also remain.
+Unix user accounts, including trials, are retained; remove known VPN users
+explicitly with `userdel -f <username>`. Source checkouts and private update
+recovery snapshots are retained unless removed separately.
 
 ## License
 

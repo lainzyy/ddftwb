@@ -136,6 +136,21 @@ class GatewayTests(unittest.TestCase):
         self.manager.execute("disable")
         self.assertEqual(self.site.read_text(), direct)
 
+    def test_config_regeneration_preserves_stopped_services_and_topology(self):
+        for gated in (False, True):
+            with self.subTest(gated=gated):
+                self.site.write_text(self.manager.nginx_site(self.site.read_text(), gated))
+                self.active.update(nginx=False, haproxy=False)
+                self.enabled.update(nginx=True, haproxy=True)
+                self.calls.clear()
+                self.manager.execute("regen-config")
+                self.assertEqual("127.0.0.1:10080" in self.site.read_text(), gated)
+                self.assertFalse(self.active["nginx"])
+                self.assertFalse(self.active["haproxy"])
+                self.assertFalse(any(c[0] == "systemctl" and c[1] in
+                                     ("start", "restart", "reload", "enable", "disable", "stop")
+                                     for c in self.calls))
+
     def test_tls_mux_uses_plaintext_detection_not_missing_alpn_as_ssh(self):
         text = self.manager.render_haproxy(self.cert)
         self.assertNotIn("!{ req.ssl_alpn -m found }", text)

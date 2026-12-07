@@ -34,6 +34,8 @@ cd "$SCRIPT_DIR" || exit 1
 
 source "$SCRIPT_DIR/install/common.sh"
 source "$SCRIPT_DIR/theme.sh"
+[[ $EUID -eq 0 ]] || { err "This script must be run as root."; exit 1; }
+installer_lock || exit 1
 
 # ---------- resume / --force (v2.38) ----------
 # --force / --reinstall ignores the install state file and runs
@@ -148,7 +150,7 @@ if [[ "$ARCH" == "unknown" ]]; then
 fi
 step "Detected architecture: $(uname -m) ($ARCH)."
 if [[ "$ARCH" == "arm64" ]]; then
-    step "ARM64 server — using arm64 builds (Xray/ZiVPN arm64, Dropbear from apt, UDP Custom third-party arm64, BadVPN built from source)."
+    step "ARM64 server — using arm64 builds (Xray/ZiVPN arm64, Dropbear from apt, UDP Custom third-party arm64, BadVPN Rust gateway with C build fallback)."
 elif [[ "$ARCH" == "armv7" ]]; then
     step "ARMv7 server — using armv7 builds where available."
 else
@@ -205,6 +207,7 @@ else
         install_state_set base-packages DONE
     else
         warn "Some base packages failed to install."
+        FAILED_MODULES+=("Base packages")
         install_state_set base-packages FAILED
     fi
 fi
@@ -269,19 +272,8 @@ read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || t
 # Repo checkouts lose the exec bit: make every module executable first,
 # otherwise run_module() would skip them all as "not found" (this left a
 # real install with a menu but zero services installed).
-# v2.47: --force on a live HAProxy-enabled server cascades — HAProxy
-# holds public 80/443 while nginx.sh recreates default.conf on :80
-# and xray.sh needs nginx on :80 for the ACME webroot. Stop and
-# disable the front door first and move nginx back to the public
-# ports; the HAProxy module at the end of the list re-enables it.
-if [[ "$INSTALL_FORCE" == "1" ]]; then
-    systemctl stop haproxy 2>/dev/null || true
-    systemctl disable haproxy 2>/dev/null || true
-    if [[ -f /etc/nginx/conf.d/xray.conf ]]; then
-        sed -i -E 's/listen 127.0.0.1:10080;/listen 80;/; s/listen \[::1\]:10080;/listen [::]:80;/; s/listen 127.0.0.1:10443 ssl( http2)?;/listen 443 ssl\1;/; s/listen \[::1\]:10443 ssl( http2)?;/listen [::]:443 ssl\1;/' /etc/nginx/conf.d/xray.conf
-        nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null || true
-    fi
-fi
+# Reinstall keeps the live gateway topology; nginx.sh and gateway.py
+# validate replacements without temporarily disabling the public gate.
 
 chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 # Total module count for the numbered progress headers. Web UI and
@@ -322,80 +314,14 @@ run_module "Account Limits"      "$SCRIPT_DIR/install/limits.sh"
 # ---------- install menu, sub-menus, tools (ALWAYS, even on failures) ----------
 # (the self-healing pass runs right after, once the menu is in place)
 step "Installing the menu and tools..."
-mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,openvpn,tools,webui,hysteria,hysteria1,anytls,juicity,mieru,tuic,ikev2,dnsboost,reality,slipstream}
-
-cp -f "$SCRIPT_DIR/theme.sh" /etc/autoscriptvpn/theme.sh
-cp -f "$SCRIPT_DIR/lib.sh"   /etc/autoscriptvpn/lib.sh
-cp -f "$SCRIPT_DIR/menu.sh"  /etc/autoscriptvpn/menu.sh
-cp -f "$SCRIPT_DIR/uninstall.sh" /etc/autoscriptvpn/uninstall.sh
-cp -f "$SCRIPT_DIR/VERSION" /etc/autoscriptvpn/VERSION 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/ssh/"*  /etc/autoscriptvpn/ssh/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/xray/"* /etc/autoscriptvpn/xray/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/wg/"*   /etc/autoscriptvpn/wg/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/udp/"*  /etc/autoscriptvpn/udp/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/openvpn/"* /etc/autoscriptvpn/openvpn/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/hysteria/"* /etc/autoscriptvpn/hysteria/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/hysteria1/"* /etc/autoscriptvpn/hysteria1/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/anytls/"* /etc/autoscriptvpn/anytls/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/juicity/"* /etc/autoscriptvpn/juicity/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/mieru/"* /etc/autoscriptvpn/mieru/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/tuic/"* /etc/autoscriptvpn/tuic/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/ikev2/"* /etc/autoscriptvpn/ikev2/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/dnsboost/"* /etc/autoscriptvpn/dnsboost/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/reality/"* /etc/autoscriptvpn/reality/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/slipstream/"* /etc/autoscriptvpn/slipstream/ 2>/dev/null || true
-cp -rf "$SCRIPT_DIR/tools/"* /etc/autoscriptvpn/tools/ 2>/dev/null || true
-if [[ -d "$SCRIPT_DIR/install" ]]; then
-    mkdir -p /etc/autoscriptvpn/install
-    cp -rf "$SCRIPT_DIR/install/"* /etc/autoscriptvpn/install/ 2>/dev/null || true
-fi
-if [[ -d "$SCRIPT_DIR/webui" ]]; then
-    cp -rf "$SCRIPT_DIR/webui/"* /etc/autoscriptvpn/webui/ 2>/dev/null || true
-fi
-
-# Repo checkouts lose the exec bit — make sure every installed tool is
-# executable, otherwise the menu reports "not found" for it. This must
-# cover the extensionless submenu scripts (m-ssh, m-zivpn, ...) too, not
-# just *.sh: a copy that only took *.sh left every submenu missing and
-# option 7 closed the whole SSH session (menu.sh runs `exec menu`).
-chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
-          /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
-          /etc/autoscriptvpn/openvpn/*.sh \
-          /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/hysteria1/*.sh /etc/autoscriptvpn/anytls/*.sh \
-          /etc/autoscriptvpn/juicity/*.sh /etc/autoscriptvpn/mieru/*.sh \
-          /etc/autoscriptvpn/tuic/*.sh /etc/autoscriptvpn/ikev2/*.sh \
-          /etc/autoscriptvpn/dnsboost/*.sh /etc/autoscriptvpn/reality/*.sh /etc/autoscriptvpn/slipstream/*.sh \
-          /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
-          /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
-          /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
-          /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
-          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/openvpn/m-openvpn /etc/autoscriptvpn/hysteria/m-hysteria /etc/autoscriptvpn/hysteria1/m-hysteria1 \
-          /etc/autoscriptvpn/anytls/m-anytls /etc/autoscriptvpn/juicity/m-juicity \
-          /etc/autoscriptvpn/mieru/m-mieru /etc/autoscriptvpn/tuic/m-tuic \
-          /etc/autoscriptvpn/ikev2/m-ikev2 /etc/autoscriptvpn/dnsboost/m-dnsboost \
-          /etc/autoscriptvpn/reality/m-reality /etc/autoscriptvpn/slipstream/m-slipstream \
-          /etc/autoscriptvpn/tools/tools-menu \
-          2>/dev/null || true
-chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
+deploy_script_tree "$SCRIPT_DIR" || { err "Menu/tool deployment failed; previous installed scripts were retained."; exit 1; }
 
 # Menu entry points. These are SYMLINKS to /etc/autoscriptvpn/menu.sh,
 # not copies: a copy goes stale the moment the installed menu is
 # updated (that left /usr/bin/menu on the old layout while the
 # installed menu was already fixed — a real bug found 2026-11-30).
 # A symlink always runs the current installed menu.
-ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
-ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
-chmod 755 /etc/autoscriptvpn/menu.sh 2>/dev/null || true
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
-    src=""
-    for d in ssh xray wg udp openvpn hysteria hysteria1 anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools; do
-        [[ -f "$SCRIPT_DIR/$d/$m" ]] && src="$SCRIPT_DIR/$d/$m"
-    done
-    [[ -n "$src" ]] && install -m 755 "$src" "/usr/bin/$m"
-done
-for t in backup.sh speedtest.sh domain.sh running.sh list-users.sh online.sh; do
-    [[ -f "$SCRIPT_DIR/tools/$t" ]] && install -m 755 "$SCRIPT_DIR/tools/$t" "/usr/bin/$t"
-done
+install_menu_links || { err "Menu entry-point deployment failed."; exit 1; }
 
 # Verify the copyright line survived in every installed file.
 for f in /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh \
@@ -413,27 +339,30 @@ mkdir -p /etc/vpn
 printf 'AutoVPN-Pro installed %s\n' "$(date -u +%F)" > /etc/vpn/.autovpn-installed
 
 # ---------- auto menu on root login ----------
-# v2.48: back up an existing .profile first — the old blind overwrite
-# destroyed the user's own login customisations on a re-install.
-[[ -f /root/.profile ]] && cp -f /root/.profile "/root/.profile.autovpn-backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
-cat > /root/.profile <<'EOF'
-if [ "$BASH" ]; then
-    if [ -f ~/.bashrc ]; then
-        . ~/.bashrc
-    fi
-fi
+# Retain the operator's shell customisations and add our block only once.
+touch /root/.profile || exit 1
+if ! grep -qF '# AutoVPN-Pro login menu' /root/.profile && ! grep -qx menu /root/.profile; then
+    cat >> /root/.profile <<'EOF' || exit 1
 
-clear
-menu
+# 2026//ddftwb
+# AutoVPN-Pro login menu
+if [ -t 0 ] && command -v menu >/dev/null 2>&1; then
+    menu
+fi
+# End AutoVPN-Pro login menu
 EOF
-chmod 644 /root/.profile
+fi
 
 # ---------- finish ----------
 end_time=$(date +%s)
 elapsed=$(( end_time - start_time ))
 
 clear
-theme_banner "INSTALLATION DONE"
+if (( ${#FAILED_MODULES[@]} )); then
+    theme_banner "INSTALLATION INCOMPLETE"
+else
+    theme_banner "INSTALLATION DONE"
+fi
 echo ""
 echo "  Services (live status — checked just now):"
 print_svc() {  # print_svc UNIT LABEL — live ✔ ACTIVE / ✗ OFFLINE
@@ -477,8 +406,16 @@ print_svc_mieru() {
 print_svc xray "Xray (VMess/VLESS/Trojan/Shadowsocks)"
 print_svc nginx "Nginx"
 print_svc dropbear "Dropbear (SSH)"
-print_svc dropbear-ws "SSH WS (Dropbear WebSocket)"
-print_svc stunnel-ws "SSH WSS (Stunnel WebSocket)"
+if systemctl is-active --quiet ws-dropbear 2>/dev/null; then
+    print_svc_port ws-dropbear tcp 2082 "SSH WS (Python fallback)"
+else
+    print_svc_port dropbear-ws tcp 2082 "SSH WS (Go transport)"
+fi
+if systemctl is-active --quiet ws-stunnel 2>/dev/null; then
+    print_svc_port ws-stunnel tcp 2096 "SSH WSS (Python fallback)"
+else
+    print_svc_port stunnel-ws tcp 2096 "SSH WSS (Go transport)"
+fi
 print_svc stunnel4 "stunnel (raw SSH over TLS)"
 print_svc haproxy "HAProxy (front door)"
 print_svc wg-quick@wg0 "WireGuard"
@@ -492,7 +429,7 @@ print_svc dns-router "DNS Boost router (UDP 5300)"
 print_svc slipstream "Slipstream (QUIC over DNS)"
 print_svc hysteria-server "Hysteria2 (QUIC/UDP 443)"
 print_svc hysteria1-server "Hysteria1 (QUIC/UDP 2005, obfs)"
-print_svc sing-box "AnyTLS (sing-box, TCP 443)"
+print_svc_port sing-box tcp 14443 "AnyTLS (sing-box, backend TCP 14443)"
 print_svc juicity-server "Juicity (QUIC/UDP 8443)"
 print_svc_mieru
 print_svc_port sing-box udp 9443 "TUIC (shares sing-box with AnyTLS)"
@@ -548,3 +485,6 @@ echo -e "Open the menu any time with:  menu   (or: vpn)"
 echo -e "Web UI (if installed):       https://<your-domain>/panel/"
 echo -e "A reboot is recommended:     reboot"
 echo ""
+
+# A partial install remains resumable, but must not return success to automation.
+(( ${#FAILED_MODULES[@]} == 0 ))

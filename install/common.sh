@@ -490,6 +490,25 @@ download() {
     fi
 }
 
+# Verify privately, then replace the destination by rename. A failed download
+# or checksum never truncates the executable used by the running service.
+install_binary() {
+    local source="$1" dest="$2" staged
+    staged=$(mktemp "$dest.install.XXXXXX") || return 1
+    if install -m 755 "$source" "$staged" && mv -f -- "$staged" "$dest"; then return 0; fi
+    rm -f -- "$staged"
+    return 1
+}
+
+download_verified_binary() {
+    local url="$1" dest="$2" key="$3" soft="${4:-}" staged rc=0
+    staged=$(mktemp "$dest.download.XXXXXX") || return 1
+    download "$url" "$staged" && verify_sha256 "$staged" "$key" "$soft" \
+        && chmod 755 "$staged" && mv -f -- "$staged" "$dest" || rc=$?
+    rm -f -- "$staged"
+    return "$rc"
+}
+
 # ---------- SHA-256 verification (v2.47 supply-chain) ----------
 # CHECKSUMS_FILE — install/checksums.sha256 in the repo (installed to
 # /etc/autoscriptvpn/install/ by setup.sh / update.sh). Lines:
@@ -642,7 +661,7 @@ PYEOF
 # printed a false ✗ OFFLINE right after a successful install.
 enable_service() {  # enable_service NAME
     systemctl daemon-reload 2>/dev/null || true
-    systemctl enable "$1" >/dev/null 2>&1 || warn "Could not enable $1."
+    systemctl enable "$1" >/dev/null 2>&1 || { err "Could not enable $1; installation would not survive reboot."; return 1; }
     printf '  activating %-24s ' "$1" >&2
     if command -v timeout >/dev/null 2>&1; then
         timeout 60 systemctl restart "$1" >/dev/null 2>&1 || true
@@ -897,6 +916,7 @@ nginx_site_compat() {
         sed -i -E '/^[[:space:]]*listen[[:space:]]+\[[^]]*\]/d' "$f"
         [[ -f /etc/nginx/conf.d/default.conf ]] && sed -i -E '/^[[:space:]]*listen[[:space:]]+\[[^]]*\]/d' /etc/nginx/conf.d/default.conf
     fi
+    return 0
 }
 
 # free_web_ports — stop other web servers that squat on 80/443
@@ -1028,6 +1048,7 @@ ensure_go() {
 # Preserve the shared core across installer failures, including a late
 # AnyTLS gate rejection. Account databases are never rolled back here.
 singbox_install_begin() {
+    installer_lock || return 1
     local i path
     mkdir -p /etc/vpn || return 1
     _SB_INSTALL_BACKUP=$(mktemp -d /etc/vpn/.singbox-install.XXXXXX) || return 1
@@ -1090,6 +1111,13 @@ singbox_install_finish() {
         warn "The previous sing-box files and service state were restored."
     fi
     rm -rf "$_SB_INSTALL_BACKUP"
+}
+
+# Check expiry, exact hostname and the keypair; file presence is insufficient.
+certificate_usable() {
+    openssl x509 -in "$2" -noout -checkend 0 >/dev/null 2>&1 \
+        && openssl x509 -in "$2" -noout -checkhost "$1" >/dev/null 2>&1 \
+        && python3 -c 'import ssl, sys; ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(sys.argv[1], sys.argv[2])' "$2" "$3" >/dev/null 2>&1
 }
 
 # ---------- certificates ----------
@@ -1213,9 +1241,11 @@ obtain_certificate() {
 # Unit -> installer module. Used by heal_services() at the end of setup.sh.
 HEAL_MAP=(
     "nginx:nginx" "xray:xray" "dropbear:ssh" "dropbear-ws:ssh" "stunnel-ws:ssh"
+    "ws-dropbear:ssh" "ws-stunnel:ssh"
     "udpgw:ssh" "udp-custom:ssh" "stunnel4:stunnel" "wg-quick@wg0:wg"
     "zivpn:zivpn" "openvpn-server@server:openvpn" "slowdns:slowdns"
-    "dns-router:dnsboost" "slipstream:slipstream" "hysteria-server:hysteria"
+    "dns-router:dnsboost" "slowdns2:dnsboost" "slipstream:slipstream" "hysteria-server:hysteria"
+    "hysteria1-server:hysteria1"
     "sing-box:anytls" "juicity-server:juicity" "mita:mieru"
     "strongswan-starter:ikev2" "strongswan:ikev2" "haproxy:haproxy" "autovpn-webui:webui"
 )
@@ -1236,9 +1266,10 @@ heal_services() {
         unit="${pair%%:*}"; mod="${pair##*:}"
         systemctl cat "$unit" >/dev/null 2>&1 || continue
         systemctl is-active --quiet "$unit" 2>/dev/null && continue
-        # Unit exists but is neither enabled nor running: only touch it when
-        # its installer module finished (otherwise it is an unrelated unit).
-        if ! systemctl is-enabled "$unit" >/dev/null 2>&1; then install_state_is_done "$mod" || continue; fi
+        # Do not start disabled alternatives (especially Go/Python WS pairs)
+        # or services deliberately stopped by the operator. Failed starts are
+        # enabled by enable_service before the installer returns failure.
+        systemctl is-enabled "$unit" >/dev/null 2>&1 || continue;
         [[ "$unit" == "haproxy" && ! -f /etc/haproxy/haproxy.cfg ]] && continue
         warn "Service '$unit' is not running — trying to recover it..."
         systemctl reset-failed "$unit" >/dev/null 2>&1 || true
@@ -1268,3 +1299,7 @@ heal_services() {
         fi
     done
 }
+
+# Shared installer lifecycle helpers also support standalone module runs.
+source "$(dirname "${BASH_SOURCE[0]}")/transaction.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/deploy.sh"

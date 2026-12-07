@@ -30,25 +30,9 @@ read -rp "Number (0 to cancel): " num
 user="${users[$((num-1))]}"
 read -rp "Delete Mieru user: $user ? Type YES to confirm: " confirm
 [[ "$confirm" == "YES" ]] || { echo "Cancelled."; pause; exec m-mieru; }
-# v2.52 (M2): keep the deleted line and the record fields so a
-# failed rebuild can roll the user back instead of leaving them
-# half-deleted (gone from the .db, still live in the service).
-old_line=$(grep "^$user " "$DB" 2>/dev/null | head -n1)
-old_uuid=$(user_field "$user" uuid)
-old_exp=$(user_field "$user" expiry)
-old_gb=$(user_field "$user" data_limit_gb)
-old_conn=$(user_field "$user" conn_limit)
-old_proto=$(user_field "$user" protocol)
-[[ -n "$old_proto" ]] || old_proto="mieru"
-sed -i "/^$user /d" "$DB"
-user_delete_record "$user"
-rm -f "/etc/vpn/usage/$user.json"
-if ! bash "$DIR/rebuild-config.sh"; then
-    [[ -n "$old_line" ]] && echo "$old_line" >> "$DB"
-    user_record "$user" "$old_proto" "$old_uuid" "${old_exp:-unlimited}" "${old_gb:-0}" "${old_conn:-0}"
-    theme_err "Failed to rebuild the Mieru config — the user was NOT deleted."
-    exit 1
-fi
+db_remove_users "mieru" "$user" || exit 1
+user_delete_record "$user" || exit 1
+rm -f "/etc/vpn/usage/$user.json" "$USERS_DIR/$user.locked"
 echo ""
 echo "Deleted Mieru user $user."
 if grep -qw "^$user" "$DB" 2>/dev/null; then

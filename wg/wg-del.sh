@@ -9,13 +9,13 @@ done
 # prompts, pause or `exec m-wg` (v2.52).
 if [[ $# -ge 1 && -n "${1:-}" ]]; then
     user="$1"
+    valid_username "$user" || { echo "Invalid username." >&2; exit 1; }
     [[ -f /etc/wireguard/wg0.conf ]] || { echo "WireGuard is not installed!"; exit 1; }
     grep -q "^# $user$" /etc/wireguard/wg0.conf || { echo "User $user does not exist."; exit 1; }
-    sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf
+    wg_remove_peers "$user" || exit 1
     rm -f "/etc/wireguard/clients/$user.conf" "/etc/wireguard/clients/$user.png"
-    user_delete_record "$user"
-    rm -f "/etc/vpn/usage/$user.json"
-    systemctl restart wg-quick@wg0
+    user_delete_record "$user" || exit 1
+    rm -f "/etc/vpn/usage/$user.json" "$USERS_DIR/$user.locked"
     echo "Deleted WireGuard user $user."
     if grep -q "^# $user$" /etc/wireguard/wg0.conf; then
         echo "Verified: $user is STILL in wg0.conf — remove it manually."
@@ -48,34 +48,11 @@ user="${users[$((num-1))]}"
 read -rp "Delete WireGuard account: $user ? Type YES to confirm: " confirm
 [[ "$confirm" == "YES" ]] || { echo "Cancelled."; pause; exec m-wg; }
 
-pubkey=$(grep -A 3 "^# $user$" /etc/wireguard/wg0.conf | grep PublicKey | awk '{print $3}')
-if [[ -z "$pubkey" ]]; then
-    # Unnamed peer: the listed name IS its public key.
-    if grep -q "^PublicKey = $user$" /etc/wireguard/wg0.conf; then
-        pubkey="$user"
-    else
-        echo "User not found!"
-        exit 1
-    fi
-fi
-
-if grep -q "^# $user$" /etc/wireguard/wg0.conf; then
-    sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf
-else
-    # Unnamed peer: delete the [Peer] block (4 lines: [Peer],
-    # PublicKey, PresharedKey, AllowedIPs) above its PublicKey line.
-    _pkline=$(grep -n "^PublicKey = $pubkey$" /etc/wireguard/wg0.conf | head -n1 | cut -d: -f1)
-    [[ -n "$_pkline" ]] || { echo "User not found!"; exit 1; }
-    _peerline=$((_pkline - 1))
-    sed -i "${_peerline},$((_peerline + 3))d" /etc/wireguard/wg0.conf
-fi
-rm -f "/etc/wireguard/clients/$user.conf" "/etc/wireguard/clients/$user.png"
-user_delete_record "$user"
-rm -f "/etc/vpn/usage/$user.json"
-if systemctl restart wg-quick@wg0 2>/dev/null && systemctl is-active --quiet wg-quick@wg0 2>/dev/null; then
-    echo "WireGuard restarted."
-else
-    echo "Warning: WireGuard failed to restart — check 'systemctl status wg-quick@wg0'."
+wg_remove_peers "$user" || exit 1
+if valid_username "$user"; then
+    rm -f "/etc/wireguard/clients/$user.conf" "/etc/wireguard/clients/$user.png"
+    user_delete_record "$user" || exit 1
+    rm -f "/etc/vpn/usage/$user.json" "$USERS_DIR/$user.locked"
 fi
 echo ""
 echo "WireGuard account '$user' deleted successfully!"

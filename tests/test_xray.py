@@ -230,6 +230,8 @@ REALITY_SHORTID=1234abcd
 REALITY_DEST=www.google.com:443
 REALITY_SNI=www.google.com
 err() { echo "$*" >&2; }
+_INSTALL_CLEANUP_PATHS=()
+trap 'for path in "${_INSTALL_CLEANUP_PATHS[@]}"; do rm -rf -- "$path"; done' EXIT
 ensure_panel_location() { :; }
 nginx_site_compat() { :; }
 systemctl() { return 1; }
@@ -266,7 +268,8 @@ nginx() { return 0; }
         count = sum(len(c) for c in self.clients().values())
         source = "now=$(date" + (ROOT / "tools/expire-accounts.sh").read_text().split("now=$(date", 1)[1]
         source = source.replace('"/etc/vpn/usage/$', '"' + str(self.work / "usage") + '/$')
-        self.shell('set -u\nSCOPE=xray\nFAIL_RESTART=' + str(int(fail)) + '\n' + source)
+        result = self.shell('set -u\nSCOPE=xray\nFAIL_RESTART=' + str(int(fail)) + '\n' + source, check=False)
+        self.assertEqual(result.returncode, int(fail), result.stderr)
         self.assertEqual(len(list(self.records.glob("*.json"))), 4 if fail else 0)
         self.assertEqual(sum(len(c) for c in self.clients().values()), count if fail else 0)
 

@@ -46,10 +46,13 @@ removed=0
 # the first append ("${_XRAY_REMOVE} $user") aborts the whole script
 # (same latent bug check-limits.sh fixed for its own batches).
 _XRAY_REMOVE=""; _XRAY_DEFERRED=""
+_EXPIRY_FAILED=0
+declare -A _DB_EXPIRE=()
 
 for rec in "$USERS_DIR"/*.json; do
     [[ -f "$rec" ]] || continue
     user=$(basename "$rec" .json)
+    valid_username "$user" || { echo "WARNING: invalid account filename: $rec" >&2; _EXPIRY_FAILED=1; continue; }
     proto=$(user_field "$user" protocol)
     # The shared transaction above owns sing-box expiry and retry handling.
     [[ "$proto" == anytls || "$proto" == tuic ]] && continue
@@ -71,6 +74,10 @@ for rec in "$USERS_DIR"/*.json; do
             _uid=$(id -u "$user" 2>/dev/null || true)
             pkill -u "$user" 2>/dev/null || true
             userdel -f -r "$user" >/dev/null 2>&1 || userdel -f "$user" >/dev/null 2>&1 || true
+            if id "$user" >/dev/null 2>&1; then
+                echo "WARNING: SSH deletion failed for $user; metadata was retained." >&2
+                _EXPIRY_FAILED=1; continue
+            fi
             # v2.48: also drop the stale VPNACCT iptables rule (delssh
             # and delete-user.sh already do; this sweep did not) + save.
             if [[ -n "$_uid" ]]; then
@@ -88,66 +95,25 @@ for rec in "$USERS_DIR"/*.json; do
             _XRAY_REMOVE="${_XRAY_REMOVE} $user|$proto"
             echo "Expired: removing $proto user $user (expired $exp)."
             ;;
-        zivpn)
-            sed -i "/^$user /d" /etc/zivpn/users.db 2>/dev/null || true
-            _REBUILD_ZIVPN=zivpn  # v2.48: batch — one rebuild after the loop
-            echo "Expired: removed ZiVPN user $user (expired $exp)."
-            ;;
-        hysteria)
-            sed -i "/^$user /d" /etc/hysteria/users.db 2>/dev/null || true
-            _REBUILD_HYSTERIA=hysteria  # v2.48: batch — one rebuild after the loop
-            echo "Expired: removed Hysteria2 user $user (expired $exp)."
-            ;;
-        hysteria1)
-            sed -i "/^$user /d" /etc/hysteria1/users.db 2>/dev/null || true
-            _REBUILD_HYSTERIA1=hysteria1  # v2.48: batch — one rebuild after the loop
-            echo "Expired: removed Hysteria1 user $user (expired $exp)."
-            ;;
-        juicity)
-            sed -i "/^$user /d" /etc/juicity/users.db 2>/dev/null || true
-            _REBUILD_JUICITY=juicity  # v2.48: batch — one rebuild after the loop
-            echo "Expired: removed Juicity user $user (expired $exp)."
-            ;;
-        mieru)
-            sed -i "/^$user /d" /etc/mieru/users.db 2>/dev/null || true
-            _REBUILD_MIERU=mieru  # v2.48: batch — one rebuild after the loop
-            echo "Expired: removed Mieru user $user (expired $exp)."
-            ;;
-        ikev2)
-            sed -i "/^$user /d" /etc/ikev2/users.db 2>/dev/null || true
-            _REBUILD_IKEV2=ikev2  # v2.48: batch — one rebuild after the loop
-            echo "Expired: removed IKEv2 user $user (expired $exp)."
+        zivpn|hysteria|hysteria1|juicity|mieru|ikev2)
+            _DB_EXPIRE[$proto]="${_DB_EXPIRE[$proto]:-} $user"
+            continue
             ;;
         wireguard)
-            # v2.52: anchored pattern — the old unanchored "/# $user/"
-            # deleted the wrong peer when one username was a prefix of
-            # another (e.g. "ab" vs "abc"); same form as wg-del.sh.
-            sed -i "/^# $user$/,+4d" /etc/wireguard/wg0.conf 2>/dev/null || true
-            rm -f "/etc/wireguard/clients/$user.conf"
-            _WG_RESTART=1  # v2.48: batch — one restart after the loop
-            echo "Expired: removed WireGuard user $user (expired $exp)."
+            _WG_EXPIRE="${_WG_EXPIRE:-} $user"
+            continue
             ;;
         openvpn)
             # v2.49: batch — collect, revoke + one CRL rebuild after the
             # loop (per-user ovpn_revoke would restart OpenVPN once per
-            # expired user). The .ovpn bundle is removed now; the record
-            # and usage file are removed by the shared code below.
+            # expired user). Keep bundles and metadata until CRL publication
+            # and service startup succeed.
             _OVPN_EXPIRE="${_OVPN_EXPIRE:-} $user"
-            rm -f "/root/accounts/$user.ovpn"
-            echo "Expired: removing OpenVPN user $user (expired $exp)."
+            continue
             ;;
+        *) echo "WARNING: unsupported expiry protocol: $proto; metadata retained." >&2
+            _EXPIRY_FAILED=1; continue ;;
     esac
-    # v2.49: also drop a GB-locked line for this user (check-limits.sh
-    # parks it in users.db.locked) so an expired user cannot come
-    # back on the next unlock.
-    case "$proto" in
-        hysteria) _ldb=/etc/hysteria/users.db.locked ;;
-        juicity)  _ldb=/etc/juicity/users.db.locked ;;
-        mieru)    _ldb=/etc/mieru/users.db.locked ;;
-        ikev2)    _ldb=/etc/ikev2/users.db.locked ;;
-        *)        _ldb="" ;;
-    esac
-    [[ -n "$_ldb" && -f "$_ldb" ]] && sed -i "/^$user /d" "$_ldb" 2>/dev/null || true
     case "$proto" in
         vmess|vless|trojan|ssws|reality)
             # v2.52: the Xray removal is batched AFTER the loop — the
@@ -205,23 +171,33 @@ if [[ -n "${_XRAY_REMOVE:-}" ]]; then
             removed=$((removed + 1))
         done
     else
+        _EXPIRY_FAILED=1
         echo "WARNING: expired Xray users were NOT removed from the config — their records were kept so the next sweep retries."
     fi
 fi
 for _rb in zivpn hysteria hysteria1 juicity mieru ikev2; do
-    _var="_REBUILD_${_rb^^}"
-    [[ -n "${!_var:-}" ]] || continue
-    case "$_rb" in
-        zivpn)    bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || true ;;
-        hysteria) bash /etc/autoscriptvpn/hysteria/rebuild-config.sh 2>/dev/null || true ;;
-        hysteria1) bash /etc/autoscriptvpn/hysteria1/rebuild-config.sh 2>/dev/null || true ;;
-        juicity)  bash /etc/autoscriptvpn/juicity/rebuild-config.sh 2>/dev/null || true ;;
-        mieru)    bash /etc/autoscriptvpn/mieru/rebuild-config.sh 2>/dev/null || true ;;
-        ikev2)    bash /etc/autoscriptvpn/ikev2/rebuild-config.sh 2>/dev/null || true ;;
-    esac
+    [[ -n "${_DB_EXPIRE[$_rb]:-}" ]] || continue
+    read -r -a _expired_users <<< "${_DB_EXPIRE[$_rb]}"
+    if db_remove_users "$_rb" "${_expired_users[@]}"; then
+        for _u in "${_expired_users[@]}"; do
+            user_delete_record "$_u"
+            rm -f "/etc/vpn/usage/$_u.json" "$USERS_DIR/$_u.locked"
+            removed=$((removed + 1))
+        done
+    else _EXPIRY_FAILED=1
+    fi
 done
-if [[ -n "${_WG_RESTART:-}" ]]; then
-    systemctl restart wg-quick@wg0 2>/dev/null || true
+if [[ -n "${_WG_EXPIRE:-}" ]]; then
+    read -r -a _expired_peers <<< "$_WG_EXPIRE"
+    if wg_remove_peers "${_expired_peers[@]}"; then
+        for _u in "${_expired_peers[@]}"; do
+            user_delete_record "$_u"
+            rm -f "/etc/wireguard/clients/$_u.conf" "/etc/wireguard/clients/$_u.png" \
+                "/etc/vpn/usage/$_u.json" "$USERS_DIR/$_u.locked"
+            removed=$((removed + 1))
+        done
+    else _EXPIRY_FAILED=1
+    fi
 fi
 if [[ -n "${_OVPN_EXPIRE:-}" ]]; then
     # v2.50: ovpn_revoke_batch (ovpn-lib.sh) owns the revoke + one
@@ -233,6 +209,7 @@ if [[ -n "${_OVPN_EXPIRE:-}" ]]; then
     for _l in /etc/autoscriptvpn/openvpn/ovpn-lib.sh /root/AutoVPN-Pro/openvpn/ovpn-lib.sh ./openvpn/ovpn-lib.sh; do
         [[ -f "$_l" ]] && { _ovpn_lib="$_l"; break; }
     done
+    _ovpn_rc=1
     if [[ -n "$_ovpn_lib" ]]; then
         # shellcheck disable=SC1090
         source "$_ovpn_lib"
@@ -247,8 +224,17 @@ if [[ -n "${_OVPN_EXPIRE:-}" ]]; then
     else
         echo "Warning: ovpn-lib.sh not found — expired OpenVPN users were NOT revoked (their certs stay valid)." >&2
     fi
+    if [[ "$_ovpn_rc" == 0 ]]; then
+        for _u in $_OVPN_EXPIRE; do
+            user_delete_record "$_u"
+            rm -f "/root/accounts/$_u.ovpn" "/etc/vpn/usage/$_u.json" "$USERS_DIR/$_u.locked"
+            removed=$((removed + 1))
+        done
+    else _EXPIRY_FAILED=1
+    fi
 fi
 
 echo "Expired accounts removed: $removed"
 # Preserve a sing-box failure even when other protocol cleanup succeeded.
+(( _EXPIRY_FAILED == 0 )) || exit 1
 exit "${_sb_result:-0}"

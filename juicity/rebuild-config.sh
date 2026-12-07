@@ -12,27 +12,19 @@
 set -u
 DB="/etc/juicity/users.db"
 CFG="/etc/juicity/server.json"
-mkdir -p /etc/juicity
-touch "$DB"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT_DIR/tools/config-rebuild.sh" || exit 1
+config_rebuild_begin "$CFG" juicity-server udp 8443 || exit 1
+CFG="$_REBUILD_STAGE/server.json"
+mkdir -p /etc/juicity || exit 1
+touch "$DB" || exit 1
 
-# Build the users object with jq (handles escaping).
-USERS_JSON=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") | {(.[1]): .[2]}] | add // {}' "$DB" 2>/dev/null || echo "{}")
-
-# v2.52 (M5): JSON validity alone is not enough — a malformed .db
-# line (missing uuid or password) used to pass `jq empty` and go
-# live as a broken user. Reject it before writing anything.
-if command -v jq >/dev/null 2>&1; then
-    if ! printf '%s' "$USERS_JSON" | jq -e 'to_entries | all(.key != null and .key != "" and .key != "null" and .value != null and .value != "")' >/dev/null 2>&1; then
-        echo "ERROR: /etc/juicity/users.db has a malformed line (missing uuid or password) — keeping the previous config." >&2
-        exit 1
-    fi
-fi
-
-# v2.52: take the backup BEFORE writing the new config — the old
-# order backed up AFTER the write, so on validation failure the
-# "restore" copied the just-written broken config over itself and
-# the next restart failed with an invalid config on disk.
-[[ -f "$CFG" ]] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
+RECORDS=$(config_rebuild_records "$DB" 4) || exit 1
+USERS_JSON=$(printf '%s' "$RECORDS" | jq -e '
+    if all(.[]; .[1] | test("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))
+       and (map(.[1]) | length == (unique | length))
+    then map({key: .[1], value: .[2]}) | from_entries
+    else error("Invalid or duplicate Juicity UUID") end') || exit 1
 
 jq -n --argjson users "$USERS_JSON" '{
   listen: ":8443",
@@ -47,33 +39,6 @@ jq -n --argjson users "$USERS_JSON" '{
 }
 chmod 600 "$CFG"
 
-# Validate + restart if the service exists. v2.48: a failed
-# validation aborts (keeping the previous config) instead of
-# restarting on a broken config anyway. (juicity-server has no
-# config-test mode, so validation here is a JSON parse check.)
-# v2.52: a JSON parse check is not enough — a user line with a
-# missing uuid/password builds valid JSON with a null key/value
-# (jq turns a null key into "null"), which the server rejects at
-# runtime. Require every user to have a non-empty uuid AND a
-# non-empty password.
-if command -v juicity-server >/dev/null 2>&1; then
-    if ! jq empty "$CFG" >/dev/null 2>&1 \
-        || ! jq -e '.users | to_entries | all(.key != null and .key != "" and .value != null and .value != "")' "$CFG" >/dev/null 2>&1; then
-        echo "ERROR: new Juicity config is not valid (bad JSON, or a user with an empty uuid/password) — keeping the previous config." >&2
-        [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
-        exit 1
-    fi
-fi
-# v2.52 (M5): a failed restart used to be swallowed (|| true),
-# leaving the service down with exit 0. Fail loudly instead —
-# but only when the service actually exists.
-if systemctl cat juicity-server.service >/dev/null 2>&1; then
-    if ! systemctl restart juicity-server; then
-        echo "ERROR: juicity-server failed to restart." >&2
-        exit 1
-    fi
-    if ! systemctl is-active --quiet juicity-server; then
-        echo "ERROR: juicity-server is not active after restart." >&2
-        exit 1
-    fi
-fi
+# The installer stages config before creating the unit; account operations
+# apply it and recover the previous config if restart/listener checks fail.
+config_rebuild_apply "$CFG" "$@" || exit 1

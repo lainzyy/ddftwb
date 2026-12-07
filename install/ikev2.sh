@@ -52,6 +52,16 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "strongswan-starter strongswan" \
+    /etc/ipsec.conf \
+    /etc/strongswan.conf \
+    /etc/ipsec.secrets \
+    /etc/ipsec.d/certs/fullchain.pem \
+    /etc/ipsec.d/private/privkey.pem \
+    /etc/ipsec.d/cacerts \
+    /etc/vpn/ikev2-selfsigned \
+    /etc/autoscriptvpn/ikev2/deploy-cert.sh || exit 1
+
 
 [[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
 
@@ -80,9 +90,9 @@ sysctl -p >/dev/null 2>&1 || true
 # acme.sh has NO --key-type parameter — using it makes the
 # issuance fail ("Unknown parameter") and leaves IKEv2
 # without any certificate (the v2.39 live bug).
-mkdir -p /etc/ipsec.d/certs /etc/ipsec.d/private /etc/ipsec.d/cacerts
+mkdir -p /etc/ipsec.d/certs /etc/ipsec.d/private /etc/ipsec.d/cacerts || exit 1
 # Install the chain-split helper where acme.sh --reloadcmd can find it.
-mkdir -p /etc/autoscriptvpn/ikev2
+mkdir -p /etc/autoscriptvpn/ikev2 || exit 1
 cp -f "$SCRIPT_DIR/ikev2/deploy-cert.sh" /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
 chmod +x /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
 if [[ -f /etc/ipsec.d/certs/fullchain.pem ]] && \
@@ -119,7 +129,7 @@ chmod 600 /etc/ipsec.d/private/privkey.pem 2>/dev/null || true  # v2.48: RSA pri
 rm -f /etc/letsencrypt/renewal-hooks/deploy/strongswan-reload.sh 2>/dev/null || true
 
 # --- ipsec.conf ---
-cat > /etc/ipsec.conf <<EOF
+cat > /etc/ipsec.conf <<EOF || exit 1
 # 2026//ddftwb
 config setup
     uniqueids=never
@@ -156,7 +166,7 @@ conn ikev2-vpn
 EOF
 
 # --- strongswan.conf (MTU/MSS fix) ---
-cat > /etc/strongswan.conf <<'EOF'
+cat > /etc/strongswan.conf <<'EOF' || exit 1
 # 2026//ddftwb
 charon {
     load_modular = yes
@@ -172,20 +182,12 @@ charon {
 include strongswan.d/*.conf
 EOF
 
-mkdir -p /etc/ikev2
-touch /etc/ikev2/users.db
+mkdir -p /etc/ikev2 || exit 1
+touch /etc/ikev2/users.db || exit 1
 chmod 600 /etc/ikev2/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
-# Write the secrets file (users filled in by rebuild-config.sh).
-# v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
-if [[ -f "$SCRIPT_DIR/ikev2/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/ikev2/rebuild-config.sh" 2>/dev/null \
-        || warn "rebuild-config.sh failed — writing a minimal secrets file."
-fi
-# Fallback: if the secrets file is still missing, write a minimal one.
-if [[ ! -f /etc/ipsec.secrets ]]; then
-    printf ': RSA "privkey.pem"\n' > /etc/ipsec.secrets
-    chmod 600 /etc/ipsec.secrets
-fi
+# Rebuild privately while the daemon is stopped; startup happens below.
+bash "$SCRIPT_DIR/ikev2/rebuild-config.sh" --no-restart \
+    || { err "Could not preserve the IKEv2 credentials."; exit 1; }
 
 # --- Firewall ---
 # Protect UDP 500 + 4500 from the udp-custom catch-all DNAT: both
@@ -251,9 +253,9 @@ if [[ ! -s /etc/ipsec.d/certs/fullchain.pem ]] \
     if [[ ! -s /etc/ipsec.d/certs/fullchain.pem ]] || ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null; then
         if openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout /etc/ipsec.d/private/privkey.pem \
               -out /etc/ipsec.d/certs/fullchain.pem -subj "/CN=$DOMAIN" -addext "subjectAltName=DNS:$DOMAIN" >/dev/null 2>&1; then
-            chmod 600 /etc/ipsec.d/private/privkey.pem
-            cp -f /etc/ipsec.d/certs/fullchain.pem /etc/ipsec.d/cacerts/selfsigned.pem
-            touch /etc/vpn/ikev2-selfsigned
+            chmod 600 /etc/ipsec.d/private/privkey.pem || exit 1
+            cp -f /etc/ipsec.d/certs/fullchain.pem /etc/ipsec.d/cacerts/selfsigned.pem || exit 1
+            touch /etc/vpn/ikev2-selfsigned || exit 1
             warn "IKEv2 is using a SELF-SIGNED certificate (the Let's Encrypt RSA cert failed). Native clients will refuse it until a real cert is issued."
         fi
     fi
@@ -266,5 +268,5 @@ fi
 # strongSwan unit name differs: strongswan-starter (Debian/Ubuntu >= 18.04) or strongswan (alias on older ones).
 IKEV2_UNIT=strongswan-starter
 systemctl cat strongswan-starter >/dev/null 2>&1 || IKEV2_UNIT=strongswan
-enable_service "$IKEV2_UNIT"
+enable_service "$IKEV2_UNIT" || exit 1
 ok "IKEv2/IPsec installed. UDP ports 500 + 4500 | Client pool 10.10.10.0/24 | Users: /etc/ikev2/users.db"

@@ -18,13 +18,20 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "slowdns" \
+    /usr/local/bin/dnstt-server \
+    /etc/vpn/slowdns.conf \
+    /etc/vpn/dnstt.key \
+    /etc/vpn/dnstt.pub \
+    /etc/systemd/system/slowdns.service || exit 1
+
 
 step "Installing SlowDNS (DNSTT)..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
 run_with_progress "Installing SlowDNS dependencies" apt install -y git iptables \
     || warn "Some SlowDNS dependencies failed to install."
 
-mkdir -p /etc/vpn /etc/slowdns
+mkdir -p /etc/vpn /etc/slowdns || exit 1
 
 # ---------- NS domain ----------
 # Asked up front by setup.sh (setup_slowdns_domain) so the installer
@@ -35,7 +42,7 @@ if [[ -s /etc/vpn/slowdns.conf ]]; then
     NS_DOMAIN=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
 fi
 if [[ -z "$NS_DOMAIN" ]]; then
-    NS_DOMAIN="$(setup_slowdns_domain)"
+    NS_DOMAIN="$(setup_slowdns_domain)" || exit 1
 fi
 step "SlowDNS NS domain: $NS_DOMAIN"
 warn "SlowDNS needs an NS record at your DNS provider: $NS_DOMAIN NS -> $(cat /root/domain 2>/dev/null | tr -d '[:space:]') — without it, no client can reach the tunnel."
@@ -43,43 +50,42 @@ warn "SlowDNS needs an NS record at your DNS provider: $NS_DOMAIN NS -> $(cat /r
 # ---------- build DNSTT from Bam Software git source ONLY ----------
 if ! command -v dnstt-server >/dev/null 2>&1 && [[ ! -x /usr/local/bin/dnstt-server ]]; then
     step "Building DNSTT from Bam Software git source..."
-    rm -rf /tmp/dnstt
-    ensure_go || warn "No usable Go toolchain — the DNSTT build will probably fail."
+    DNSTT_STAGE=$(mktemp -d) || exit 1
+    _INSTALL_CLEANUP_PATHS+=("$DNSTT_STAGE")
+    ensure_go || { err "No usable Go toolchain for DNSTT."; exit 1; }
     export HOME="${HOME:-/root}" GOFLAGS="-buildvcs=false"
     _cloned=0
-    # No --depth 1 here: Bam Software's git server is dumb-HTTP and
-    # does not support shallow clones ("dumb http transport does not
-    # support shallow capabilities") — a shallow clone fails every time.
+    # Bam Software uses dumb HTTP and cannot serve shallow clones.
     for _try in 1 2 3; do
-        rm -rf /tmp/dnstt
-        if run_with_progress "Cloning DNSTT (try $_try/3)" git clone https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt; then _cloned=1; break; fi
+        rm -rf -- "$DNSTT_STAGE/source"
+        if run_with_progress "Cloning DNSTT (try $_try/3)" git clone https://www.bamsoftware.com/git/dnstt.git "$DNSTT_STAGE/source"; then _cloned=1; break; fi
         sleep 5
     done
-    if (( _cloned == 1 )); then
-        cd /tmp/dnstt || exit 1
-        # Build errors are shown (they used to be sent to /dev/null).
-        run_with_progress "Building DNSTT" bash -c 'go build -o /usr/local/bin/dnstt-server ./dnstt-server || go build -o /usr/local/bin/dnstt-server ./cmd/dnstt-server' \
-            || warn "DNSTT build failed — SlowDNS will not start."
-        chmod +x /usr/local/bin/dnstt-server 2>/dev/null || true
-        cd / && rm -rf /tmp/dnstt
-    else
-        warn "Could not clone the DNSTT git source — SlowDNS will not start."
+    (( _cloned == 1 )) || { err "Could not clone the DNSTT git source."; exit 1; }
+    if ! (cd "$DNSTT_STAGE/source" && run_with_progress "Building DNSTT" \
+        bash -c 'go build -o "$1" ./dnstt-server || go build -o "$1" ./cmd/dnstt-server' _ "$DNSTT_STAGE/dnstt-server"); then
+        err "DNSTT build failed; the live binary was not replaced."
+        exit 1
     fi
+    install_binary "$DNSTT_STAGE/dnstt-server" /usr/local/bin/dnstt-server || exit 1
+
 fi
 # v2.47: a failed build must not be recorded DONE (poisoning resume).
 # Fail loudly when the binary is still absent after the build attempt.
 [[ -x /usr/local/bin/dnstt-server ]] || { err "DNSTT build failed — /usr/local/bin/dnstt-server is missing after the build attempt."; exit 1; }
 
 # ---------- keypair ----------
-if [[ ! -f /etc/vpn/dnstt.key ]]; then
-    if [[ -x /usr/local/bin/dnstt-server ]]; then
-        /usr/local/bin/dnstt-server -gen-key -privkey-file /etc/vpn/dnstt.key \
-            -pubkey-file /etc/vpn/dnstt.pub >/dev/null 2>&1 \
-            || warn "DNSTT key generation failed."
-        chmod 600 /etc/vpn/dnstt.key 2>/dev/null || true
-        chmod 644 /etc/vpn/dnstt.pub 2>/dev/null || true
-    fi
+if [[ -e /etc/vpn/dnstt.key || -e /etc/vpn/dnstt.pub ]]; then
+    [[ -s /etc/vpn/dnstt.key && -s /etc/vpn/dnstt.pub ]] \
+        || { err "Incomplete DNSTT keypair; restore the missing key from backup. Reinstall will not rotate client keys."; exit 1; }
+else
+    /usr/local/bin/dnstt-server -gen-key -privkey-file /etc/vpn/dnstt.key \
+        -pubkey-file /etc/vpn/dnstt.pub >/dev/null 2>&1 \
+        || { err "DNSTT key generation failed."; exit 1; }
 fi
+chmod 600 /etc/vpn/dnstt.key || exit 1
+chmod 644 /etc/vpn/dnstt.pub || exit 1
+
 if [[ -f /etc/vpn/dnstt.pub ]]; then
     step "DNSTT public key (give this to clients): $(cat /etc/vpn/dnstt.pub)"
 fi
@@ -97,7 +103,7 @@ if [[ -f /etc/vpn/dnsboost.conf ]]; then
     DNSTT_LISTEN="127.0.0.1:5302"
     step "DNS Boost is installed — old tunnel stays on 5302 (behind the router)."
 fi
-cat > /etc/systemd/system/slowdns.service <<EOF
+cat > /etc/systemd/system/slowdns.service <<EOF || exit 1
 # 2026//ddftwb
 [Unit]
 Description=SlowDNS (DNSTT) Server
@@ -113,7 +119,7 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
-chmod 644 /etc/systemd/system/slowdns.service
+chmod 644 /etc/systemd/system/slowdns.service || exit 1
 
 # ---------- iptables: redirect UDP 53 to DNSTT on 5300 ----------
 # Insert at the TOP of PREROUTING (-I 1), never append: udp-custom
@@ -130,7 +136,7 @@ iptables -t nat -I PREROUTING 1 -p udp --dport 53 -j REDIRECT --to-ports 5300 2>
 netfilter-persistent save >/dev/null 2>&1 || true
 
 if [[ -x /usr/local/bin/dnstt-server ]]; then
-    enable_service slowdns
+    enable_service slowdns || exit 1
     # Verify the listener — enable_service only checks is-active,
     # and a service can report active while not bound. v2.48: when
     # DNS Boost is installed the old tunnel listens on 127.0.0.1:5302

@@ -8,8 +8,12 @@
 set -u
 DB="/etc/hysteria/users.db"
 CFG="/etc/hysteria/config.yaml"
-mkdir -p /etc/hysteria
-touch "$DB"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT_DIR/tools/config-rebuild.sh" || exit 1
+config_rebuild_begin "$CFG" hysteria-server udp 443 || exit 1
+CFG="$_REBUILD_STAGE/config.yaml"
+mkdir -p /etc/hysteria || exit 1
+touch "$DB" || exit 1
 
 # Traffic Stats API secret (v2.49): the per-user counter source for
 # usage collection (tools/usage-collect.sh). Generated ONCE and stored
@@ -28,39 +32,9 @@ else
     chmod 600 "$HY_SECRET_FILE" 2>/dev/null || true
 fi
 
-# v2.52: take the backup BEFORE writing the new config — the old
-# order backed up AFTER the write, so on validation failure the
-# "restore" copied the just-written broken config over itself and
-# the next restart failed with an invalid config on disk.
-[[ -f "$CFG" ]] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
-
-# v2.52 (M6): the userpass map used to be written raw
-# ("    $u: $p"). A legacy/hand-edited password containing ':',
-# '#', etc. broke the YAML and the live config with it. Build the
-# map as quoted YAML (jq @json) so any password is safe; without
-# jq, only alphanumeric passwords are written and the rest are
-# skipped with a loud warning.
-HY_USERPASS_LINES=""
-HY_NUSERS=0
-if command -v jq >/dev/null 2>&1; then
-    HY_USERPASS_LINES=$(jq -Rnr '[inputs | select(test("^\\s*$") | not) | split(" ") | select(.[0] != null and .[0] != "" and .[1] != null and .[1] != "") | {name: .[0], password: .[1]}] | .[] | "    \(.name | @json): \(.password | @json)"' "$DB" 2>/dev/null)
-    [[ -n "$HY_USERPASS_LINES" ]] && HY_NUSERS=$(printf '%s' "$HY_USERPASS_LINES" | grep -c '^    ')
-else
-    while read -r _u _p _exp; do
-        [[ -z "$_u" ]] && continue
-        if [[ "$_p" =~ ^[A-Za-z0-9]+$ ]]; then
-            HY_USERPASS_LINES+="    $_u: $_p"$ '\n'
-            HY_NUSERS=$((HY_NUSERS + 1))
-        else
-            echo "WARNING: skipping Hysteria2 user $_u — password contains characters that break the YAML config; re-add the user with a letters/digits password." >&2
-        fi
-    done < "$DB"
-fi
-# Warn if some .db lines did not make it into the config.
-_db_lines=$(awk 'NF' "$DB" 2>/dev/null | wc -l)
-if (( HY_NUSERS < _db_lines )); then
-    echo "WARNING: $_db_lines line(s) in /etc/hysteria/users.db but only $HY_NUSERS user(s) written to the config — check for malformed lines (missing username/password)." >&2
-fi
+RECORDS=$(config_rebuild_records "$DB" 3) || exit 1
+HY_NUSERS=$(printf '%s' "$RECORDS" | jq length) || exit 1
+HY_USERPASS_LINES=$(printf '%s' "$RECORDS" | jq -r '.[] | "    \(.[0] | @json): \(.[1] | @json)"') || exit 1
 
 {
     echo "# 2026//ddftwb"
@@ -78,7 +52,7 @@ fi
     # random password nobody knows. It disappears the moment the
     # first real user is added (the config is rebuilt from
     # users.db, which has no placeholder in it).
-    printf '%s' "$HY_USERPASS_LINES"
+    printf '%s\n' "$HY_USERPASS_LINES"
     if [[ "$HY_NUSERS" -eq 0 ]]; then
         echo "    placeholder: $(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)"
     fi
@@ -89,34 +63,16 @@ fi
     if [[ -n "$HY_SECRET" ]]; then
         echo "trafficStats:"
         echo "  listen: 127.0.0.1:10294"
-        echo "  secret: $HY_SECRET"
+        printf '  secret: %s\n' "$(printf '%s' "$HY_SECRET" | jq -Rs .)"
     fi
     echo "masquerade:"
     echo "  type: proxy"
     echo "  proxy:"
     echo "    url: https://www.bing.com/"
     echo "    rewriteHost: true"
-} > "$CFG"
+} > "$CFG" || exit 1
 chmod 600 "$CFG"
 
-# Validate + restart if the service exists. v2.48: a failed
-# validation aborts (keeping the previous config) instead of
-# restarting on a broken config anyway.
-# Use the PATH-resolved binary (not a hardcoded path) for validation.
-_HYSTERIA_BIN=$(command -v hysteria 2>/dev/null || true)
-if [[ -n "$_HYSTERIA_BIN" ]]; then
-    if ! "$_HYSTERIA_BIN" server -c "$CFG" --test 2>/dev/null; then
-        echo "ERROR: new Hysteria2 config failed validation — keeping the previous config." >&2
-        [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
-        exit 1
-    fi
-fi
-# A failed restart must not be swallowed: report it and exit non-zero.
-if ! systemctl restart hysteria-server 2>/dev/null; then
-    echo "ERROR: failed to restart hysteria-server." >&2
-    exit 1
-fi
-if [[ "$(systemctl is-active hysteria-server 2>/dev/null)" != "active" ]]; then
-    echo "ERROR: hysteria-server is not active after restart." >&2
-    exit 1
-fi
+# The installer stages config before creating the unit; account operations
+# apply it and recover the previous config if restart/listener checks fail.
+config_rebuild_apply "$CFG" "$@" || exit 1

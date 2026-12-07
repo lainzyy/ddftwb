@@ -9,9 +9,14 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "nginx" \
+    /etc/nginx/nginx.conf \
+    /etc/nginx/conf.d/default.conf \
+    /etc/nginx/sites-enabled/default \
+    /etc/nginx/sites-available/default || exit 1
 
-BASE_DIR="$REPO_DIR"
-[[ -d "$BASE_DIR" ]] || BASE_DIR="$SCRIPT_DIR"
+
+BASE_DIR="$SCRIPT_DIR"
 
 step "Installing Nginx Reverse Proxy..."
 free_web_ports
@@ -20,14 +25,14 @@ run_with_progress "Installing nginx" apt install -y nginx curl wget || warn "Ngi
 
 command -v nginx >/dev/null 2>&1 || { err "Nginx is not installed (apt install failed)."; exit 1; }
 rm -f /etc/nginx/sites-enabled/default /etc/nginx/sites-available/default
-mkdir -p /etc/nginx/conf.d /var/www/html /var/log/nginx
+mkdir -p /etc/nginx/conf.d /var/www/html /var/log/nginx || exit 1
 
 if [[ ! -f "$BASE_DIR/config/nginx.conf" ]]; then
     err "nginx.conf not found in $BASE_DIR/config."
     exit 1
 fi
-cp "$BASE_DIR/config/nginx.conf" /etc/nginx/nginx.conf
-chmod 644 /etc/nginx/nginx.conf
+cp "$BASE_DIR/config/nginx.conf" /etc/nginx/nginx.conf || exit 1
+chmod 644 /etc/nginx/nginx.conf || exit 1
 verify_copyright /etc/nginx/nginx.conf
 
 # Minimal port-80 site serving ONLY the ACME HTTP-01 challenge.
@@ -36,7 +41,8 @@ verify_copyright /etc/nginx/nginx.conf
 # certificate — so without this site nothing listens on port 80
 # and Let's Encrypt issuance times out, failing the whole Xray
 # module. This file stays: the challenge location is harmless.
-cat > /etc/nginx/conf.d/default.conf <<'EOF'
+if [[ ! -s /etc/nginx/conf.d/xray.conf ]]; then
+cat > /etc/nginx/conf.d/default.conf <<'EOF' || exit 1
 # 2026//ddftwb
 # AutoVPN-Pro minimal port-80 site: serves only the ACME HTTP-01 challenge.
 server {
@@ -52,8 +58,12 @@ server {
     }
 }
 EOF
-chmod 644 /etc/nginx/conf.d/default.conf
-nginx_site_compat /etc/nginx/conf.d/default.conf
+chmod 644 /etc/nginx/conf.d/default.conf || exit 1
+nginx_site_compat /etc/nginx/conf.d/default.conf || exit 1
+else
+    # The Xray site serves ACME in both direct and HAProxy modes.
+    rm -f /etc/nginx/conf.d/default.conf || exit 1
+fi
 
 if ! nginx -t >/dev/null 2>&1; then
     err "Nginx config test failed."

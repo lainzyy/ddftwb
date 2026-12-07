@@ -9,6 +9,12 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "wg-quick@wg0" \
+    /etc/wireguard/wg0.conf \
+    /etc/wireguard/private.key \
+    /etc/wireguard/public.key \
+    /etc/sysctl.d/30-wg.conf || exit 1
+
 
 step "Installing WireGuard..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
@@ -26,25 +32,30 @@ fi
 command -v wg >/dev/null 2>&1 || { err "WireGuard tools are not available on this OS/kernel."; exit 1; }
 modprobe wireguard >/dev/null 2>&1 || true
 
-mkdir -p /etc/wireguard
+mkdir -p /etc/wireguard || exit 1
 cd /etc/wireguard || exit 1
 
 # v2.47: a re-run must NOT rotate the server key or wipe peers. Reuse
 # the existing private key when present; only generate on first install.
+if [[ -s wg0.conf ]]; then
+    privkey=$(sed -n 's/^PrivateKey[[:space:]]*=[[:space:]]*//p' wg0.conf | head -n1)
+    [[ -n "$privkey" ]] || { err "Existing wg0.conf has no private key; refusing to replace peers."; exit 1; }
+    printf '%s\n' "$privkey" > private.key || exit 1
+fi
 if [[ -s private.key ]]; then
     privkey=$(cat private.key)
-    pubkey=$(printf '%s' "$privkey" | wg pubkey)
-    printf '%s\n' "$pubkey" > public.key
-    chmod 600 private.key
-    chmod 644 public.key
+    pubkey=$(printf '%s' "$privkey" | wg pubkey) || { err "Invalid existing WireGuard private key."; exit 1; }
+    printf '%s\n' "$pubkey" > public.key || exit 1
+    chmod 600 private.key || exit 1
+    chmod 644 public.key || exit 1
     step "Reusing existing WireGuard private key (re-run keeps peers and server key)."
 else
-    privkey=$(wg genkey)
-    pubkey=$(printf '%s' "$privkey" | wg pubkey)
-    printf '%s\n' "$privkey" > private.key
-    printf '%s\n' "$pubkey" > public.key
-    chmod 600 private.key
-    chmod 644 public.key
+    privkey=$(wg genkey) || exit 1
+    pubkey=$(printf '%s' "$privkey" | wg pubkey) || exit 1
+    printf '%s\n' "$privkey" > private.key || exit 1
+    printf '%s\n' "$pubkey" > public.key || exit 1
+    chmod 600 private.key || exit 1
+    chmod 644 public.key || exit 1
 fi
 
 interface=$(default_iface)
@@ -57,15 +68,18 @@ fi
 # Only write the [Interface] section on first install.
 if [[ -f wg0.conf ]] && grep -q '^\[Interface\]' wg0.conf; then
     step "Reusing existing wg0.conf (peers preserved)."
+elif [[ -e wg0.conf ]]; then
+    err "Existing wg0.conf is incomplete; repair it before reinstalling."
+    exit 1
 else
-cat > wg0.conf <<EOF
+cat > wg0.conf <<EOF || exit 1
 # 2026//ddftwb
 [Interface]
 Address = 10.66.66.1/24
 ListenPort = 51820
 PrivateKey = $privkey
-PostUp = iptables -A FORWARD -i wg0 -j ACCEPT; iptables -A FORWARD -o wg0 -j ACCEPT; iptables -t nat -A POSTROUTING -o $interface -j MASQUERADE
-PostDown = iptables -D FORWARD -i wg0 -j ACCEPT; iptables -D FORWARD -o wg0 -j ACCEPT; iptables -t nat -D POSTROUTING -o $interface -j MASQUERADE
+PostUp = iptables -C FORWARD -i wg0 -j ACCEPT || iptables -I FORWARD 1 -i wg0 -j ACCEPT; iptables -C FORWARD -o wg0 -j ACCEPT || iptables -I FORWARD 1 -o wg0 -j ACCEPT; iptables -t nat -C POSTROUTING -s 10.66.66.0/24 -o $interface -j MASQUERADE || iptables -t nat -A POSTROUTING -s 10.66.66.0/24 -o $interface -j MASQUERADE
+PostDown = iptables -D FORWARD -i wg0 -j ACCEPT || true; iptables -D FORWARD -o wg0 -j ACCEPT || true; iptables -t nat -D POSTROUTING -s 10.66.66.0/24 -o $interface -j MASQUERADE || true
 # NOTE: no SaveConfig here on purpose. With SaveConfig = true,
 # `wg-quick down` writes the RUNNING config back over wg0.conf,
 # so a peer added to the file (wg-add.sh) is wiped by the very
@@ -73,10 +87,10 @@ PostDown = iptables -D FORWARD -i wg0 -j ACCEPT; iptables -D FORWARD -o wg0 -j A
 # (wg-del.sh) is resurrected by the restart. The config file is
 # the source of truth; the scripts manage it, not wg-quick.
 EOF
-chmod 600 wg0.conf
+chmod 600 wg0.conf || exit 1
 fi
 
-cat > /etc/sysctl.d/30-wg.conf <<'EOF'
+cat > /etc/sysctl.d/30-wg.conf <<'EOF' || exit 1
 net.ipv4.ip_forward=1
 EOF
 sysctl --system >/dev/null 2>&1 || true
@@ -93,7 +107,7 @@ iptables -t nat -C PREROUTING -p udp --dport 51820 -j ACCEPT 2>/dev/null || \
 iptables -t nat -I PREROUTING 1 -p udp --dport 51820 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
-enable_service wg-quick@wg0
+enable_service wg-quick@wg0 || exit 1
 # Verify the listener — enable_service only checks is-active,
 # and a service can report active while not bound. One retry,
 # then fail loudly instead of printing ok for a dead service.

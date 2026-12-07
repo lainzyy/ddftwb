@@ -53,13 +53,18 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "hysteria1-server" \
+    /usr/local/bin/hysteria1 \
+    /etc/hysteria1/config.json \
+    /etc/hysteria1/obfs.secret \
+    /etc/systemd/system/hysteria1-server.service || exit 1
+
 
 [[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
 
 step "Installing Hysteria1 (obfs)..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
 
-systemctl stop hysteria1-server >/dev/null 2>&1 || true
 
 step "Downloading Hysteria1 binary..."
 ARCH="$(detect_arch)"
@@ -77,11 +82,9 @@ elif [[ "$ARCH" == "arm64" ]]; then
 else
     HY1_URL="$HY1_BASE/hysteria-linux-arm"
 fi
-download "$HY1_URL" /usr/local/bin/hysteria1 \
-    || { err "Failed to download the Hysteria1 binary."; exit 1; }
-# Versioned URL: verify_sha256 fails loudly on a mismatch.
-verify_sha256 /usr/local/bin/hysteria1 "hysteria1-$ARCH" || exit 1
-chmod +x /usr/local/bin/hysteria1
+download_verified_binary "$HY1_URL" /usr/local/bin/hysteria1 "hysteria1-$ARCH" \
+    || { err "Could not download and verify hysteria1; the previous binary is retained."; exit 1; }
+chmod +x /usr/local/bin/hysteria1 || exit 1
 [[ -f /usr/local/bin/hysteria1 ]] || { err "Hysteria1 binary missing after download."; exit 1; }
 # v1 has no "version" subcommand — the version is in the --help banner.
 HY1_VER_OUT=$(/usr/local/bin/hysteria1 --help 2>/dev/null | grep -m1 "Version:" | awk '{print $2}' || echo "unknown")
@@ -90,8 +93,9 @@ if ss -ulnp 2>/dev/null | grep -q ":2005 "; then
     warn "Something already listens on UDP 2005 — Hysteria1 may fail to bind."
 fi
 
-mkdir -p /etc/hysteria1
-touch /etc/hysteria1/users.db
+mkdir -p /etc/hysteria1 || exit 1
+systemctl stop hysteria1-server >/dev/null 2>&1 || { systemctl is-active --quiet hysteria1-server && exit 1; }
+touch /etc/hysteria1/users.db || exit 1
 chmod 600 /etc/hysteria1/users.db 2>/dev/null || true  # user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty (v1 runs
 # fine with an empty password list — see the header note).
@@ -118,9 +122,10 @@ sysctl -p >/dev/null 2>&1 || true
 
 # Write the base config (users are filled in by rebuild-config.sh).
 # v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
+[[ -f "$SCRIPT_DIR/hysteria1/rebuild-config.sh" ]] || { err "Config builder is missing."; exit 1; }
 if [[ -f "$SCRIPT_DIR/hysteria1/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/hysteria1/rebuild-config.sh" 2>/dev/null \
-        || warn "rebuild-config.sh failed — writing a minimal config."
+    bash "$SCRIPT_DIR/hysteria1/rebuild-config.sh" --no-restart \
+        || { err "hysteria1 config rebuild failed; previous installation will be restored."; exit 1; }
 fi
 # Fallback: if the config is still missing (rebuild script absent or
 # failed), write a minimal one directly so the service can start.
@@ -144,10 +149,10 @@ if [[ ! -f /etc/hysteria1/config.json ]]; then
         echo "  \"auth\": { \"mode\": \"passwords\", \"config\": [] }"
         echo "}"
     } > /etc/hysteria1/config.json
-    chmod 600 /etc/hysteria1/config.json
+    chmod 600 /etc/hysteria1/config.json || exit 1
 fi
 
-cat > /etc/systemd/system/hysteria1-server.service <<'EOF'
+cat > /etc/systemd/system/hysteria1-server.service <<'EOF' || exit 1
 # 2026//ddftwb
 [Unit]
 Description=Hysteria1 VPN Server (obfs)
@@ -164,7 +169,7 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
-chmod 644 /etc/systemd/system/hysteria1-server.service
+chmod 644 /etc/systemd/system/hysteria1-server.service || exit 1
 
 # Protect UDP 2005 from the udp-custom catch-all DNAT: port 2005 falls
 # inside the DNAT range (1:7299), so without this ACCEPT a direct
@@ -187,7 +192,7 @@ if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
     exit 1
 fi
 
-enable_service hysteria1-server
+enable_service hysteria1-server || exit 1
 # Verify the listener — the service can report active while not
 # bound (missing cert, bind failure). verify_listener polls
 # without restarting (a restart mid-startup re-opens the

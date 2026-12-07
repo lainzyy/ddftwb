@@ -37,6 +37,17 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "xray slipstream dns-router" \
+    /etc/xray/config.json \
+    /usr/local/bin/slipstream-server \
+    /etc/vpn/slipstream/cert.pem \
+    /etc/vpn/slipstream/key.pem \
+    /etc/vpn/slipstream/reset-seed \
+    /etc/vpn/slipstream.conf \
+    /usr/local/bin/dns-router.py \
+    /etc/systemd/system/slipstream.service \
+    /etc/systemd/system/dns-router.service || exit 1
+
 
 step "Installing Slipstream (QUIC over DNS, third DNS tunnel)..."
 
@@ -114,7 +125,7 @@ if [[ ! -x /usr/local/bin/slipstream-server ]]; then
         if tar -xzf "$TMPD/$TARBALL" -C "$TMPD" 2>/dev/null; then
             BIN_SRC=$(find "$TMPD" -name "slipstream-server" -type f 2>/dev/null | head -1)
             if [[ -n "$BIN_SRC" ]]; then
-                install -m 755 "$BIN_SRC" /usr/local/bin/slipstream-server
+                install_binary "$BIN_SRC" /usr/local/bin/slipstream-server || exit 1
                 GOT_BIN=1
             fi
         fi
@@ -126,7 +137,7 @@ if [[ ! -x /usr/local/bin/slipstream-server ]]; then
         # unverified: say so loudly (v2.47).
         warn "Official release download failed — trying the fallback build (UNVERIFIED: no checksum exists for it)."
         if curl -fsSL -o /usr/local/bin/slipstream-server "$FALLBACK_URL" 2>/dev/null; then
-            chmod 755 /usr/local/bin/slipstream-server
+            chmod 755 /usr/local/bin/slipstream-server || exit 1
             GOT_BIN=1
         fi
     fi
@@ -140,14 +151,14 @@ fi
 step "slipstream-server installed: $(/usr/local/bin/slipstream-server --help 2>&1 | head -1 || echo unknown)"
 
 # ---------- TLS cert + key + reset-seed (self-signed is fine) ----------
-mkdir -p /etc/vpn/slipstream
+mkdir -p /etc/vpn/slipstream || exit 1
 if [[ ! -f /etc/vpn/slipstream/cert.pem || ! -f /etc/vpn/slipstream/key.pem ]]; then
     openssl req -x509 -newkey rsa:2048 -nodes \
         -keyout /etc/vpn/slipstream/key.pem \
         -out /etc/vpn/slipstream/cert.pem -days 3650 \
         -subj "/CN=slipstream" >/dev/null 2>&1 \
         || { err "Slipstream cert generation failed."; exit 1; }
-    chmod 600 /etc/vpn/slipstream/key.pem /etc/vpn/slipstream/cert.pem
+    chmod 600 /etc/vpn/slipstream/key.pem /etc/vpn/slipstream/cert.pem || exit 1
 fi
 if [[ ! -f /etc/vpn/slipstream/reset-seed ]]; then
     # v2.52: xxd is not guaranteed present (an empty seed file was
@@ -156,11 +167,11 @@ if [[ ! -f /etc/vpn/slipstream/reset-seed ]]; then
     head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/vpn/slipstream/reset-seed
     [[ -s /etc/vpn/slipstream/reset-seed ]] \
         || { err "Failed to generate the Slipstream reset-seed (empty file)."; rm -f /etc/vpn/slipstream/reset-seed; exit 1; }
-    chmod 600 /etc/vpn/slipstream/reset-seed
+    chmod 600 /etc/vpn/slipstream/reset-seed || exit 1
 fi
 
 # ---------- config ----------
-cat > /etc/vpn/slipstream.conf <<EOF
+cat > /etc/vpn/slipstream.conf <<EOF || exit 1
 # 2026//ddftwb
 SLIPSTREAM_NS_DOMAIN="$SLIP_DOMAIN"
 SLIPSTREAM_PORT="5303"
@@ -169,7 +180,7 @@ SLIPSTREAM_CERT="/etc/vpn/slipstream/cert.pem"
 SLIPSTREAM_KEY="/etc/vpn/slipstream/key.pem"
 SLIPSTREAM_RESET_SEED="/etc/vpn/slipstream/reset-seed"
 EOF
-chmod 600 /etc/vpn/slipstream.conf
+chmod 600 /etc/vpn/slipstream.conf || exit 1
 
 # ---------- Xray SOCKS inbound (localhost only, no auth) ----------
 # Added by DNS Boost already on most servers; if it is missing (a
@@ -178,14 +189,15 @@ chmod 600 /etc/vpn/slipstream.conf
 if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
     if ! jq -e '.inbounds[] | select(.tag=="dns-socks")' /etc/xray/config.json >/dev/null 2>&1; then
         step "Adding the Xray SOCKS inbound (127.0.0.1:10808)..."
-        tmpcfg=$(mktemp --suffix=.json)
+        tmpcfg=$(mktemp /etc/xray/.inbound.XXXXXX.json) || exit 1
+        _INSTALL_CLEANUP_PATHS+=("$tmpcfg")
         if jq '.inbounds += [{"listen":"127.0.0.1","port":10808,"protocol":"socks","settings":{"auth":"noauth","udp":true},"tag":"dns-socks"}]' \
                 /etc/xray/config.json > "$tmpcfg" 2>/dev/null \
            && xray -test -config "$tmpcfg" >/dev/null 2>&1; then
-            cp -f /etc/xray/config.json /etc/xray/config.json.bak 2>/dev/null || true
-            mv -f "$tmpcfg" /etc/xray/config.json
-            chmod 600 /etc/xray/config.json
-            systemctl restart xray 2>/dev/null || warn "Xray restart failed after adding the SOCKS inbound."
+            cp -p /etc/xray/config.json /etc/xray/config.json.bak && chmod 600 /etc/xray/config.json.bak || exit 1
+            mv -f "$tmpcfg" /etc/xray/config.json || exit 1
+            chmod 600 /etc/xray/config.json || exit 1
+            systemctl restart xray 2>/dev/null || { err "Xray restart failed after adding the SOCKS inbound."; exit 1; }
             # Verify Xray came back with the SOCKS inbound up — a
             # bad config (or a port conflict) can leave Xray down
             # while the install carries on. Same pattern as
@@ -198,7 +210,7 @@ if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
             done
             if (( _XR_OK == 0 )); then
                 err "Xray failed to start after adding the SOCKS inbound — restoring backup."
-                cp -f /etc/xray/config.json.bak /etc/xray/config.json
+                cp -f /etc/xray/config.json.bak /etc/xray/config.json || exit 1
                 systemctl restart xray 2>/dev/null || true
                 exit 1
             fi
@@ -214,7 +226,7 @@ else
 fi
 
 # ---------- service ----------
-cat > /etc/systemd/system/slipstream.service <<EOF
+cat > /etc/systemd/system/slipstream.service <<EOF || exit 1
 # 2026//ddftwb
 [Unit]
 Description=Slipstream (QUIC over DNS) server - third DNS tunnel (V2Ray/SOCKS)
@@ -230,7 +242,7 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
-chmod 644 /etc/systemd/system/slipstream.service
+chmod 644 /etc/systemd/system/slipstream.service || exit 1
 
 # ---------- add the slip branch to the DNS router ----------
 # The router unit is owned by install/dnsboost.sh; add the slip args
@@ -246,21 +258,21 @@ chmod 644 /etc/systemd/system/slipstream.service
 # copied by hand).
 if [[ -f "$ROUTER_SRC" ]]; then
     if ! cmp -s "$ROUTER_SRC" /usr/local/bin/dns-router.py 2>/dev/null; then
-        cp -f "$ROUTER_SRC" /usr/local/bin/dns-router.py
-        chmod 755 /usr/local/bin/dns-router.py
+        cp -f "$ROUTER_SRC" /usr/local/bin/dns-router.py || exit 1
+        chmod 755 /usr/local/bin/dns-router.py || exit 1
         step "Router binary updated to the Slipstream-aware version."
     fi
 fi
 if [[ -f /etc/systemd/system/dns-router.service ]]; then
     if ! grep -q -- "--slip-domain" /etc/systemd/system/dns-router.service 2>/dev/null; then
         sed -i -E "s|(ExecStart=/usr/bin/python3 /usr/local/bin/dns-router.py.*)|\1 --slip-domain $SLIP_DOMAIN --slip-backend 127.0.0.1:5303|" \
-            /etc/systemd/system/dns-router.service
+            /etc/systemd/system/dns-router.service || exit 1
         # v2.52: the old sed was unchecked — a failed edit left the
         # router without the slip branch while the module reported
         # success. Verify the branch landed before continuing.
         grep -q -- "--slip-domain" /etc/systemd/system/dns-router.service \
             || { err "Failed to add the Slipstream branch (--slip-domain) to dns-router.service — the tunnel would have no queries routed to it."; exit 1; }
-        chmod 644 /etc/systemd/system/dns-router.service
+        chmod 644 /etc/systemd/system/dns-router.service || exit 1
         step "Slipstream branch added to the DNS router ($SLIP_DOMAIN -> 127.0.0.1:5303)."
     fi
 else
@@ -272,8 +284,8 @@ else
 fi
 
 # ---------- start everything (slipstream first, router last) ----------
-enable_service slipstream
-systemctl restart dns-router 2>/dev/null || warn "DNS router restart failed — check 'systemctl status dns-router'."
+enable_service slipstream || exit 1
+systemctl restart dns-router 2>/dev/null || { err "DNS router restart failed."; exit 1; }
 
 # ---------- verify ----------
 echo ""

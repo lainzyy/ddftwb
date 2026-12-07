@@ -158,7 +158,7 @@ class NativeGatewayTests(unittest.TestCase):
         stconf = cls.work / "stunnel.conf"
         # Extract the installer's real config, then change only paths and ports.
         source = (ROOT / "install/stunnel.sh").read_text()
-        config = source.split("cat > /etc/stunnel/stunnel.conf <<EOF\n", 1)[1].split("\nEOF", 1)[0]
+        config = re.search(r"cat > /etc/stunnel/stunnel\.conf <<EOF[^\n]*\n(.*?)\nEOF", source, re.S).group(1)
         config = config.replace("/etc/xray/", str(cls.root / "etc/xray") + "/")
         config = re.sub(r"(?m)^pid =.*$", "pid = " + str(cls.work / "stunnel.pid"), config)
         stconf.write_text("foreground = yes\n" + cls.remap(config) + "\n")

@@ -20,6 +20,10 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "stunnel4" \
+    /etc/stunnel/stunnel.conf \
+    /etc/default/stunnel4 || exit 1
+
 
 step "Installing stunnel (raw SSH over TLS)..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
@@ -28,15 +32,15 @@ run_with_progress "Installing stunnel4" apt install -y stunnel4 || { warn "stunn
 # ---------- front domains (INERT since v2.33) ----------
 # /etc/vpn/front-domains.conf is no longer created and no longer
 # consulted for routing. A pre-existing file is left alone.
-mkdir -p /etc/vpn
+mkdir -p /etc/vpn || exit 1
 
 # ---------- stunnel config ----------
 # cert/key are the same files nginx uses (Let's Encrypt via webroot,
 # or the self-signed xray pair as a fallback). stunnel reads them at
 # startup, so after a cert renewal it needs a restart — the renewal
 # hook in install/xray.sh restarts it alongside nginx.
-mkdir -p /etc/stunnel
-cat > /etc/stunnel/stunnel.conf <<EOF
+mkdir -p /etc/stunnel || exit 1
+cat > /etc/stunnel/stunnel.conf <<EOF || exit 1
 # 2026//ddftwb
 # AutoVPN-Pro stunnel: raw SSH over TLS (Direct SNI / SSL+SSH apps).
 # Listens on loopback only; HAProxy owns the public port 443.
@@ -51,8 +55,8 @@ socket = r:TCP_NODELAY=1
 accept = 127.0.0.1:10444
 connect = 127.0.0.1:109
 EOF
-chmod 644 /etc/stunnel/stunnel.conf
-mkdir -p /run/stunnel4
+chmod 644 /etc/stunnel/stunnel.conf || exit 1
+mkdir -p /run/stunnel4 || exit 1
 
 # stunnel4 on Ubuntu is disabled by default; enable it.
 if [[ -f /etc/default/stunnel4 ]]; then
@@ -82,7 +86,7 @@ while [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; do
     CERT_WAIT=$(( CERT_WAIT + 2 ))
 done
 
-enable_service stunnel4
+enable_service stunnel4 || exit 1
 # Verify the listener — the service can report active while the
 # proxy is not actually bound (stale pid, start race, or a cert
 # that appeared after the restart). Retry a few times before

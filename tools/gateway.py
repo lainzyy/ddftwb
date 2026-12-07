@@ -338,6 +338,12 @@ backend stunnel-raw
         site = self.path("/etc/nginx/conf.d/xray.conf")
         was_gated = "127.0.0.1:10080" in site.read_text()
         gated = action == "enable" or (action == "regen" and (was_active or was_enabled or was_gated))
+        if action == "regen-config":
+            # Updaters validate disk changes first and restart only services
+            # that were running. Keep the existing public/loopback topology.
+            self.prepare_haproxy()
+            self.configure_site(was_gated or was_active)
+            return
         if action != "disable":
             self.prepare_haproxy()
         if action == "regen" and not gated:
@@ -484,7 +490,7 @@ backend stunnel-raw
                     self.selfsigned_certificate(candidate or self.main_domain())
                 elif action == "deploy-certificate":
                     self.deploy_certificate()
-                elif action in ("enable", "disable", "regen"):
+                elif action in ("enable", "disable", "regen", "regen-config"):
                     self.gate(action)
                 else:
                     raise GatewayError("Unknown gateway operation")
@@ -510,7 +516,7 @@ def main():
             print("  TCP 2082 -> SSH WS (no TLS); TCP 2096 -> SSH WSS (TLS)")
             print("  SSH upgrade tunnels relay raw SSH after HTTP 101, without RFC 6455 framing.")
             print("  Certificates must match the client's SNI; unrelated hostnames are not valid identities.")
-        elif action in ("enable", "disable", "regen", "deploy-certificate", "install-site", "selfsigned-certificate"):
+        elif action in ("enable", "disable", "regen", "regen-config", "deploy-certificate", "install-site", "selfsigned-certificate"):
             if os.geteuid() != 0:
                 raise GatewayError("Run as root")
             if action == "install-site" and len(sys.argv) != 3:
@@ -520,7 +526,7 @@ def main():
             manager.execute(action, sys.argv[2] if action in ("install-site", "selfsigned-certificate") else None)
             print("Gateway operation completed: " + action)
         else:
-            raise GatewayError("Usage: gateway.py routes|domains [main [extra]]|enable|disable|regen|deploy-certificate|install-site FILE|selfsigned-certificate DOMAIN")
+            raise GatewayError("Usage: gateway.py routes|domains [main [extra]]|enable|disable|regen|regen-config|deploy-certificate|install-site FILE|selfsigned-certificate DOMAIN")
     except (GatewayError, OSError, ssl.SSLError) as exc:
         print("Gateway error: " + str(exc), file=sys.stderr)
         return 1

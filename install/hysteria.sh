@@ -29,13 +29,18 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "hysteria-server" \
+    /usr/local/bin/hysteria \
+    /etc/hysteria/config.yaml \
+    /etc/hysteria/traffic-stats.secret \
+    /etc/systemd/system/hysteria-server.service || exit 1
+
 
 [[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
 
 step "Installing Hysteria2..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
 
-systemctl stop hysteria-server >/dev/null 2>&1 || true
 
 step "Downloading Hysteria2 binary..."
 ARCH="$(detect_arch)"
@@ -50,11 +55,9 @@ elif [[ "$ARCH" == "arm64" ]]; then
 else
     HY_URL="https://github.com/HyNetworks/hysteria/releases/download/app/v${HY_VER}/hysteria-linux-arm"
 fi
-download "$HY_URL" /usr/local/bin/hysteria \
-    || { err "Failed to download the Hysteria2 binary."; exit 1; }
-# Versioned URL (v2.52): verify_sha256 fails loudly on a mismatch.
-verify_sha256 /usr/local/bin/hysteria "hysteria-$ARCH" || exit 1
-chmod +x /usr/local/bin/hysteria
+download_verified_binary "$HY_URL" /usr/local/bin/hysteria "hysteria-$ARCH" \
+    || { err "Could not download and verify hysteria; the previous binary is retained."; exit 1; }
+chmod +x /usr/local/bin/hysteria || exit 1
 [[ -f /usr/local/bin/hysteria ]] || { err "Hysteria2 binary missing after download."; exit 1; }
 HY_VER=$(/usr/local/bin/hysteria version 2>/dev/null | head -n1 || echo "unknown")
 
@@ -62,8 +65,9 @@ if ss -ulnp 2>/dev/null | grep -q ":443 "; then
     warn "Something already listens on UDP 443 — Hysteria2 may fail to bind."
 fi
 
-mkdir -p /etc/hysteria
-touch /etc/hysteria/users.db
+mkdir -p /etc/hysteria || exit 1
+systemctl stop hysteria-server >/dev/null 2>&1 || { systemctl is-active --quiet hysteria-server && exit 1; }
+touch /etc/hysteria/users.db || exit 1
 chmod 600 /etc/hysteria/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty.
 
@@ -78,9 +82,10 @@ sysctl -p >/dev/null 2>&1 || true
 
 # Write the base config (users are filled in by rebuild-config.sh).
 # v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
+[[ -f "$SCRIPT_DIR/hysteria/rebuild-config.sh" ]] || { err "Config builder is missing."; exit 1; }
 if [[ -f "$SCRIPT_DIR/hysteria/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/hysteria/rebuild-config.sh" 2>/dev/null \
-        || warn "rebuild-config.sh failed — writing a minimal config."
+    bash "$SCRIPT_DIR/hysteria/rebuild-config.sh" --no-restart \
+        || { err "hysteria config rebuild failed; previous installation will be restored."; exit 1; }
 fi
 # Fallback: if the config is still missing (rebuild script absent or
 # failed), write a minimal one directly so the service can start.
@@ -128,10 +133,10 @@ if [[ ! -f /etc/hysteria/config.yaml ]]; then
         echo "    url: https://www.bing.com/"
         echo "    rewriteHost: true"
     } > /etc/hysteria/config.yaml
-    chmod 600 /etc/hysteria/config.yaml
+    chmod 600 /etc/hysteria/config.yaml || exit 1
 fi
 
-cat > /etc/systemd/system/hysteria-server.service <<'EOF'
+cat > /etc/systemd/system/hysteria-server.service <<'EOF' || exit 1
 # 2026//ddftwb
 [Unit]
 Description=Hysteria2 VPN Server
@@ -148,7 +153,7 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
-chmod 644 /etc/systemd/system/hysteria-server.service
+chmod 644 /etc/systemd/system/hysteria-server.service || exit 1
 
 # Protect UDP 443 from the udp-custom catch-all DNAT: port 443 falls
 # inside the DNAT range (1:7299), so without this ACCEPT a direct
@@ -171,7 +176,7 @@ if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
     exit 1
 fi
 
-enable_service hysteria-server
+enable_service hysteria-server || exit 1
 # Verify the listener — the service can report active while not
 # bound (missing cert, bind failure). Retry a few times, then
 # fail loudly instead of printing ok for a dead service.

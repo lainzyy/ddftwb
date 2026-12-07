@@ -31,6 +31,16 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "xray slowdns slowdns2 dns-router" \
+    /etc/xray/config.json \
+    /etc/vpn/dnstt2.key \
+    /etc/vpn/dnstt2.pub \
+    /etc/vpn/dnsboost.conf \
+    /usr/local/bin/dns-router.py \
+    /etc/systemd/system/slowdns.service \
+    /etc/systemd/system/slowdns2.service \
+    /etc/systemd/system/dns-router.service || exit 1
+
 
 step "Installing DNS Boost (parallel DNSTT + V2Ray over DNS)..."
 
@@ -84,20 +94,24 @@ step "DNS Boost NS domain  : $NS2_DOMAIN"
 warn "DNS Boost needs an NS record at your DNS provider: $NS2_DOMAIN NS -> $DOMAIN — without it, no client can reach the new tunnel."
 
 # ---------- keypair for the second tunnel (own key, own domain) ----------
-if [[ ! -f /etc/vpn/dnstt2.key ]]; then
+if [[ -e /etc/vpn/dnstt2.key || -e /etc/vpn/dnstt2.pub ]]; then
+    [[ -s /etc/vpn/dnstt2.key && -s /etc/vpn/dnstt2.pub ]] \
+        || { err "Incomplete DNSTT keypair; restore the missing key from backup. Reinstall will not rotate client keys."; exit 1; }
+else
     /usr/local/bin/dnstt-server -gen-key -privkey-file /etc/vpn/dnstt2.key \
         -pubkey-file /etc/vpn/dnstt2.pub >/dev/null 2>&1 \
         || { err "DNSTT key generation failed."; exit 1; }
-    chmod 600 /etc/vpn/dnstt2.key 2>/dev/null || true
-    chmod 644 /etc/vpn/dnstt2.pub 2>/dev/null || true
 fi
+chmod 600 /etc/vpn/dnstt2.key || exit 1
+chmod 644 /etc/vpn/dnstt2.pub || exit 1
+
 if [[ -f /etc/vpn/dnstt2.pub ]]; then
     step "DNS Boost public key (give this to clients): $(cat /etc/vpn/dnstt2.pub)"
 fi
 
 # ---------- config ----------
-mkdir -p /etc/vpn
-cat > /etc/vpn/dnsboost.conf <<EOF
+mkdir -p /etc/vpn || exit 1
+cat > /etc/vpn/dnsboost.conf <<EOF || exit 1
 # 2026//ddftwb
 DNSBOOST_NS_DOMAIN="$NS2_DOMAIN"
 DNSBOOST_OLD_NS_DOMAIN="$NS_DOMAIN"
@@ -106,11 +120,11 @@ DNSBOOST_NEW_PORT="5301"
 DNSBOOST_ROUTER_PORT="5300"
 DNSBOOST_SOCKS_PORT="10808"
 EOF
-chmod 600 /etc/vpn/dnsboost.conf
+chmod 600 /etc/vpn/dnsboost.conf || exit 1
 
 # ---------- router binary ----------
-cp -f "$ROUTER_SRC" /usr/local/bin/dns-router.py
-chmod 755 /usr/local/bin/dns-router.py
+cp -f "$ROUTER_SRC" /usr/local/bin/dns-router.py || exit 1
+chmod 755 /usr/local/bin/dns-router.py || exit 1
 python3 -m py_compile /usr/local/bin/dns-router.py 2>/dev/null \
     || { err "dns-router.py has a Python syntax error."; exit 1; }
 
@@ -121,14 +135,15 @@ python3 -m py_compile /usr/local/bin/dns-router.py 2>/dev/null \
 if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
     if ! jq -e '.inbounds[] | select(.tag=="dns-socks")' /etc/xray/config.json >/dev/null 2>&1; then
         step "Adding the Xray SOCKS inbound (127.0.0.1:10808)..."
-        tmpcfg=$(mktemp --suffix=.json)
+        tmpcfg=$(mktemp /etc/xray/.inbound.XXXXXX.json) || exit 1
+        _INSTALL_CLEANUP_PATHS+=("$tmpcfg")
         if jq '.inbounds += [{"listen":"127.0.0.1","port":10808,"protocol":"socks","settings":{"auth":"noauth","udp":true},"tag":"dns-socks"}]' \
                 /etc/xray/config.json > "$tmpcfg" 2>/dev/null \
            && xray -test -config "$tmpcfg" >/dev/null 2>&1; then
-            cp -f /etc/xray/config.json /etc/xray/config.json.bak 2>/dev/null || true
-            mv -f "$tmpcfg" /etc/xray/config.json
-            chmod 600 /etc/xray/config.json
-            systemctl restart xray 2>/dev/null || warn "Xray restart failed after adding the SOCKS inbound."
+            cp -p /etc/xray/config.json /etc/xray/config.json.bak && chmod 600 /etc/xray/config.json.bak || exit 1
+            mv -f "$tmpcfg" /etc/xray/config.json || exit 1
+            chmod 600 /etc/xray/config.json || exit 1
+            systemctl restart xray 2>/dev/null || { err "Xray restart failed after adding the SOCKS inbound."; exit 1; }
             # Verify Xray came back with the SOCKS inbound up — a
             # bad config (or a port conflict) can leave Xray down
             # while the install carries on. Same pattern as
@@ -141,7 +156,7 @@ if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
             done
             if (( _XR_OK == 0 )); then
                 err "Xray failed to start after adding the SOCKS inbound — restoring backup."
-                cp -f /etc/xray/config.json.bak /etc/xray/config.json
+                cp -f /etc/xray/config.json.bak /etc/xray/config.json || exit 1
                 systemctl restart xray 2>/dev/null || true
                 exit 1
             fi
@@ -158,7 +173,7 @@ fi
 
 # ---------- services ----------
 # slowdns2: second tunnel, v2dns domain -> Xray SOCKS.
-cat > /etc/systemd/system/slowdns2.service <<EOF
+cat > /etc/systemd/system/slowdns2.service <<EOF || exit 1
 # 2026//ddftwb
 [Unit]
 Description=SlowDNS (DNSTT) Server - DNS Boost tunnel (V2Ray/SOCKS)
@@ -174,7 +189,7 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
-chmod 644 /etc/systemd/system/slowdns2.service
+chmod 644 /etc/systemd/system/slowdns2.service || exit 1
 
 # dns-router: owns UDP 5300, routes by queried domain name.
 # If Slipstream is installed, keep its branch in the ExecStart —
@@ -186,7 +201,7 @@ if [[ -s /etc/vpn/slipstream.conf ]]; then
     SLIP_DOM=$(grep -oP '^SLIPSTREAM_NS_DOMAIN="\K[^"]+' /etc/vpn/slipstream.conf 2>/dev/null || true)
     [[ -n "$SLIP_DOM" ]] && SLIP_ARGS=" --slip-domain $SLIP_DOM --slip-backend 127.0.0.1:5303"
 fi
-cat > /etc/systemd/system/dns-router.service <<EOF
+cat > /etc/systemd/system/dns-router.service <<EOF || exit 1
 # 2026//ddftwb
 [Unit]
 Description=DNS Boost router (UDP 53 -> SlowDNS tunnels)
@@ -202,7 +217,7 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
-chmod 644 /etc/systemd/system/dns-router.service
+chmod 644 /etc/systemd/system/dns-router.service || exit 1
 
 # ---------- move the OLD tunnel behind the router ----------
 # Same binary, domain, keypair and SSH target — only the listen
@@ -212,8 +227,8 @@ chmod 644 /etc/systemd/system/dns-router.service
 if grep -q "dnstt-server -udp :5300" /etc/systemd/system/slowdns.service 2>/dev/null; then
     step "Moving the old SlowDNS tunnel 5300 -> 5302 (behind the router)..."
     sed -i -E 's|/usr/local/bin/dnstt-server -udp :5300|/usr/local/bin/dnstt-server -udp 127.0.0.1:5302|' \
-        /etc/systemd/system/slowdns.service
-    chmod 644 /etc/systemd/system/slowdns.service
+        /etc/systemd/system/slowdns.service || exit 1
+    chmod 644 /etc/systemd/system/slowdns.service || exit 1
 fi
 
 # ---------- iptables: UDP 53 -> 5300 (unchanged rule, re-asserted) ----------
@@ -223,9 +238,9 @@ iptables -t nat -I PREROUTING 1 -p udp --dport 53 -j REDIRECT --to-ports 5300 2>
 netfilter-persistent save >/dev/null 2>&1 || true
 
 # ---------- start everything (new tunnel first, router last) ----------
-enable_service slowdns2
-enable_service slowdns
-enable_service dns-router
+enable_service slowdns2 || exit 1
+enable_service slowdns || exit 1
+enable_service dns-router || exit 1
 
 # Safety net: if the router did not come up, the old tunnel would be
 # stranded on 5302 with nothing on 5300 — put it back on 5300 at once
@@ -237,27 +252,14 @@ enable_service dns-router
 # router 18ms after starting it for exactly this reason.
 ROUTER_UP=0
 for _i in 1 2 3 4 5 6 7 8 9 10; do
-    if ss -uln 2>/dev/null | grep -q ":5300 "; then
+    if systemctl is-active --quiet dns-router && ss -uln 2>/dev/null | grep -q ":5300 "; then
         ROUTER_UP=1
         break
     fi
     sleep 1
 done
 if [[ "$ROUTER_UP" != "1" ]]; then
-    warn "DNS router did not start — restoring the old tunnel to 5300."
-    systemctl stop dns-router slowdns2 2>/dev/null || true
-    # v2.52: stopping is not enough — enabled units come back at the
-    # next reboot and re-bind :5300 while slowdns also tries to bind
-    # it, so SlowDNS (users' only free path) can stay dead. Disable
-    # them and remove their unit files so the rollback survives a
-    # reboot.
-    systemctl disable dns-router slowdns2 2>/dev/null || true
-    rm -f /etc/systemd/system/dns-router.service /etc/systemd/system/slowdns2.service 2>/dev/null || true
-    sed -i -E 's|/usr/local/bin/dnstt-server -udp 127.0.0.1:5302|/usr/local/bin/dnstt-server -udp :5300|' \
-        /etc/systemd/system/slowdns.service
-    systemctl daemon-reload 2>/dev/null || true
-    systemctl restart slowdns 2>/dev/null || true
-    err "DNS Boost install failed (router would not start). Old SlowDNS path restored."
+    err "DNS router did not start; restoring the previous DNS topology and services."
     exit 1
 fi
 

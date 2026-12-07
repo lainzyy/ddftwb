@@ -30,9 +30,13 @@
 set -u
 DB="/etc/hysteria1/users.db"
 CFG="/etc/hysteria1/config.json"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT_DIR/tools/config-rebuild.sh" || exit 1
+config_rebuild_begin "$CFG" hysteria1-server udp 2005 || exit 1
+CFG="$_REBUILD_STAGE/config.json"
 OBFS_FILE="/etc/hysteria1/obfs.secret"
-mkdir -p /etc/hysteria1
-touch "$DB"
+mkdir -p /etc/hysteria1 || exit 1
+touch "$DB" || exit 1
 
 # Salamander obfuscation password — generated once by the
 # installer, never regenerated here (regenerating would break
@@ -48,100 +52,12 @@ if [[ -z "$OBFS" ]]; then
     chmod 600 "$OBFS_FILE" 2>/dev/null || true
 fi
 
-# v2.52: take the backup BEFORE writing the new config — the old
-# order backed up AFTER the write, so on validation failure the
-# "restore" copied the just-written broken config over itself and
-# the next restart failed with an invalid config on disk.
-[[ -f "$CFG" ]] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
+RECORDS=$(config_rebuild_records "$DB" 3) || exit 1
+PASSES_JSON=$(printf '%s' "$RECORDS" | jq 'map(.[1])') || exit 1
+jq -n --arg obfs "$OBFS" --argjson passes "$PASSES_JSON" \
+    '{listen: ":2005", protocol: "udp", cert: "/etc/xray/cert.crt", key: "/etc/xray/private.key", up_mbps: 1000, down_mbps: 1000, alpn: "hysteria", obfs: $obfs, auth: {mode: "passwords", config: $passes}}' \
+    > "$CFG" || exit 1
 
-# Build the password list from users.db (field 2 of every
-# non-empty line). Passwords are alphanumeric-only by
-# valid_password() at add time, so they are JSON-safe in every
-# path below. Warn if some .db lines did not make it into the
-# list (malformed lines — missing password).
-PASSES_JSON="[]"
-NUSERS=0
-if command -v jq >/dev/null 2>&1; then
-    PASSES_JSON=$(jq -Rnr '[inputs | select(test("^\\s*$") | not) | split(" ") | select(length > 1 and .[1] != "") | .[1]]' "$DB" 2>/dev/null || echo '[]')
-    NUSERS=$(printf '%s' "$PASSES_JSON" | jq 'length' 2>/dev/null || echo 0)
-else
-    _lines=""
-    while read -r _u _p _exp; do
-        [[ -z "$_u" ]] && continue
-        if [[ "$_p" =~ ^[A-Za-z0-9]+$ ]]; then
-            _lines+="\"$_p\","
-            NUSERS=$((NUSERS + 1))
-        else
-            echo "WARNING: skipping Hysteria1 user $_u — password contains characters that break the JSON config; re-add the user with a letters/digits password." >&2
-        fi
-    done < "$DB"
-    PASSES_JSON="[${_lines%,}]"
-fi
-_db_lines=$(awk 'NF' "$DB" 2>/dev/null | wc -l)
-if (( NUSERS < _db_lines )); then
-    echo "WARNING: $_db_lines line(s) in /etc/hysteria1/users.db but only $NUSERS password(s) written to the config — check for malformed lines (missing username/password)." >&2
-fi
-
-# Write the config as JSON (v1 reads JSON only). The whole file
-# is built with jq when available, so any password is escaped
-# correctly; the no-jq fallback above only ever emits
-# alphanumeric passwords.
-if command -v jq >/dev/null 2>&1; then
-    if ! jq -n --arg obfs "$OBFS" --argjson passes "$PASSES_JSON" \
-        '{listen: ":2005", protocol: "udp", cert: "/etc/xray/cert.crt", key: "/etc/xray/private.key", up_mbps: 1000, down_mbps: 1000, alpn: "hysteria", obfs: $obfs, auth: {mode: "passwords", config: $passes}}' \
-        > "$CFG.tmp" 2>/dev/null; then
-        echo "ERROR: failed to build the Hysteria1 config — keeping the previous config." >&2
-        rm -f "$CFG.tmp"
-        exit 1
-    fi
-    mv -f "$CFG.tmp" "$CFG"
-else
-    {
-        echo "{"
-        echo "  \"listen\": \":2005\","
-        echo "  \"protocol\": \"udp\","
-        echo "  \"cert\": \"/etc/xray/cert.crt\","
-        echo "  \"key\": \"/etc/xray/private.key\","
-        echo "  \"up_mbps\": 1000,"
-        echo "  \"down_mbps\": 1000,"
-        echo "  \"alpn\": \"hysteria\","
-        echo "  \"obfs\": \"$OBFS\","
-        echo "  \"auth\": { \"mode\": \"passwords\", \"config\": $PASSES_JSON }"
-        echo "}"
-    } > "$CFG"
-fi
-chmod 600 "$CFG"
-
-# JSON syntax check (v1 has no --test flag — a malformed file
-# would kill the service on restart, so catch it here).
-if command -v jq >/dev/null 2>&1; then
-    if ! jq -e . "$CFG" >/dev/null 2>&1; then
-        echo "ERROR: new Hysteria1 config is not valid JSON — keeping the previous config." >&2
-        [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
-        exit 1
-    fi
-fi
-
-# Restart and verify the listener. If it never appears, restore
-# the previous config and restart on it instead of leaving a
-# broken config live (v1 has no --test flag, so this restart +
-# listener check IS the validation).
-if ! systemctl restart hysteria1-server 2>/dev/null; then
-    echo "ERROR: failed to restart hysteria1-server." >&2
-    exit 1
-fi
-_HY1_OK=0
-for _i in $(seq 1 10); do
-    if ss -uln 2>/dev/null | grep -q ':2005 '; then _HY1_OK=1; break; fi
-    sleep 1
-done
-if (( _HY1_OK == 0 )); then
-    echo "ERROR: hysteria1-server is not listening on UDP 2005 after restart — restoring the previous config." >&2
-    [[ -f "$CFG.bak" ]] && cp -f "$CFG.bak" "$CFG" 2>/dev/null || true
-    systemctl restart hysteria1-server 2>/dev/null || true
-    exit 1
-fi
-if [[ "$(systemctl is-active hysteria1-server 2>/dev/null)" != "active" ]]; then
-    echo "ERROR: hysteria1-server is not active after restart." >&2
-    exit 1
-fi
+# The installer stages config before creating the unit; account operations
+# apply it and recover the previous config if restart/listener checks fail.
+config_rebuild_apply "$CFG" "$@" || exit 1

@@ -502,7 +502,7 @@ class ShellTests(Sandbox):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         (self.app / "theme.sh").write_text('# 2026//ddftwb\ntheme_banner() { echo "$*"; }\n')
-        (self.app / "lib.sh").write_text('# 2026//ddftwb\npause() { :; }\n')
+        (self.app / "lib.sh").write_text('# 2026//ddftwb\npause() { :; }\nvalid_username() { [[ "$1" =~ ^[a-zA-Z0-9_-]{3,32}$ ]]; }\n')
         for name in ("singbox-users.sh", "singbox-users.py", "expire-accounts.sh", "renew.sh", "delete-user.sh"):
             (self.app / "tools" / name).write_bytes((ROOT / "tools" / name).read_bytes())
         launcher = self.bin / "python3"

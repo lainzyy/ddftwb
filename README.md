@@ -73,6 +73,28 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 - Direct UDP exceptions survive ZiVPN reruns and UDP Custom restarts.
   Firewall allowances include Hysteria1 UDP 2005 and SSH TCP 2082/2096.
 
+## Unreleased — installation lifecycle audit
+
+- Installers use an inherited install/update/uninstall lock and private managed-file
+  snapshots. Reported failures restore prior files, permissions and service states;
+  account DBs are excluded from installer rollback.
+- Rebuilds stage config privately, reject malformed/duplicate account rows and
+  recover the previous config after apply/restart failure. Mieru keeps its native
+  protobuf config and starts the proxy through an ExecStartPost hook.
+- Reinstall retains OpenVPN CA/PKI, WireGuard peers/keys, DNSTT keypairs and
+  working Dropbear host keys. Incomplete identity state requires recovery.
+- Setup deploys a checked script tree and retains root login customisations.
+  Updates publish VERSION after service checks, apply same-version changes,
+  preserve stopped services and leave source checkouts alone. New protocols
+  are installed explicitly through setup/menu rather than during an update.
+- Uninstall removes recognised VPN firewall rules and Mieru startup hooks;
+  unrelated/unattributable NAT rules and Unix accounts remain for operator review.
+- Legacy DB deletion/expiry retains credentials and metadata on failed rebuild;
+  IKEv2 secrets are staged and OpenVPN CRL publication can be retried after
+  partial revocation. Legacy add/renew/quota operations still require serial use
+  and can need account-level recovery after failure.
+- See [AUDIT.md](AUDIT.md) for coverage, recovery boundaries and fresh-VPS checks.
+
 ## v2.59 — Hysteria 1 (UDP 2005, Salamander obfs)
 
 - **New protocol: Hysteria 1 (v1.3.5) on UDP 2005, menu option 28:** a modified Hysteria 1 server with the built-in Salamander obfuscation — the same camouflage ZiVPN uses (obfs password hides the QUIC handshake, traffic looks like random UDP) — plus password auth. It is a separate protocol from the existing Hysteria2 (UDP 443); both can run side by side. Hysteria 1 v1.3.5 is the last v1 release; auth is a password list only (the server never sees usernames — the username lives in `users.db` and in the link's `#fragment`).
@@ -415,16 +437,15 @@ from menu 25. See INSTALL.md section 7.
   expands the Let's Encrypt certificate to cover it). This name must
   differ from the main domain and match the certificate. HAProxy routes
   it as TLS passthrough before inspecting other TLS traffic. Per-user passwords,
-  managed from menu option 19, with `anytls://` links. The SNI is the
-  subdomain, so AnyTLS uses main data, not a Facebook-only bundle.
+  managed from menu option 19, with `anytls://` links. The SNI must match
+  the subdomain certificate; carrier billing depends on the operator and plan.
 - **Juicity, Mieru, TUIC, IKEv2, mKCP, XHTTP-H3.** Six more protocols,
   all installed by default. **Juicity** (menu 20) is a QUIC/UDP proxy
   on UDP 8443 with per-user UUID + password and `juicity://` links
   (Shadowrocket / NekoBox / Stash). **Mieru** (menu 21) is an
   obfuscation protocol on TCP 9443 whose traffic looks like random
-  data — the strongest stealth here; no certificate, no SNI, so it
-  cannot use a Facebook-only bundle (official Mieru app / Clash
-  Meta). **TUIC** (menu 22) is a QUIC/UDP proxy on UDP 9443 as a
+  data, with no certificate or SNI (official Mieru app / Clash
+  Meta). Protocol choice does not establish carrier billing eligibility. **TUIC** (menu 22) is a QUIC/UDP proxy on UDP 9443 as a
   sing-box inbound, sharing the AnyTLS instance and certificate
   (Hiddify / NekoBox / sing-box / Clash Meta). **IKEv2/IPsec**
   (menu 23, StrongSwan) needs no app at all — iOS, Android, Windows
@@ -441,7 +462,9 @@ from menu 25. See INSTALL.md section 7.
   latest release, backs up the current install, and replaces the
   scripts in `/etc/autoscriptvpn` and refreshes managed transports,
   gateway listeners and the certificate deployment hook. Existing account
-  records are retained; the backup includes service configurations.
+  records are retained; the backup includes managed service configurations.
+  Files and prior service states are recovered on reported failures; package,
+  ACME and live firewall effects are outside that recovery boundary.
 - **Telegram notifications.** Every 6 hours the server alerts the
   admin when a user reaches 80% or 100% of their data limit, or when
   an account expires in 3 days or less. Needs the Telegram bot

@@ -13,6 +13,13 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "zivpn" \
+    /usr/local/bin/zivpn \
+    /etc/zivpn/config.json \
+    /etc/zivpn/zivpn.crt \
+    /etc/zivpn/zivpn.key \
+    /etc/systemd/system/zivpn.service || exit 1
+
 
 [[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
 
@@ -20,7 +27,6 @@ step "Installing UDP ZiVPN..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
 run_with_progress "Installing ZiVPN dependencies" apt-get install -y wget curl openssl net-tools iptables iptables-persistent || warn "Some ZiVPN dependencies failed to install."
 
-systemctl stop zivpn >/dev/null 2>&1 || true
 
 step "Downloading ZiVPN binary..."
 # amd64 keeps the old repo's exact release file. The old repo has no
@@ -35,11 +41,11 @@ elif [[ "$ARCH" == "arm64" ]]; then
 else
     ZIVPN_URL="https://github.com/zahidbd2/udp-zivpn/releases/latest/download/udp-zivpn-linux-arm"
 fi
-download "$ZIVPN_URL" /usr/local/bin/zivpn \
-    || { err "Failed to download the ZiVPN binary."; exit 1; }
-# ARM builds come from a floating "releases/latest" URL — soft check (see verify_sha256).
-if [[ "$ARCH" == "amd64" ]]; then verify_sha256 /usr/local/bin/zivpn "zivpn-$ARCH" || exit 1; else verify_sha256 /usr/local/bin/zivpn "zivpn-$ARCH" soft || exit 1; fi
-chmod +x /usr/local/bin/zivpn
+_ZI_CHECK_MODE=""
+[[ "$ARCH" == amd64 ]] || _ZI_CHECK_MODE=soft
+download_verified_binary "$ZIVPN_URL" /usr/local/bin/zivpn "zivpn-$ARCH" "$_ZI_CHECK_MODE" \
+    || { err "Could not download and verify ZiVPN; the previous binary is retained."; exit 1; }
+chmod +x /usr/local/bin/zivpn || exit 1
 [[ -f /usr/local/bin/zivpn ]] || { err "ZiVPN binary missing after download."; exit 1; }
 
 if ss -lunp 2>/dev/null | grep -q ":5667"; then
@@ -47,10 +53,11 @@ if ss -lunp 2>/dev/null | grep -q ":5667"; then
     exit 1
 fi
 
-mkdir -p /etc/zivpn
+mkdir -p /etc/zivpn || exit 1
 # v2.47: never truncate users.db — it is the SOLE user store, and
 # `: > users.db` on a re-run wiped every ZiVPN user. touch only.
-touch /etc/zivpn/users.db
+systemctl stop zivpn >/dev/null 2>&1 || { systemctl is-active --quiet zivpn && exit 1; }
+touch /etc/zivpn/users.db || exit 1
 chmod 600 /etc/zivpn/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # No default test user is created (the old script added "testuser";
 # a fresh install starts with an empty user database).
@@ -75,8 +82,8 @@ fi
 # v2.55 (E1): -f, not -x — after a fresh `git clone` the builder is
 # mode 664 (not executable), so -x skipped it and ZiVPN hard-failed.
 if [[ -f "$SCRIPT_DIR/udp/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/udp/rebuild-config.sh" 2>/dev/null \
-        || warn "ZiVPN config rebuild failed."
+    bash "$SCRIPT_DIR/udp/rebuild-config.sh" --no-restart \
+        || { err "ZiVPN config rebuild failed."; exit 1; }
     # v2.52: the config lists usernames (passwords live in the 600
     # users.db) — keep it root-only like the DB, for consistency.
     chmod 600 /etc/zivpn/config.json 2>/dev/null || true
@@ -97,7 +104,7 @@ grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
     echo "net.core.wmem_max=16777216" >> /etc/sysctl.conf
 sysctl -p >/dev/null 2>&1 || true
 
-cat > /etc/systemd/system/zivpn.service <<'EOF'
+cat > /etc/systemd/system/zivpn.service <<'EOF' || exit 1
 # 2026//ddftwb
 [Unit]
 Description=ZiVPN VPN Server
@@ -115,13 +122,13 @@ Environment=ZIVPN_LOG_LEVEL=info
 [Install]
 WantedBy=multi-user.target
 EOF
-chmod 644 /etc/systemd/system/zivpn.service
+chmod 644 /etc/systemd/system/zivpn.service || exit 1
 
 # Shared rules keep direct TUIC/Juicity/Xray ports outside the ZiVPN
 # redirect on a first install, a rerun, and UDP Custom restarts.
 configure_udp_gate --zivpn || { err "Could not apply the UDP routing rules."; exit 1; }
 
-enable_service zivpn
+enable_service zivpn || exit 1
 # Verify the listener — enable_service only checks is-active,
 # and a service can report active while not bound. One retry,
 # then fail loudly instead of printing ok for a dead service.

@@ -96,6 +96,129 @@ user_field() {  # user_field USERNAME FIELD -> value (or empty)
 
 user_delete_record() { rm -f "$USERS_DIR/$1.json"; }
 
+
+# Stage peer removal before restart; retain client bundles and metadata on failure.
+wg_remove_peers() (
+    local config=/etc/wireguard/wg0.conf stage user promoted=0 active=0 recovery_failed=0
+    (( $# > 0 )) || exit 1
+    [[ -f "$config" && ! -L "$config" ]] || exit 1
+    for user in "$@"; do
+        valid_username "$user" || [[ "$user" =~ ^[A-Za-z0-9+/]{43}=$ ]] || exit 1
+    done
+    umask 077
+    exec 8>/etc/wireguard/.peers.lock || exit 1
+    flock -w 30 8 || exit 1
+    stage=$(mktemp -d /etc/wireguard/.delete.XXXXXX) || exit 1
+    systemctl is-active --quiet wg-quick@wg0 && active=1
+    _wg_remove_finish() {
+        local rc="$?"
+        trap - EXIT HUP INT TERM
+        if (( rc != 0 && promoted )); then
+            cp -p "$stage/previous" "$stage/restore" && mv -f "$stage/restore" "$config" || recovery_failed=1
+            if (( active )); then
+                systemctl restart wg-quick@wg0 && systemctl is-active --quiet wg-quick@wg0 || recovery_failed=1
+            else systemctl stop wg-quick@wg0 || recovery_failed=1
+            fi
+            echo "ERROR: WireGuard removal failed; account metadata was retained." >&2
+        fi
+        if (( recovery_failed )); then
+            echo "ERROR: WireGuard recovery incomplete; private backup: $stage" >&2
+        else rm -rf -- "$stage"
+        fi
+        return "$rc"
+    }
+    trap _wg_remove_finish EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    cp -p "$config" "$stage/previous" && cp -p "$config" "$stage/candidate" || exit 1
+    python3 - "$stage/candidate" "$@" <<'PY' || exit 1
+# 2026//ddftwb
+from pathlib import Path
+import re, sys
+path = Path(sys.argv[1])
+targets = set(sys.argv[2:])
+lines = path.read_text().splitlines(keepends=True)
+sections = [i for i, line in enumerate(lines) if re.match(r"^\s*\[[^]]+\]\s*$", line)]
+remove = set()
+for index, start in enumerate(sections):
+    if lines[start].strip() != "[Peer]": continue
+    end = sections[index + 1] if index + 1 < len(sections) else len(lines)
+    # A managed name belongs to the following section, not the previous peer.
+    if index + 1 < len(sections) and lines[end - 1].startswith("# "): end -= 1
+    name = lines[start - 1].strip()[2:] if start and lines[start - 1].startswith("# ") else ""
+    keys = [m.group(1) for line in lines[start:end]
+            if (m := re.match(r"^\s*PublicKey\s*=\s*(\S+)\s*$", line))]
+    if name in targets or any(key in targets for key in keys):
+        remove.update(range(start - int(bool(name)), end))
+path.write_text("".join(line for i, line in enumerate(lines) if i not in remove))
+PY
+    mv -f "$stage/candidate" "$config" || exit 1
+    promoted=1
+    systemctl restart wg-quick@wg0 && systemctl is-active --quiet wg-quick@wg0 || exit 1
+)
+
+# Remove one or more legacy DB users without deleting their metadata first.
+# Account scripts and installer/domain operations must run serially.
+db_remove_users() (
+    local proto="$1" dir db base stage file i user names="" changed=0 failed=0
+    shift
+    case "$proto" in
+        zivpn) dir=udp; db=/etc/zivpn/users.db ;;
+        hysteria|hysteria1|juicity|mieru|ikev2) dir="$proto"; db="/etc/$proto/users.db" ;;
+        *) echo "ERROR: unsupported DB protocol: $proto" >&2; exit 1 ;;
+    esac
+    (( $# > 0 )) || exit 1
+    for user in "$@"; do
+        valid_username "$user" || { echo "ERROR: invalid username." >&2; exit 1; }
+        names+=" $user"
+    done
+    base="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+    [[ -f "$base/$dir/rebuild-config.sh" && -f "$db" ]] \
+        || { echo "ERROR: account database or rebuild helper is missing for $proto." >&2; exit 1; }
+    exec 8>"$db.flock" || exit 1
+    flock -w 30 8 || { echo "ERROR: account database is busy." >&2; exit 1; }
+    umask 077
+    stage=$(mktemp -d "$(dirname "$db")/.delete.XXXXXX") || exit 1
+    _db_remove_finish() {
+        local rc="$?"
+        trap - EXIT HUP INT TERM
+        if (( rc != 0 && changed )); then
+            for i in 0 1; do
+                [[ -f "$stage/$i" ]] || continue
+                file="$db"; (( i == 0 )) || file="$db.locked"
+                cp -p "$stage/$i" "$stage/restore.$i" && mv -f "$stage/restore.$i" "$file" || failed=1
+            done
+            echo "ERROR: $proto removal failed; account metadata was retained." >&2
+        fi
+        if (( failed )); then
+            echo "ERROR: database recovery incomplete; private files: $stage" >&2
+        else rm -rf -- "$stage"
+        fi
+        return "$rc"
+    }
+    trap _db_remove_finish EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    i=0
+    for file in "$db" "$db.locked"; do
+        if [[ -e "$file" || -L "$file" ]]; then
+            [[ -f "$file" && ! -L "$file" ]] || exit 1
+            cp -p "$file" "$stage/$i" && cp -p "$file" "$stage/new.$i" || exit 1
+            awk -v names="$names " 'index(names, " " $1 " ") == 0' "$file" > "$stage/new.$i" || exit 1
+        fi
+        i=$((i + 1))
+    done
+    changed=1
+    i=0
+    for file in "$db" "$db.locked"; do
+        [[ ! -f "$stage/new.$i" ]] || mv -f "$stage/new.$i" "$file" || exit 1
+        i=$((i + 1))
+    done
+    bash "$base/$dir/rebuild-config.sh" || exit 1
+)
+
 # _db_user_live PROTO USER [UUID] -> 0 when the user is present in
 # the LIVE service config (not just the .db), 1 when absent.
 # v2.52 (M2): the .db protocol add/del/renew scripts use this so a

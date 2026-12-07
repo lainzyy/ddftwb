@@ -12,11 +12,18 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "autovpn-telegram" \
+    /etc/autoscriptvpn/webui/telegram_bot.py \
+    /etc/vpn/telegram.conf \
+    /etc/systemd/system/autovpn-telegram.service || exit 1
+
 
 step "Installing the Telegram bot..."
-mkdir -p /etc/autoscriptvpn/webui /etc/vpn
-cp -rf "$SCRIPT_DIR/webui/"* /etc/autoscriptvpn/webui/ 2>/dev/null || true
-chmod 755 /etc/autoscriptvpn/webui/telegram_bot.py 2>/dev/null || true
+mkdir -p /etc/autoscriptvpn/webui /etc/vpn || exit 1
+if [[ "$SCRIPT_DIR/webui/telegram_bot.py" != /etc/autoscriptvpn/webui/telegram_bot.py ]]; then
+    cp -p "$SCRIPT_DIR/webui/telegram_bot.py" /etc/autoscriptvpn/webui/telegram_bot.py || exit 1
+fi
+chmod 755 /etc/autoscriptvpn/webui/telegram_bot.py || exit 1
 
 # v2.48: also prompt when the file exists but the token is empty —
 # the old version never re-prompted, so a skipped token stayed empty
@@ -27,22 +34,22 @@ if [[ ! -f /etc/vpn/telegram.conf ]] || ! grep -q '^BOT_TOKEN=[^[:space:]]' /etc
     read -rp "Telegram bot token (from @BotFather, empty to skip): " BOT_TOKEN || true
     if [[ -n "$BOT_TOKEN" ]]; then
         read -rp "Your Telegram chat ID (from @userinfobot): " CHAT_ID || true
-        cat > /etc/vpn/telegram.conf <<EOF
+        cat > /etc/vpn/telegram.conf <<EOF || exit 1
 # 2026//ddftwb
 BOT_TOKEN=$BOT_TOKEN
 CHAT_ID=$CHAT_ID
 EOF
-        chmod 600 /etc/vpn/telegram.conf
+        chmod 600 /etc/vpn/telegram.conf || exit 1
         step "Telegram config saved. Open the bot in Telegram and press /start."
     else
         warn "No token given — the bot was installed but cannot start. Set it later in Tools > Telegram Settings."
         printf '# %s\nBOT_TOKEN=\nCHAT_ID=\n' "$COPYRIGHT_LINE" > /etc/vpn/telegram.conf
-        chmod 600 /etc/vpn/telegram.conf
+        chmod 600 /etc/vpn/telegram.conf || exit 1
     fi
 fi
 
-cp "$SCRIPT_DIR/webui/autovpn-telegram.service" /etc/systemd/system/autovpn-telegram.service
-chmod 644 /etc/systemd/system/autovpn-telegram.service
+cp "$SCRIPT_DIR/webui/autovpn-telegram.service" /etc/systemd/system/autovpn-telegram.service || exit 1
+chmod 644 /etc/systemd/system/autovpn-telegram.service || exit 1
 
 if grep -q '^BOT_TOKEN=.\+' /etc/vpn/telegram.conf 2>/dev/null; then
     # v2.52: the old code ignored enable_service's result and never
@@ -52,7 +59,7 @@ if grep -q '^BOT_TOKEN=.\+' /etc/vpn/telegram.conf 2>/dev/null; then
     enable_service autovpn-telegram \
         || { err "Telegram bot service failed to start — check 'systemctl status autovpn-telegram'."; exit 1; }
     _TG_TOKEN=$(grep '^BOT_TOKEN=' /etc/vpn/telegram.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]')
-    if [[ -z "$_TG_TOKEN" ]] || ! curl -fsS --max-time 15 "https://api.telegram.org/bot${_TG_TOKEN}/getMe" 2>/dev/null | grep -q '"ok":true'; then
+    if [[ -z "$_TG_TOKEN" ]] || ! curl -fsS --max-time 15 "https://api.telegram.org/bot${_TG_TOKEN}/getMe" 2>/dev/null | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("ok") is True else 1)'; then
         err "Telegram token does not authenticate (getMe failed) — check the token from @BotFather and set it in Tools > Telegram Settings."
         exit 1
     fi

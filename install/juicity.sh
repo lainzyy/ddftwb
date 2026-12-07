@@ -31,13 +31,17 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+installer_begin "juicity-server" \
+    /usr/local/bin/juicity-server \
+    /etc/juicity/server.json \
+    /etc/systemd/system/juicity-server.service || exit 1
+
 
 [[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
 
 step "Installing Juicity..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
 
-systemctl stop juicity-server >/dev/null 2>&1 || true
 
 step "Downloading Juicity binary..."
 ARCH="$(detect_arch)"
@@ -57,7 +61,7 @@ verify_sha256 "$TMPD/juicity.zip" "juicity-$ARCH" \
     || { err "Juicity binary failed SHA-256 verification."; rm -rf "$TMPD"; exit 1; }
 ( cd "$TMPD" && unzip -o -q juicity.zip juicity-server ) \
     || { err "Failed to extract the Juicity binary."; rm -rf "$TMPD"; exit 1; }
-install -m 755 "$TMPD/juicity-server" /usr/local/bin/juicity-server
+install_binary "$TMPD/juicity-server" /usr/local/bin/juicity-server || exit 1
 rm -rf "$TMPD"
 [[ -f /usr/local/bin/juicity-server ]] || { err "Juicity binary missing after download."; exit 1; }
 JU_VER_OUT=$(/usr/local/bin/juicity-server --version 2>/dev/null | head -n1 || echo "unknown")
@@ -66,8 +70,9 @@ if ss -ulnp 2>/dev/null | grep -q ":8443 "; then
     warn "Something already listens on UDP 8443 — Juicity may fail to bind."
 fi
 
-mkdir -p /etc/juicity
-touch /etc/juicity/users.db
+mkdir -p /etc/juicity || exit 1
+systemctl stop juicity-server >/dev/null 2>&1 || { systemctl is-active --quiet juicity-server && exit 1; }
+touch /etc/juicity/users.db || exit 1
 chmod 600 /etc/juicity/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty.
 
@@ -83,15 +88,15 @@ sysctl -p >/dev/null 2>&1 || true
 # Write the base config (users are filled in by rebuild-config.sh).
 # v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
 if [[ -f "$SCRIPT_DIR/juicity/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/juicity/rebuild-config.sh" 2>/dev/null \
-        || warn "rebuild-config.sh failed — writing a minimal config."
+    bash "$SCRIPT_DIR/juicity/rebuild-config.sh" --no-restart \
+        || { err "juicity config rebuild failed; previous installation will be restored."; exit 1; }
 fi
 # Fallback: if the config is still missing (rebuild script absent or
 # failed), write a minimal one directly so the service can start.
 # Juicity starts and listens with an empty users map (nobody can
 # authenticate until a user is added), so an empty map is valid.
 if [[ ! -f /etc/juicity/server.json ]]; then
-    cat > /etc/juicity/server.json <<'EOF'
+    cat > /etc/juicity/server.json <<'EOF' || exit 1
 {
   "listen": ":8443",
   "users": {},
@@ -101,10 +106,10 @@ if [[ ! -f /etc/juicity/server.json ]]; then
   "log_level": "info"
 }
 EOF
-    chmod 600 /etc/juicity/server.json
+    chmod 600 /etc/juicity/server.json || exit 1
 fi
 
-cat > /etc/systemd/system/juicity-server.service <<'EOF'
+cat > /etc/systemd/system/juicity-server.service <<'EOF' || exit 1
 # 2026//ddftwb
 [Unit]
 Description=juicity-server Service
@@ -122,7 +127,7 @@ LimitNOFILE=infinity
 [Install]
 WantedBy=multi-user.target
 EOF
-chmod 644 /etc/systemd/system/juicity-server.service
+chmod 644 /etc/systemd/system/juicity-server.service || exit 1
 
 # Protect UDP 8443 from the udp-custom catch-all DNAT: port 8443
 # falls inside the DNAT range (7301:65535), so without this ACCEPT

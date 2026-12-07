@@ -3,10 +3,17 @@
 # AutoVPN-Pro - udp/rebuild-config.sh — rebuild /etc/zivpn/config.json
 # from /etc/zivpn/users.db (usernames only — ZiVPN uses the username
 # as the password, as in the old script).
+set -u
 DB="/etc/zivpn/users.db"
-[[ -f "$DB" ]] || touch "$DB"
-USERS=$(awk '{print "\"" $1 "\""}' "$DB" | paste -sd "," -)
-cat > /etc/zivpn/config.json <<EOF
+CFG="/etc/zivpn/config.json"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT_DIR/tools/config-rebuild.sh" || exit 1
+config_rebuild_begin "$CFG" zivpn udp 5667 || exit 1
+CFG="$_REBUILD_STAGE/config.json"
+[[ -f "$DB" ]] || touch "$DB" || exit 1
+RECORDS=$(config_rebuild_records "$DB" 2) || exit 1
+USERS=$(printf '%s' "$RECORDS" | jq 'map(.[0])') || exit 1
+cat > "$CFG" <<EOF || exit 1
 {
   "listen": ":5667",
   "cert": "/etc/zivpn/zivpn.crt",
@@ -14,14 +21,10 @@ cat > /etc/zivpn/config.json <<EOF
   "obfs": "zivpn",
   "auth": {
     "mode": "passwords",
-    "config": [ $USERS ]
+    "config": $USERS
   }
 }
 EOF
-chmod 600 /etc/zivpn/config.json
-# Fail loudly if the restart fails: a swallowed restart leaves the new
-# config unapplied while the caller reports success (v2.52 leftover).
-if ! systemctl restart zivpn; then
-    echo "ERROR: ZiVPN failed to restart after config rebuild." >&2
-    exit 1
-fi
+chmod 600 "$CFG" || exit 1
+jq empty "$CFG" || exit 1
+config_rebuild_apply "$CFG" "$@" || exit 1

@@ -25,8 +25,8 @@
 #   - cron: /etc/cron.d/autovpn-*, /etc/cron.d/xray
 #   - iptables: our VPNACCT chain, DNSTT 53 redirect, ZiVPN
 #     6000:19999 redirect, OpenVPN/WireGuard NAT rules
-#   - restores: the Nginx default site, a stock /root/.profile
-#     (no auto-menu), and the default SSH banner
+#   - restores: the Nginx default site, the marked /root/.profile menu block
+#     (retaining other settings), and the default SSH banner
 #  What it does NOT remove: the nginx/openvpn/wireguard packages
 #  themselves (use apt remove if you want them gone), the system
 #  users created for VPN accounts (they are listed at the end
@@ -49,6 +49,17 @@ info() { echo -e "${GREEN}[INFO]${NC} $1"; }
 warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 err()  { echo -e "${RED}[ERROR]${NC} $1"; }
 
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SELF_DIR/install/transaction.sh" ]]; then
+    source "$SELF_DIR/install/transaction.sh"
+elif [[ -f /etc/autoscriptvpn/install/transaction.sh ]]; then
+    source /etc/autoscriptvpn/install/transaction.sh
+else
+    err "Installer lock helper is missing; update the scripts before uninstalling."
+    exit 1
+fi
+installer_lock || exit 1
+
 # ---------- confirm ----------
 read -rp "Are you sure you want to remove ALL AutoVPN-Pro services and files? [y/N]: " confirm
 [[ "$confirm" =~ ^[Yy]$ ]] || { echo "Uninstall cancelled."; exit 1; }
@@ -67,15 +78,25 @@ services=(
     udp-custom udpgw stunnel4
     wg-quick@wg0 zivpn
     openvpn-server@server slowdns slowdns2 dns-router slipstream
-    hysteria-server hysteria1-server sing-box juicity-server mita strongswan-starter
+    hysteria-server hysteria1-server sing-box juicity-server mita mita-start strongswan-starter
 )
 for svc in "${services[@]}"; do
-    if systemctl list-unit-files 2>/dev/null | grep -q "^${svc}"; then
+    if systemctl cat "$svc" >/dev/null 2>&1 || systemctl is-active --quiet "$svc" 2>/dev/null; then
         info "Stopping service: $svc"
         systemctl stop "$svc" >/dev/null 2>&1 || true
+        if systemctl is-active --quiet "$svc"; then
+            err "Cannot stop $svc; refusing to remove files from a running service."; exit 1
+        fi
         systemctl disable "$svc" >/dev/null 2>&1 || true
     fi
 done
+
+# ---------- remove iptables rules we added ----------
+info "Removing firewall rules..."
+python3 "$SELF_DIR/tools/firewall-cleanup.py" || { err "Firewall cleanup failed; configurations were retained for recovery."; exit 1; }
+# Legacy unscoped MASQUERADE rules cannot be attributed safely. wg-quick
+# normally removes its own PostDown rules; retain ambiguous leftovers.
+netfilter-persistent save >/dev/null 2>&1 || warn "Could not persist firewall cleanup."
 
 # ---------- remove systemd units we created ----------
 info "Removing systemd units..."
@@ -98,9 +119,13 @@ rm -f /etc/systemd/system/hysteria-server.service
 rm -f /etc/systemd/system/hysteria1-server.service
 rm -f /etc/systemd/system/sing-box.service
 rm -f /etc/systemd/system/juicity-server.service
-rm -f /etc/systemd/system/mita.service
+rm -f /etc/systemd/system/mita.service /etc/systemd/system/mita-start.service
+rm -f /etc/systemd/system/mita.service.d/autovpn-start.conf
+rm -f /usr/local/sbin/autovpn-mieru-start /usr/local/sbin/autovpn-udp-gate
 rm -f /etc/systemd/system/strongswan-starter.service
-rm -f /etc/systemd/system/acme*.service /etc/systemd/system/acme*.timer
+if [[ -f /etc/vpn/acme-project-installed ]]; then
+    rm -f /etc/systemd/system/acme*.service /etc/systemd/system/acme*.timer
+fi
 systemctl daemon-reload 2>/dev/null || true
 systemctl daemon-reexec 2>/dev/null || true
 sleep 2
@@ -121,59 +146,6 @@ rm -f /etc/ipsec.conf /etc/ipsec.secrets /etc/strongswan.conf
 rm -f /etc/vpn/dnstt2.key /etc/vpn/dnstt2.pub /etc/vpn/dnsboost.conf /etc/vpn/reality.conf
 rm -rf /etc/vpn/slipstream /etc/vpn/slipstream.conf
 
-# ---------- remove iptables rules we added ----------
-info "Removing firewall rules..."
-iptables -D OUTPUT -j VPNACCT 2>/dev/null || true
-iptables -F VPNACCT 2>/dev/null || true
-iptables -X VPNACCT 2>/dev/null || true
-iptables -t nat -D PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
-iptables -t nat -D PREROUTING -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || true
-iptables -t nat -D PREROUTING -p udp --dport 6000:19999 -m multiport ! --dports 8443,9443,16491:16493 -j REDIRECT --to-ports 5667 2>/dev/null || true
-rm -f /usr/local/sbin/autovpn-udp-gate
-iptables -t nat -D POSTROUTING -s 10.8.0.0/24 -j MASQUERADE 2>/dev/null || true
-iptables -t nat -D POSTROUTING -s 10.66.66.0/24 -j MASQUERADE 2>/dev/null || true
-# v2.47: remove the leftover PREROUTING ACCEPT rules the installers
-# added to protect protocol ports from the udp-custom catch-all DNAT
-# (Hysteria 443, IKEv2 500/4500, Juicity 8443, mKCP 16491/16492,
-# XHTTP 16493, OpenVPN 1194, TUIC 9443, WireGuard 51820, ZiVPN 5667).
-for _p in 443 500 4500 8443 16491 16492 16493 1194 2005 5300 7300 36712 9443 51820 5667; do
-    iptables -t nat -D PREROUTING -p udp --dport "$_p" -j ACCEPT 2>/dev/null || true
-done
-# WireGuard/OpenVPN/IKEv2 MASQUERADE rules added with a specific interface:
-iptables -t nat -S POSTROUTING 2>/dev/null | grep -E '10\.(8|66|10)\.' | while read -r _ _ rule; do
-    iptables -t nat -D POSTROUTING $rule 2>/dev/null || true
-done
-# v2.52: WireGuard's PostUp adds `-o <iface> -j MASQUERADE` with NO
-# `-s` subnet, so the grep above misses it. Delete every POSTROUTING
-# MASQUERADE rule that has no source subnet (a MASQUERADE without
-# -s on a plain server is the WireGuard rule — Docker and the other
-# protocols all use -s and are untouched).
-iptables -t nat -S POSTROUTING 2>/dev/null | grep -F ' -j MASQUERADE' | grep -v ' -s ' | while read -r _ _ rule; do
-    iptables -t nat -D POSTROUTING $rule 2>/dev/null || true
-done
-# v2.52: WireGuard's PostUp FORWARD rules (-i wg0 / -o wg0 ACCEPT)
-# are not removed by the MASQUERADE cleanup above either.
-iptables -D FORWARD -i wg0 -j ACCEPT 2>/dev/null || true
-iptables -D FORWARD -o wg0 -j ACCEPT 2>/dev/null || true
-# IKEv2 MASQUERADE + mangle (TCPMSS) rules for the 10.10.10.0/24 pool,
-# and the IKEv2 ESP FORWARD rules — by exact match, any interface.
-for _iface in eth0 ens3; do
-    iptables -t nat -D POSTROUTING -s 10.10.10.0/24 -o "$_iface" -j MASQUERADE 2>/dev/null || true
-    iptables -t mangle -D FORWARD --match policy --pol ipsec --dir in \
-        -s 10.10.10.0/24 -o "$_iface" -p tcp -m tcp --tcp-flags SYN,RST SYN \
-        -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null || true
-done
-iptables -D FORWARD --match policy --pol ipsec --dir in --proto esp -s 10.10.10.0/24 -j ACCEPT 2>/dev/null || true
-iptables -D FORWARD --match policy --pol ipsec --dir out --proto esp -d 10.10.10.0/24 -j ACCEPT 2>/dev/null || true
-# Torrent block rules (tagged with the autovpn-torrent-block comment
-# by tools/torrent.sh): delete every rule carrying that marker.
-for _chain in FORWARD OUTPUT; do
-    iptables -S "$_chain" 2>/dev/null | grep -F 'autovpn-torrent-block' | while read -r _a _rule; do
-        iptables -D "$_chain" $_rule 2>/dev/null || true
-    done
-done
-netfilter-persistent save >/dev/null 2>&1 || true
-
 # ---------- remove configs ----------
 info "Removing configurations..."
 # acme.sh — only if installed by this project (v2.47): install/xray.sh
@@ -188,8 +160,15 @@ rm -rf /etc/vpn /etc/autoscriptvpn
 # v2.52: the Let's Encrypt cert mirror (install/xray.sh copies
 # /etc/xray/cert.crt + private.key here for stunnel/sing-box) was
 # left behind — remove it with the rest of the configs.
-rm -f /etc/ssl/certs/vpn.crt /etc/ssl/private/vpn.key
+rm -f /etc/ssl/certs/vpn.crt /etc/ssl/private/vpn.key /etc/ssl/private/stunnel.pem
 rm -f /etc/nginx/conf.d/xray.conf
+# Remove only this project's placeholder default; restore an unrelated saved one.
+for _site in /etc/nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf.disabled; do
+    if [[ -f "$_site" ]] && grep -qF '2026//ddftwb' "$_site"; then rm -f "$_site"; fi
+done
+if [[ -f /etc/nginx/conf.d/default.conf.disabled && ! -e /etc/nginx/conf.d/default.conf ]]; then
+    mv /etc/nginx/conf.d/default.conf.disabled /etc/nginx/conf.d/default.conf || exit 1
+fi
 rm -f /etc/default/dropbear
 rm -f /etc/profile.d/vpn-limit.sh /etc/profile.d/no-login.sh
 rm -f /root/domain /root/scdomain /root/log-install.txt
@@ -205,13 +184,16 @@ rm -rf /etc/openvpn/easy-rsa /etc/openvpn/client-template
 rm -f /var/log/openvpn.log
 # HAProxy: remove only our generated config, keep the package.
 rm -f /etc/haproxy/haproxy.cfg
+rm -f /etc/haproxy/vpn.pem /etc/haproxy/backend-ca.pem
 # Stunnel config + defaults (v2.47).
 rm -f /etc/stunnel/stunnel.conf /etc/default/stunnel4
 
 # ---------- restore Nginx default site + SSH banner ----------
 info "Restoring defaults..."
-if [[ ! -f /etc/nginx/sites-enabled/default ]]; then
+if [[ -d /etc/nginx/sites-available && -d /etc/nginx/sites-enabled && ! -e /etc/nginx/sites-enabled/default && ! -e /etc/nginx/conf.d/default.conf ]]; then
+    if [[ ! -f /etc/nginx/sites-available/default ]]; then
     cat > /etc/nginx/sites-available/default <<'EOF'
+# 2026//ddftwb
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
@@ -223,6 +205,7 @@ server {
     }
 }
 EOF
+    fi
     ln -sf /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default 2>/dev/null || true
 fi
 printf 'Welcome to this server.\n' > /etc/issue.net
@@ -246,23 +229,20 @@ rm -f /etc/cron.d/xray /etc/cron.d/autoscript
 systemctl restart cron 2>/dev/null || true
 
 # ---------- remove trial users + list remaining VPN users ----------
-info "Removing trial users..."
-awk -F: '/^trial/ {print $1}' /etc/passwd 2>/dev/null | while read -r user; do
-    userdel -f "$user" >/dev/null 2>&1 || true
-done
+info "Keeping existing Unix user accounts for operator review."
+# Keep system users, including trials: a name prefix alone does not prove
+# ownership of a Unix account. The operator can remove known VPN users later.
 
 # ---------- restore /root/.profile (no auto-menu) ----------
 # v2.48: only strip the AutoVPN-Pro auto-menu lines — the old version
 # overwrote the whole file and destroyed the user's own .profile.
 if [[ -f /root/.profile ]]; then
     cp -f /root/.profile "/root/.profile.autovpn-backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
-    grep -v -e '^clear$' -e '^menu$' /root/.profile > /root/.profile.tmp 2>/dev/null && mv /root/.profile.tmp /root/.profile
-    chmod 644 /root/.profile
+    _profile=$(mktemp /root/.profile.XXXXXX) || exit 1
+    sed '/^# AutoVPN-Pro login menu$/,/^# End AutoVPN-Pro login menu$/d; /^menu$/d' /root/.profile > "$_profile" \
+        && cat "$_profile" > /root/.profile || { rm -f "$_profile"; exit 1; }
+    rm -f "$_profile"
 fi
-
-# ---------- clean temp ----------
-rm -rf /tmp/xray /tmp/badvpn /tmp/dnstt
-rm -f /tmp/xray.zip
 
 # ---------- remove source (only with a second confirmation) ----------
 if [[ -d /root/AutoVPN-Pro ]]; then
