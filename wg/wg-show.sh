@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - wg/wg-show.sh — list WireGuard accounts + live status.
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }

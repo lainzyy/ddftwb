@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - add reality account (VLESS Reality, TCP 8443).
 # A Reality user is a VLESS user: the same UUID works on every
 # VLESS inbound (WS, gRPC, mKCP, XHTTP-H3 and Reality). The

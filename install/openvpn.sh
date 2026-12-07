@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/openvpn.sh
 #  Installs OpenVPN (UDP 1194) with a local PKI built by
@@ -86,7 +86,7 @@ fi
 _OVPN_GROUP=nogroup
 getent group nogroup >/dev/null 2>&1 || _OVPN_GROUP=nobody
 cat > /etc/openvpn/server/server.conf <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 port 1194
 proto udp
 dev tun

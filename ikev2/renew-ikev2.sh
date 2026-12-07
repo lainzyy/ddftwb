@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - ikev2/renew-ikev2.sh — renew an IKEv2 user by days.
 # Rule: new expiry = current expiry + days. If the account is already
 # expired, new expiry = today + days.

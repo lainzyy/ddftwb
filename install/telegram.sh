@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/telegram.sh
 #  Installs the Telegram bot (standard library only — no pip
@@ -28,7 +28,7 @@ if [[ ! -f /etc/vpn/telegram.conf ]] || ! grep -q '^BOT_TOKEN=[^[:space:]]' /etc
     if [[ -n "$BOT_TOKEN" ]]; then
         read -rp "Your Telegram chat ID (from @userinfobot): " CHAT_ID || true
         cat > /etc/vpn/telegram.conf <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 BOT_TOKEN=$BOT_TOKEN
 CHAT_ID=$CHAT_ID
 EOF

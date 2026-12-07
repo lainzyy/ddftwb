@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/slowdns.sh
 #  Installs SlowDNS (DNSTT): DNS tunnelling on UDP 53.
@@ -98,7 +98,7 @@ if [[ -f /etc/vpn/dnsboost.conf ]]; then
     step "DNS Boost is installed — old tunnel stays on 5302 (behind the router)."
 fi
 cat > /etc/systemd/system/slowdns.service <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=SlowDNS (DNSTT) Server
 After=network.target

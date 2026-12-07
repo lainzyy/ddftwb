@@ -1,5 +1,5 @@
 # AutoVPN-Pro - Telegram Bot service
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=AutoVPN-Pro Telegram Bot
 After=network.target xray.service

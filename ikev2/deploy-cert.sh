@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - ikev2/deploy-cert.sh
 #  Split the RSA cert chain into separate CA files and reload

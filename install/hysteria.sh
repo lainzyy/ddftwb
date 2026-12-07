@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/hysteria.sh
 #  Installs Hysteria2 (QUIC/UDP proxy) on UDP port 443.
@@ -105,7 +105,7 @@ if [[ ! -f /etc/hysteria/config.yaml ]]; then
         chmod 600 /etc/hysteria/traffic-stats.secret 2>/dev/null || true
     fi
     {
-        echo "# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+        echo "# 2026//ddftwb"
         echo "# AutoVPN-Pro - Hysteria2 server config (generated — do not edit by hand)."
         echo "listen: :443"
         echo "tls:"
@@ -132,7 +132,7 @@ if [[ ! -f /etc/hysteria/config.yaml ]]; then
 fi
 
 cat > /etc/systemd/system/hysteria-server.service <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=Hysteria2 VPN Server
 After=network.target

@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - dnsboost/dns-router.py
 #  DNS Boost router: one UDP 53 front door, three DNS tunnels.

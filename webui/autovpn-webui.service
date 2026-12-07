@@ -1,5 +1,5 @@
 # AutoVPN-Pro - Web UI service
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=AutoVPN-Pro Web UI
 After=network.target xray.service

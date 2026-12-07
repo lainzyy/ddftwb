@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - tools/torrent.sh
 #  Torrent support toggle: enable or disable torrent
@@ -90,7 +90,7 @@ save_rules() {
 write_conf() {
     mkdir -p /etc/vpn
     {
-        echo "# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+        echo "# 2026//ddftwb"
         echo "# AutoVPN-Pro torrent support: yes = torrents allowed, no = blocked."
         echo "TORRENT_ENABLED=$1"
     } > "$CONF"

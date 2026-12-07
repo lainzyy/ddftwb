@@ -1,4 +1,4 @@
-<!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
+<!-- 2026//ddftwb -->
 <div align="center">
 
 # ✦ AutoVPN-Pro ✦
@@ -153,7 +153,7 @@ Every error from the v2.54 fresh install was fixed — no error left unaddressed
 - **Fixes the v2.46 update.sh false-fails**: `udpgw` is now checked on TCP (it listens on TCP 127.0.0.1:7300, not UDP); the Telegram bot check/restart is skipped when no token is set; SlowDNS is checked on :5300 without DNS Boost and :5302 with it; `stunnel4` is now restarted and checked; the nginx check requires 127.0.0.1:10443 (HAProxy's own :443 can no longer mask a dead nginx); deliberately disabled services are no longer restarted.
 - **Usage counting fixed**: `usage-collect.sh` now preserves all `last_*` counters on every write (it used to drop them, so each run counted the full cumulative counter again and GB limits falsely locked users). Also fixed a latent bug where totals were written to `usage/.json` instead of the user's file.
 - **Panel/bot SSH creation fixed**: `addssh.sh`/`delssh.sh` are now argv-driven (no prompts), the panel/bot call the real scripts, and the fallback uses `/bin/bash` (not `/bin/false`), adds the VPNACCT iptables rule, and removes sessions/rules/files on delete. SSWS users locked by a limit can now be unlocked (the unlock restores the `method`).
-- **Supply-chain verification**: new `install/checksums.sha256` + `verify_sha256()` — pinned SHA-256 hashes are verified before installing Xray/Hysteria/Juicity/ZiVPN/Mieru/Dropbear/BadVPN/UDP-Custom/sing-box binaries (14 hashes pinned and verified; 11 `latest`-URL entries are TODO/warn-only). Slipstream checksum failure is now fatal. `curl | sh` for acme.sh is gone — the pinned v3.1.1 archive is downloaded, verified, and installed from disk.
+- **Supply-chain verification**: new `install/checksums.sha256` + `verify_sha256()` — pinned SHA-256 hashes are verified before installing Xray/Hysteria/Juicity/ZiVPN/Mieru/Dropbear/BadVPN/UDP-Custom/sing-box binaries (31 hashes pinned, no `TODO` entries). UDP Custom arm64 (branch `main`) and ZiVPN ARM retain warn-only (`soft`) checks. Official Slipstream verification is fatal on failure; its fallback remains unverified. `curl | sh` for acme.sh is gone — the pinned v3.1.1 source archive is downloaded, checked for the expected layout, and installed from disk.
 - **Panel security**: `/panel/` is served only over HTTPS (443); session cookies now have Secure/HttpOnly/SameSite=Lax; login rate-limiting (5 failures / 15 min → 15-min per-IP lockout); backup restore Zip Slip fixed (member validation, restricted to etc/xray|etc/vpn|etc/wireguard). The placebo Edit Ports form was removed.
 - **Re-run safety**: WireGuard and ZiVPN re-runs no longer wipe users/peers (existing keys/configs reused); SlowDNS build failure, HAProxy enable failure, and DNS Boost/Slipstream SOCKS failures are now fatal instead of silently DONE; Xray backs up config.json and re-issues expired/wrong-domain certs; `--force` resets install-state and stops HAProxy first.
 - **Juicity + AnyTLS verification**: cert check before start, listener verify after (UDP 8443 / 127.0.0.1:14443 + `sing-box check`); AnyTLS no longer silently falls back to the main-domain cert on expansion failure.
@@ -492,20 +492,32 @@ If all five fail or are rate-limited, the menu shows `(unknown)`.
 
 ## Downloads
 
-Nothing was switched to another upstream and no release was changed.
-The old AutoscriptXRAY script's exact download URLs:
+See `BACKUP-DEPS.md` for the source inventory, pinned versions, floating
+URLs and checksum exceptions. Key installation sources include:
 
-- Xray: `https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip`
+- Xray: pinned v26.11.9 from `XTLS/Xray-core`; archive names vary by architecture.
 - AutoscriptXRAY release `deps-v2`
   (`https://github.com/PacketBreaker/AutoscriptXRAY/releases/download/deps-v2/`):
   `dropbear-bin_2019.78-2build1_amd64.deb`,
-  `dropbear_2019.78-2build1_all.deb`, `badvpn-udpgw`,
+  `dropbear_2019.78-2build1_all.deb`,
   `udp-custom-linux-amd64`, `udp-zivpn-linux-amd64`
+  (`badvpn-udpgw` is still shipped there and still pinned, but is no longer
+  installed — see the next bullet)
+- badvpn-udpgw (amd64 + arm64): Rust drop-in rewrites, tried in order —
+  `Dean6767/RustBadVpnUdpgw` v0.2.0, then `azziz1601/badvpn-udpgw-rs`
+  v1.2.0, then a build from the `ambrop72/badvpn` C source. armv7 has no
+  Rust build, so it uses the C build directly. Approved by the user on
+  2026-12-07. All four downloaded assets matched published SHA-256 hashes.
+  Both ARM64 implementations passed CLI/startup checks with the service
+  flags; amd64 execution and end-to-end client interoperability still
+  need VPS testing. Candidates must pass a timed `--help` check before
+  installation. The unit, binary path and port remain unchanged.
 - DNSTT: built from the Bam Software git source only
   (`https://www.bamsoftware.com/git/dnstt.git`). The old repo has no
   DNSTT method at all, and the `dnsgt/dnstt` GitHub repository has no
   releases — a GitHub-release download of DNSTT always fails with 404.
-- Everything else: system packages (apt) or code written for this project.
+- Other protocol cores and toolchains: the upstream releases and source
+  archives listed in `BACKUP-DEPS.md`; system packages come from apt.
 
 ## Transport note: SSH "WebSocket" services
 
@@ -517,6 +529,44 @@ RFC 6455 WebSocket framing, so standards-compliant WebSocket clients
 are not interoperable with them. The Xray protocols are served by
 Xray-core behind NGINX with proper upgrade handling and are unaffected
 by this limitation.
+
+### Bundled transport dependencies and checks
+
+Reviewed on 2026-12-07: both Go programs use only the Go standard library;
+there are no third-party Go modules. `internal/go/go.mod` and `ensure_go`
+require Go 1.27.4 or newer. Version 1.27.4 was the latest stable release
+in the official go.dev metadata on that date. Installer downloads are
+pinned with official SHA-256 values for all three supported architectures.
+A toolchain must pass verification before replacing the existing tree;
+if installation and rollback both fail, the previous tree is retained
+and its recovery path is reported. Unsupported or unavailable toolchains
+leave the bundled Python fallback available.
+
+The Python services also use only the standard library and run with the
+distribution-provided `/usr/bin/python3`; security updates for that runtime
+come from the distribution package manager. No pip dependencies are needed
+for these transports. This does not replace the system Python interpreter.
+
+Both implementations read the HTTP headers, return `101` with `Upgrade`
+and `Connection`, and relay raw SSH bytes. `Sec-WebSocket-Accept` is added
+when a client sends `Sec-WebSocket-Key`; keyless legacy clients remain
+supported. TLS is terminated by the existing front end. The listeners
+remain on 2082/2096, forwarding only to Dropbear on `127.0.0.1:109`.
+Header bytes and lines, handshake duration, concurrent connections, idle
+reads and blocked writes are bounded. Early payload and TCP half-close
+are preserved, and traffic in either direction refreshes the idle timer.
+
+Run the bundled regression tests from the repository root:
+
+```bash
+(cd internal/go && go test -count=1 -timeout=30s ./... && go vet ./...)
+python3 -m unittest discover -s sshws -p 'test_*.py' -v
+```
+
+The review also passed a Go vulnerability scan and Linux cross-builds
+for amd64, arm64 and armv7. A race-detector run requires a supported Go
+host; Android/arm64 does not support it. A fresh-VPS install, systemd
+activation and real injector-client interoperability still need testing.
 
 ## Debugging
 
@@ -609,4 +659,4 @@ Telegram: @PacketBreaker
 
 ## License
 
-Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+2026//ddftwb

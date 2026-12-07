@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/zivpn.sh
 #  Installs UDP ZiVPN (port 5667).
@@ -98,7 +98,7 @@ grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
 sysctl -p >/dev/null 2>&1 || true
 
 cat > /etc/systemd/system/zivpn.service <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=ZiVPN VPN Server
 After=network.target

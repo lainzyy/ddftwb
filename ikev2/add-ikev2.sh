@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - ikev2/add-ikev2.sh — add an IKEv2 user.
 # IKEv2 needs NO app: iOS, Android, Windows and macOS all
 # have a native IKEv2 client built in. The account is just

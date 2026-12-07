@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - ikev2/del-ikev2.sh — delete an IKEv2 user (numbered list).
 DB="/etc/ikev2/users.db"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -36,7 +36,7 @@ rm -f "/etc/vpn/usage/$user.json" "/etc/vpn/users/$user.locked"
 # Drop any GB-locked line for this user, so a re-added username
 # cannot inherit a stale lock (see tools/delete-user.sh:64-65).
 if [[ -f "${DB}.locked" ]]; then
-    sed -i "/^$user[[:space:]]/d" "${DB}.locked" 2>/dev/null || true
+    sed -i "/^${user}[[:space:]]/d" "${DB}.locked" 2>/dev/null || true
 fi
 bash "$DIR/rebuild-config.sh"
 # v2.52: terminate the user's live sessions. Removing the secret

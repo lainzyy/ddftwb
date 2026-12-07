@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - hysteria/rebuild-config.sh — rebuilds
 # /etc/hysteria/config.yaml from /etc/hysteria/users.db
 # (lines: "username password expiry") and restarts the service.
@@ -63,7 +63,7 @@ if (( HY_NUSERS < _db_lines )); then
 fi
 
 {
-    echo "# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+    echo "# 2026//ddftwb"
     echo "# AutoVPN-Pro - Hysteria2 server config (generated — do not edit by hand)."
     echo "listen: :443"
     echo "tls:"

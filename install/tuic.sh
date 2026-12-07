@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/tuic.sh
 #  Installs TUIC (QUIC/UDP proxy) on UDP port 9443.
@@ -72,7 +72,7 @@ if ! command -v sing-box >/dev/null 2>&1; then
         || { err "Failed to install the sing-box binary."; _sb_restore; exit 1; }
     rm -rf "$SB_TGZ" "/tmp/sing-box-$SB_VER-linux-$SB_ARCH"
     cat > /etc/systemd/system/sing-box.service <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=sing-box (AnyTLS + TUIC server)
 After=network.target

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - tools/uninstall.sh — wrapper: runs the installed
 # uninstaller (/etc/autoscriptvpn/uninstall.sh) or the repo copy.
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

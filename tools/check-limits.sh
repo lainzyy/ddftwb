@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - tools/check-limits.sh
 #  Enforces data + connection limits every 10 minutes (cron).
@@ -95,7 +95,7 @@ _lock_db() {
     db=$(_db_file "$proto")
     [[ -n "$db" && -f "$db" ]] || return 1
     locked="${db}.locked"
-    line=$(grep "^$user[[:space:]]" "$db" 2>/dev/null | head -n1)
+    line=$(grep "^${user}[[:space:]]" "$db" 2>/dev/null | head -n1)
     [[ -n "$line" ]] || return 1
     touch "$locked" 2>/dev/null || return 1
     chmod 600 "$locked" 2>/dev/null || true
@@ -103,9 +103,9 @@ _lock_db() {
         flock -x 9 || exit 1
         # Re-check inside the lock: another run may have moved it
         # already, and the line above was read before locking.
-        grep -q "^$user[[:space:]]" "$db" 2>/dev/null || exit 1
-        grep -q "^$user[[:space:]]" "$locked" 2>/dev/null || printf '%s\n' "$line" >> "$locked"
-        sed -i "/^$user[[:space:]]/d" "$db"
+        grep -q "^${user}[[:space:]]" "$db" 2>/dev/null || exit 1
+        grep -q "^${user}[[:space:]]" "$locked" 2>/dev/null || printf '%s\n' "$line" >> "$locked"
+        sed -i "/^${user}[[:space:]]/d" "$db"
     ) 9>"${db}.flock"
 }
 # _unlock_db PROTO USER -> 0 when the line was moved back to users.db.
@@ -116,18 +116,18 @@ _unlock_db() {
     [[ -n "$db" ]] || return 1
     locked="${db}.locked"
     [[ -f "$locked" ]] || return 1
-    line=$(grep "^$user[[:space:]]" "$locked" 2>/dev/null | head -n1)
+    line=$(grep "^${user}[[:space:]]" "$locked" 2>/dev/null | head -n1)
     [[ -n "$line" ]] || return 1
     (
         flock -x 9 || exit 1
-        grep -q "^$user[[:space:]]" "$locked" 2>/dev/null || exit 1
+        grep -q "^${user}[[:space:]]" "$locked" 2>/dev/null || exit 1
         # Re-created while locked: do not duplicate the line.
-        if grep -q "^$user[[:space:]]" "$db" 2>/dev/null; then
-            sed -i "/^$user[[:space:]]/d" "$locked"
+        if grep -q "^${user}[[:space:]]" "$db" 2>/dev/null; then
+            sed -i "/^${user}[[:space:]]/d" "$locked"
             exit 0
         fi
         printf '%s\n' "$line" >> "$db"
-        sed -i "/^$user[[:space:]]/d" "$locked"
+        sed -i "/^${user}[[:space:]]/d" "$locked"
     ) 9>"${db}.flock"
 }
 # _db_rebuild PROTO — rebuild one .db protocol's config (one rebuild
@@ -224,7 +224,7 @@ for rec in "$USERS_DIR"/*.json; do
                     # a user with no .db line is already locked out
                     # (cannot connect), so there is nothing to do.
                     _dbf=$(_db_file "$proto")
-                    if [[ -n "$_dbf" ]] && grep -q "^$user[[:space:]]" "$_dbf" 2>/dev/null; then
+                    if [[ -n "$_dbf" ]] && grep -q "^${user}[[:space:]]" "$_dbf" 2>/dev/null; then
                         _DB_LOCK="${_DB_LOCK} $user|$proto"
                     fi
                     ;;

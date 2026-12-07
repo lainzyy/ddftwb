@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - openvpn/ovpn-lib.sh
 #  Shared helpers for the OpenVPN account scripts
@@ -184,7 +184,7 @@ ovpn_build_bundle() {
     # Header: how to connect (also shown on screen by add-openvpn.sh).
     {
         printf '# OpenVPN config — AutoVPN-Pro\n'
-        printf '# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. Telegram: @PacketBreaker\n'
+        printf '# 2026//ddftwb Telegram: @PacketBreaker\n'
         printf '#\n'
         printf '# HOW TO CONNECT:\n'
         printf '# 1. Install "OpenVPN Connect" (iOS / Android / Windows / macOS) or "OpenVPN for Android".\n'

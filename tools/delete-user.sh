@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - tools/delete-user.sh — delete any user fully.
 # Usage: delete-user.sh <protocol> <username>
 # SSH: sessions killed, system user removed, record removed.
@@ -35,7 +35,7 @@ case "$proto" in
         fi
         ;;
     zivpn)
-        sed -i "/^$user[[:space:]]/d" /etc/zivpn/users.db 2>/dev/null || true
+        sed -i "/^${user}[[:space:]]/d" /etc/zivpn/users.db 2>/dev/null || true
         bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || bash ./udp/rebuild-config.sh 2>/dev/null || true
         ;;
     hysteria|hysteria1|anytls|juicity|mieru|tuic|ikev2)
@@ -57,13 +57,13 @@ case "$proto" in
             ikev2)    _db=/etc/ikev2/users.db; _rebuild=ikev2/rebuild-config.sh ;;
         esac
         if [[ -n "$_db" && -f "$_db" ]]; then
-            sed -i "/^$user[[:space:]]/d" "$_db" 2>/dev/null || true
+            sed -i "/^${user}[[:space:]]/d" "$_db" 2>/dev/null || true
         fi
         # v2.49: also drop a GB-locked line for this user (the lock
         # parks it in users.db.locked) so a deleted user cannot
         # come back on the next unlock.
         if [[ -n "$_db" && -f "${_db}.locked" ]]; then
-            sed -i "/^$user[[:space:]]/d" "${_db}.locked" 2>/dev/null || true
+            sed -i "/^${user}[[:space:]]/d" "${_db}.locked" 2>/dev/null || true
         fi
         if [[ -n "$_rebuild" ]]; then
             bash "/etc/autoscriptvpn/$_rebuild" 2>/dev/null || bash "./$_rebuild" 2>/dev/null || true

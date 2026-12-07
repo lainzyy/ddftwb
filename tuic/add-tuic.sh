@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - tuic/add-tuic.sh — add a TUIC user.
 DB="/etc/sing-box/tuic-users.db"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

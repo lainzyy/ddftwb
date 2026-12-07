@@ -1,12 +1,12 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/common.sh
 #  Shared helpers for every installer module.
 #  Sourced by setup.sh and by install/*.sh — never run directly.
 # ==========================================================
 
-COPYRIGHT_LINE="Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+COPYRIGHT_LINE="2026//ddftwb"
 # Ubuntu 22.04+ ships needrestart, which opens a TUI dialog after apt and hangs an
 # unattended install. Make it automatic / silent.
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1 UCF_FORCE_CONFFOLD=1
@@ -939,51 +939,62 @@ open_firewall_ports() {
 }
 
 # ---------- Go toolchain ----------
-# Distro Go is far too old on the older releases (Ubuntu 20.04: 1.13,
-# 22.04: 1.18, Debian 10: 1.11, 11: 1.15) and the project needs >= 1.21.
-# ensure_go installs an official toolchain from go.dev into /usr/local/go
-# for the right CPU, falling back to the distro package.
-GO_MIN_MINOR=21
+# The stdlib-only WS binaries require this reviewed stable toolchain.
+# Bump it with internal/go/go.mod and the three go-* checksum pins.
+GO_MIN_VERSION="1.27.4"
 _go_ok() {
-    local g="$1" v
+    local g="$1" version major minor patch min_major min_minor min_patch
     [[ -x "$g" ]] || return 1
-    v="$("$g" version 2>/dev/null | grep -oE 'go1\.[0-9]+' | head -n1 | cut -d. -f2)"
-    [[ "$v" =~ ^[0-9]+$ ]] && (( v >= GO_MIN_MINOR ))
+    version="$("$g" version 2>/dev/null)" || return 1
+    version="$(awk '{print $3}' <<< "$version")"
+    [[ "$version" =~ ^go([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
+    major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"
+    IFS=. read -r min_major min_minor min_patch <<< "$GO_MIN_VERSION"
+    (( major > min_major || (major == min_major && minor > min_minor) ||
+       (major == min_major && minor == min_minor && patch >= min_patch) ))
 }
 ensure_go() {
-    local g
-    for g in /usr/local/go/bin/go "$(command -v go 2>/dev/null)"; do
+    local g arch garch ver tgz staging want
+    for g in /usr/local/go/bin/go "$(command -v go 2>/dev/null)" /usr/bin/go; do
         [[ -n "$g" ]] && _go_ok "$g" && { export PATH="$(dirname "$g"):$PATH"; export HOME="${HOME:-/root}"; return 0; }
     done
-    local arch garch ver tgz
-    arch="$(detect_arch)"
+    arch="$(detect_arch)" || return 1
     case "$arch" in amd64) garch=amd64 ;; arm64) garch=arm64 ;; armv7) garch=armv6l ;; *) garch="" ;; esac
     if [[ -n "$garch" ]]; then
-        ver="$(curl -fsSL --max-time 15 'https://go.dev/VERSION?m=text' 2>/dev/null | head -n1 | tr -d '[:space:]')"
-        [[ "$ver" =~ ^go1\.[0-9]+(\.[0-9]+)?$ ]] || ver="go1.22.12"
-        tgz="/tmp/${ver}.linux-${garch}.tar.gz"
-        step "Installing Go toolchain $ver ($garch) — the distro Go is too old..."
-        if download "https://go.dev/dl/${ver}.linux-${garch}.tar.gz" "$tgz" \
-           || download "https://dl.google.com/go/${ver}.linux-${garch}.tar.gz" "$tgz" \
-           || { ver="go1.22.12"; tgz="/tmp/${ver}.linux-${garch}.tar.gz"; download "https://go.dev/dl/${ver}.linux-${garch}.tar.gz" "$tgz"; }; then
-            rm -rf /usr/local/go
-            if tar -C /usr/local -xzf "$tgz" 2>/dev/null; then
-                rm -f "$tgz"
-                ln -sf /usr/local/go/bin/go /usr/local/bin/go
-                ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
-                export PATH="/usr/local/go/bin:$PATH"
-                _go_ok /usr/local/go/bin/go && return 0
+        ver="go$GO_MIN_VERSION"
+        want=""
+        [[ ! -r "$CHECKSUMS_FILE" ]] || want="$(awk -v k="go-$arch" '$2 == k { print $1; exit }' "$CHECKSUMS_FILE")"
+        step "Installing verified Go toolchain $ver ($garch)..."
+        if [[ "$want" =~ ^[a-fA-F0-9]{64}$ ]] && staging="$(mktemp -d /usr/local/.autovpn-go.XXXXXX)"; then
+            tgz="$staging/toolchain.tar.gz"
+            # Both sources must match the same pin. Keep downloads private,
+            # and validate the new tree before moving a working installation.
+            if { { download "https://go.dev/dl/${ver}.linux-${garch}.tar.gz" "$tgz" && verify_sha256 "$tgz" "go-$arch"; } ||
+                 { download "https://dl.google.com/go/${ver}.linux-${garch}.tar.gz" "$tgz" && verify_sha256 "$tgz" "go-$arch"; }; } &&
+               tar -C "$staging" -xzf "$tgz" && _go_ok "$staging/go/bin/go"; then
+                if [[ -e /usr/local/go || -L /usr/local/go ]] && ! mv /usr/local/go "$staging/previous-go"; then
+                    warn "Could not move the previous Go toolchain."
+                elif mv "$staging/go" /usr/local/go; then
+                    rm -rf "$staging"
+                    ln -sf /usr/local/go/bin/go /usr/local/bin/go
+                    ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+                    export PATH="/usr/local/go/bin:$PATH" HOME="${HOME:-/root}"
+                    return 0
+                elif [[ -e "$staging/previous-go" || -L "$staging/previous-go" ]] &&
+                     ! mv "$staging/previous-go" /usr/local/go; then
+                    err "Go installation and rollback failed; the previous toolchain is preserved at $staging/previous-go."
+                    return 1
+                fi
             fi
-            rm -f "$tgz"
+            rm -rf "$staging"
         fi
-        warn "Could not install the official Go toolchain — trying the distro package."
+        warn "Could not install the verified Go toolchain — trying the distro package."
     fi
     run_with_progress "Installing Go (distro package)" apt-get install -y golang-go || true
-    g="$(command -v go 2>/dev/null)"
-    if [[ -n "$g" ]]; then
-        _go_ok "$g" || warn "Distro Go is older than 1.$GO_MIN_MINOR — the build may fail."
-        return 0
-    fi
+    for g in /usr/local/go/bin/go "$(command -v go 2>/dev/null)" /usr/bin/go; do
+        [[ -n "$g" ]] && _go_ok "$g" && { export PATH="$(dirname "$g"):$PATH"; export HOME="${HOME:-/root}"; return 0; }
+    done
+    warn "No supported Go toolchain found (need >= $GO_MIN_VERSION) — use the Python fallback."
     return 1
 }
 

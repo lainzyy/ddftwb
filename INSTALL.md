@@ -1,4 +1,4 @@
-<!-- Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. -->
+<!-- 2026//ddftwb -->
 # AutoVPN-Pro — Installation Guide
 
 Complete installation guide for a fresh VPS. Read it once before you start.
@@ -656,4 +656,4 @@ yourself with `userdel -f <username>`.
 
 ## License
 
-Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+2026//ddftwb

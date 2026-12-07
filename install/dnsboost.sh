@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/dnsboost.sh
 #  Installs DNS Boost: parallel DNSTT tunnels + V2Ray inside
@@ -98,7 +98,7 @@ fi
 # ---------- config ----------
 mkdir -p /etc/vpn
 cat > /etc/vpn/dnsboost.conf <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 DNSBOOST_NS_DOMAIN="$NS2_DOMAIN"
 DNSBOOST_OLD_NS_DOMAIN="$NS_DOMAIN"
 DNSBOOST_OLD_PORT="5302"
@@ -159,7 +159,7 @@ fi
 # ---------- services ----------
 # slowdns2: second tunnel, v2dns domain -> Xray SOCKS.
 cat > /etc/systemd/system/slowdns2.service <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=SlowDNS (DNSTT) Server - DNS Boost tunnel (V2Ray/SOCKS)
 After=network.target
@@ -187,7 +187,7 @@ if [[ -s /etc/vpn/slipstream.conf ]]; then
     [[ -n "$SLIP_DOM" ]] && SLIP_ARGS=" --slip-domain $SLIP_DOM --slip-backend 127.0.0.1:5303"
 fi
 cat > /etc/systemd/system/dns-router.service <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=DNS Boost router (UDP 53 -> SlowDNS tunnels)
 After=network.target slowdns.service slowdns2.service

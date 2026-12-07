@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - WireGuard menu (same layout as AutoscriptXRAY).
 # NOTE (v2.48): WireGuard accounts are unlimited-only — there is
 # deliberately no Renew option here. WG peers carry no expiry in

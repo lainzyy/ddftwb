@@ -1,196 +1,217 @@
-// Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
-// AutoVPN-Pro - internal/go/stunnel-ws/main.go
-// SSH SSL WebSocket service: listens on 0.0.0.0:2096 (Nginx
-// terminates TLS on 443 and proxies here). The X-Real-Host header
-// selects the backend, loopback only (default 127.0.0.1:109).
-// Minimal HTTP 101 upgrade tunnel — NOT RFC 6455 WebSocket framing.
+// 2026//ddftwb
+// HTTP 101 upgrade tunnel to Dropbear. This deliberately relays raw SSH
+// bytes after the upgrade; it does not implement RFC 6455 frame encoding.
 package main
 
 import (
 	"bufio"
 	"crypto/sha1"
 	"encoding/base64"
-	"fmt"
+	"errors"
 	"io"
 	"log"
 	"net"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	ListenAddr  = "0.0.0.0:2096"
-	DefaultHost = "127.0.0.1:109"
-	// MaxHeaderBytes / MaxHeaderLines cap the handshake a client
-	// may send: without a cap a client can stream header lines
-	// indefinitely (same 64 KB ceiling as the Python WS proxies).
-	MaxHeaderBytes = 64 * 1024
-	MaxHeaderLines = 100
-	// RFC 6455 magic GUID for the Sec-WebSocket-Accept computation.
-	WebSocketGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-	// Idle timeout + connection cap: without them an idle or
-	// half-open connection is held forever and a connection flood
-	// exhausts goroutines/memory. The deadline is per-read (an
-	// active connection is never cut).
-	IdleTimeout    = 5 * time.Minute
-	MaxConnections = 256
+	ListenAddr       = "0.0.0.0:2096"
+	DefaultHost      = "127.0.0.1:109"
+	MaxHeaderBytes   = 64 * 1024
+	MaxHeaderLines   = 100
+	WebSocketGUID    = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+	HandshakeTimeout = 10 * time.Second
+	ConnectTimeout   = 10 * time.Second
+	IdleTimeout      = 5 * time.Minute
+	MaxConnections   = 256
 )
 
-// connSlots caps concurrent tunnels; a connection past the cap gets
-// a 503 instead of a goroutine.
 var connSlots = make(chan struct{}, MaxConnections)
 
-// idleConn resets the read deadline on every Read, so an idle
-// connection times out while an active one is never cut.
+// Successful traffic in either direction refreshes BOTH socket deadlines.
+// A quiet upload must not terminate an otherwise active download.
 type idleConn struct {
 	net.Conn
-	timeout time.Duration
+	touch func()
 }
 
 func (c *idleConn) Read(b []byte) (int, error) {
-	_ = c.Conn.SetReadDeadline(time.Now().Add(c.timeout))
-	return c.Conn.Read(b)
+	n, err := c.Conn.Read(b)
+	if n > 0 && c.touch != nil {
+		c.touch()
+	}
+	return n, err
 }
 
-// CloseWrite delegates to the underlying TCP connection so the
-// half-close in handle() keeps working through the wrapper.
+func (c *idleConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	if n > 0 && c.touch != nil {
+		c.touch()
+	}
+	return n, err
+}
+
 func (c *idleConn) CloseWrite() error {
-	if tcp, ok := c.Conn.(*net.TCPConn); ok {
-		return tcp.CloseWrite()
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
 	}
 	return nil
 }
 
-// websocketAccept computes the Sec-WebSocket-Accept value for a
-// Sec-WebSocket-Key, per RFC 6455.
 func websocketAccept(key string) string {
-	h := sha1.New()
-	h.Write([]byte(strings.TrimSpace(key) + WebSocketGUID))
-	return base64.StdEncoding.EncodeToString(h.Sum(nil))
+	// SHA-1 is mandated by the upgrade handshake, not used for passwords.
+	sum := sha1.Sum([]byte(strings.TrimSpace(key) + WebSocketGUID))
+	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
-// buildResponse returns a standards-compliant 101 WebSocket upgrade
-// response for the given handshake headers. The proper 101 matters:
-// the old bare "101" with only a Content-Length was rejected by
-// HAProxy's HTTP parser with 502 (nginx tolerated it, HAProxy does
-// not). If no Sec-WebSocket-Key is present, the Accept line is
-// omitted but Upgrade/Connection are still sent.
-func buildResponse(headers []string) []byte {
-	var b strings.Builder
-	b.WriteString("HTTP/1.1 101 Switching Protocols\r\n")
-	b.WriteString("Upgrade: websocket\r\n")
-	b.WriteString("Connection: upgrade\r\n")
+func getHeader(headers []string, key string) string {
 	for _, line := range headers {
-		if i := strings.Index(line, ":"); i > 0 && strings.EqualFold(strings.TrimSpace(line[:i]), "Sec-WebSocket-Key") {
-			b.WriteString("Sec-WebSocket-Accept: " + websocketAccept(line[i+1:]) + "\r\n")
-			break
-		}
-	}
-	b.WriteString("\r\n")
-	return []byte(b.String())
-}
-
-func main() {
-	ln, err := net.Listen("tcp", ListenAddr)
-	if err != nil {
-		log.Fatal(err)
-	}
-	log.Printf("SSH WSS listening on %s", ListenAddr)
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			continue
-		}
-		go handle(conn)
-	}
-}
-
-func handle(client net.Conn) {
-	defer client.Close()
-	select {
-	case connSlots <- struct{}{}:
-		defer func() { <-connSlots }()
-	default:
-		_, _ = client.Write([]byte("HTTP/1.1 503 Service Unavailable\r\n\r\n"))
-		return
-	}
-	client = &idleConn{Conn: client, timeout: IdleTimeout}
-	reader := bufio.NewReader(client)
-	var headers []string
-	// Read the handshake line by line with ReadLine (not
-	// ReadString, which buffers a newline-less line without
-	// bound): cap both the line count and the total bytes.
-	total := 0
-	var cur []byte
-	for {
-		frag, isPrefix, err := reader.ReadLine()
-		if err != nil {
-			return
-		}
-		total += len(frag) + 1
-		if total > MaxHeaderBytes || len(headers) >= MaxHeaderLines {
-			return
-		}
-		cur = append(cur, frag...)
-		if isPrefix {
-			continue
-		}
-		if len(cur) == 0 {
-			break // blank line: end of headers
-		}
-		headers = append(headers, string(cur)+"\r\n")
-		cur = cur[:0]
-	}
-	hostPort := getHeader(strings.Join(headers, ""), "X-Real-Host")
-	if hostPort == "" {
-		hostPort = DefaultHost
-	}
-	// v2.52: the old check was a prefix match (HasPrefix "127.0.0.1"),
-	// which accepted "127.0.0.1.evil.com:443" (resolves via DNS to an
-	// attacker host) and any loopback port — the panel (18080), the
-	// unauthenticated Xray SOCKS (10808), the Xray API (10085). This
-	// service binds 0.0.0.0:2096 and is directly reachable, so the
-	// header was an unauthenticated tunnel to the whole loopback.
-	// Parse it and allow exactly one backend: Dropbear on 127.0.0.1:109.
-	host, port, err := net.SplitHostPort(hostPort)
-	if err != nil || (host != "127.0.0.1" && host != "localhost") || port != "109" {
-		client.Write([]byte("HTTP/1.1 403 Forbidden\r\n\r\n"))
-		return
-	}
-	target, err := net.Dial("tcp", hostPort)
-	if err != nil {
-		return
-	}
-	defer target.Close()
-	target = &idleConn{Conn: target, timeout: IdleTimeout}
-	if _, err := client.Write(buildResponse(headers)); err != nil {
-		return
-	}
-	go func() {
-		_, _ = io.Copy(target, reader)
-		if cw, ok := target.(interface{ CloseWrite() error }); ok {
-			_ = cw.CloseWrite()
-		}
-	}()
-	_, _ = io.Copy(client, target)
-}
-
-func getHeader(raw string, key string) string {
-	for _, line := range strings.Split(raw, "\r\n") {
-		if strings.HasPrefix(strings.ToLower(line), strings.ToLower(key)+":") {
-			parts := strings.SplitN(line, ":", 2)
-			if len(parts) != 2 {
-				return ""
-			}
-			return strings.TrimSpace(parts[1])
+		if name, value, ok := strings.Cut(line, ":"); ok && strings.EqualFold(strings.TrimSpace(name), key) {
+			return strings.TrimSpace(value)
 		}
 	}
 	return ""
 }
 
-func init() {
-	fmt.Println("")
-	fmt.Println("AutoVPN-Pro Go WS Stunnel")
-	fmt.Println("Listening:", ListenAddr)
-	fmt.Println("")
+func buildResponse(headers []string) []byte {
+	response := "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: upgrade\r\n"
+	if key := getHeader(headers, "Sec-WebSocket-Key"); key != "" {
+		response += "Sec-WebSocket-Accept: " + websocketAccept(key) + "\r\n"
+	}
+	return []byte(response + "\r\n")
+}
+
+// ReadSlice bounds allocations even if the peer never sends a newline.
+// Keep reader for the relay: it may already contain the first SSH bytes.
+func readHeaders(reader *bufio.Reader) ([]string, error) {
+	var headers []string
+	var line []byte
+	total := 0
+	for {
+		fragment, err := reader.ReadSlice('\n')
+		total += len(fragment)
+		if total > MaxHeaderBytes {
+			return nil, errors.New("handshake exceeds byte limit")
+		}
+		line = append(line, fragment...)
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if string(line) == "\r\n" || string(line) == "\n" {
+			return headers, nil
+		}
+		if len(headers) >= MaxHeaderLines {
+			return nil, errors.New("handshake exceeds line limit")
+		}
+		headers = append(headers, string(line))
+		line = line[:0]
+	}
+}
+
+func startClient(client net.Conn) {
+	// Reserve capacity BEFORE creating a goroutine. Even rejected writes
+	// are bounded, so overload cannot accumulate blocked workers.
+	select {
+	case connSlots <- struct{}{}:
+		go func() {
+			defer func() { <-connSlots }()
+			handle(client)
+		}()
+	default:
+		_ = client.SetWriteDeadline(time.Now().Add(time.Second))
+		_, _ = client.Write([]byte("HTTP/1.1 503 Service Unavailable\r\n\r\n"))
+		_ = client.Close()
+	}
+}
+
+func handle(client net.Conn) {
+	handleTunnel(client, DefaultHost, HandshakeTimeout, IdleTimeout)
+}
+
+func handleTunnel(rawClient net.Conn, targetAddr string, handshakeTimeout, idleTimeout time.Duration) {
+	defer rawClient.Close()
+	client := &idleConn{Conn: rawClient}
+	// Absolute deadline: trickling header bytes cannot extend the handshake.
+	_ = client.SetDeadline(time.Now().Add(handshakeTimeout))
+	reader := bufio.NewReader(client)
+	headers, err := readHeaders(reader)
+	if err != nil {
+		return
+	}
+
+	if value := getHeader(headers, "X-Real-Host"); value != "" {
+		host, port, err := net.SplitHostPort(value)
+		if err != nil || (host != "127.0.0.1" && host != "localhost") || port != "109" {
+			_, _ = client.Write([]byte("HTTP/1.1 403 Forbidden\r\n\r\n"))
+			return
+		}
+	}
+	// The accepted localhost alias still dials the fixed IPv4 loopback.
+	// It must never trigger DNS or select a different local service.
+
+	rawTarget, err := net.DialTimeout("tcp", targetAddr, ConnectTimeout)
+	if err != nil {
+		return
+	}
+	defer rawTarget.Close()
+	if _, err := client.Write(buildResponse(headers)); err != nil {
+		return
+	}
+
+	var deadlineMu sync.Mutex
+	touch := func() {
+		deadlineMu.Lock()
+		defer deadlineMu.Unlock()
+		deadline := time.Now().Add(idleTimeout)
+		_ = rawClient.SetDeadline(deadline)
+		_ = rawTarget.SetDeadline(deadline)
+	}
+	client.touch = touch
+	target := &idleConn{Conn: rawTarget, touch: touch}
+	touch()
+
+	copyStream := func(dst *idleConn, src io.Reader) {
+		if _, err := io.Copy(dst, src); err != nil {
+			// Interrupt the opposite copy on errors or idle expiry.
+			_ = rawClient.Close()
+			_ = rawTarget.Close()
+			return
+		}
+		_ = dst.CloseWrite()
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		copyStream(target, reader)
+	}()
+	copyStream(client, target)
+	// Preserve half-close in both directions and release the worker only
+	// after both copies finish; shared deadlines bound inactive peers.
+	<-done
+}
+
+func main() {
+	listener, err := net.Listen("tcp", ListenAddr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer listener.Close()
+	log.Printf("SSH upgrade tunnel listening on %s", ListenAddr)
+	for {
+		client, err := listener.Accept()
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			log.Printf("accept error: %v", err)
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
+		startClient(client)
+	}
 }

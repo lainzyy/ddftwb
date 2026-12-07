@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/mkcp-xhttp.sh
 #  Firewall rules for the Xray mKCP and XHTTP-H3 inbounds.

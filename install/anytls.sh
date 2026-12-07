@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/anytls.sh
 #  Installs AnyTLS (TLS-based proxy) on TCP port 443, behind
@@ -154,7 +154,7 @@ EOF
 fi
 
 cat > /etc/systemd/system/sing-box.service <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=sing-box (AnyTLS server)
 After=network.target

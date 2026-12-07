@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/wg.sh
 #  Installs WireGuard + initial wg0 configuration.
@@ -59,7 +59,7 @@ if [[ -f wg0.conf ]] && grep -q '^\[Interface\]' wg0.conf; then
     step "Reusing existing wg0.conf (peers preserved)."
 else
 cat > wg0.conf <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Interface]
 Address = 10.66.66.1/24
 ListenPort = 51820

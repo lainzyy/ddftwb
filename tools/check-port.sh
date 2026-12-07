@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - tools/check-port.sh — check whether a port is free.
 # Usage: check-port.sh <port> [tcp|udp]
 port="$1"; proto="${2:-tcp}"

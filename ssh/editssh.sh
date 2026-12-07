@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - ssh/editssh.sh — edit an SSH account: password,
 # data limit (GB), max connections, or expiry (remaining days).
 # Passwords are hashed, so the current one cannot be shown — only

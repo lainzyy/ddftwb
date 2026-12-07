@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - install/checksums.sha256
 # Pinned SHA-256 hashes for downloaded binaries, verified 2026-12-04
 # against the upstream release bytes (Slipstream hashes cross-checked
@@ -42,3 +42,19 @@ e7c52241299fe85aba11e9d36e85d8d88ddbb5799ac0e33d272219d20e313bab  hysteria-arm64
 f75e976ec0159c7d4734708d66247303a3f5c923614aa37c5764bfd82e57b97a  sing-box-amd64
 281d1ac13395622b14c79db146403fdae6d16b1eb7ac421dfbc29e55a6e0d54a  sing-box-arm64
 3695bf5b0aad5479743337f300fe561c4334ea185ba83d4ac7579422386143d6  sing-box-armv7
+# BadVPN UDPGW — Rust drop-in replacements (user-approved 2026-12-07).
+# Keys are the SOURCE repo, so a fallback never overwrites a good pin:
+# badvpn-dean-* = Dean6767/RustBadVpnUdpgw v0.2.0 (.tar.gz, hash matches
+# the upstream .sha256), badvpn-azziz-* = azziz1601/badvpn-udpgw-rs
+# v1.2.0 (raw binary, hash matches the upstream SHA256SUMS-*.txt).
+# "badvpn-udpgw" above is the OLD AutoscriptXRAY deps-v2 binary, kept
+# pinned for rollback but no longer installed by install/ssh.sh.
+795b3d718c18201ad753bcd8ca5951e81ded91abbe2c3a512e12d7f11f92ca07  badvpn-dean-amd64
+816eb7a89512d9713f0e61631b288880857763470c41e831f5bb33bbc6546f17  badvpn-dean-arm64
+687459715bd40c60c8174dc7990ad2f06d50c6f9a9eac0963e49f5e936500fe7  badvpn-azziz-amd64
+1bcfa2f60b7bbd4e849c2dbcd14e47dbe0528d4871cb76ae017ed97f68dbce1e  badvpn-azziz-arm64
+
+# Go 1.27.4 official Linux archives (https://go.dev/dl/?mode=json).
+7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  go-amd64
+3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92  go-arm64
+e50964c41c6e187375387939e2f380de7250eba44e2259dfeb75c540d9d585c3  go-armv7

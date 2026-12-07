@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/stunnel.sh
 #  Installs real stunnel for raw SSH over TLS on port 443.
@@ -42,7 +42,7 @@ mkdir -p /etc/vpn
 # hook in install/xray.sh restarts it alongside nginx.
 mkdir -p /etc/stunnel
 cat > /etc/stunnel/stunnel.conf <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro stunnel: raw SSH over TLS (Direct SNI / SSL+SSH apps).
 # Listens on loopback only; HAProxy owns the public port 443.
 # sslVersion = TLSv1.2 enforces TLS 1.2+ on its own; do NOT add

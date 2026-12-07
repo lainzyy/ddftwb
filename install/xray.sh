@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/xray.sh
 #  Installs Xray-core + Nginx site + Let's Encrypt certificate.
@@ -155,7 +155,7 @@ if [[ -z "${REALITY_PRIVKEY:-}" ]]; then
     # the config file as a literal line and never executed.)
     [[ -n "${REALITY_PUBKEY:-}" ]] || { err "Could not derive the VLESS Reality public key — aborting (a Reality inbound with an empty public key would break every client)."; exit 1; }
     cat > /etc/vpn/reality.conf <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 REALITY_PRIVATE_KEY="$REALITY_PRIVKEY"
 REALITY_PUBLIC_KEY="$REALITY_PUBKEY"
 REALITY_SHORT_ID="$REALITY_SHORTID"
@@ -185,7 +185,7 @@ if [[ -n "${REALITY_PRIVKEY:-}" ]]; then
        ! grep -q "^REALITY_SHORT_ID=" /etc/vpn/reality.conf 2>/dev/null || \
        [[ -z "$_pub_val" ]] || [[ -z "$_sid_val" ]]; then
         {
-            printf '# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.\n'
+            printf '# 2026//ddftwb\n'
             printf 'REALITY_PRIVATE_KEY="%s"\n' "$REALITY_PRIVKEY"
             printf 'REALITY_PUBLIC_KEY="%s"\n' "${REALITY_PUBKEY:-}"
             printf 'REALITY_SHORT_ID="%s"\n' "$REALITY_SHORTID"
@@ -275,7 +275,7 @@ fi
 
 # ---------- Xray service ----------
 cat > /etc/systemd/system/xray.service <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=Xray Service
 Documentation=https://xtls.github.io/

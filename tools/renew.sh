@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - tools/renew.sh — renew any user by days.
 # Usage: renew.sh <protocol> <username> <days>
 # Protocol: vmess|vless|trojan|ssws|reality|ssh|zivpn|wireguard|hysteria|hysteria1|anytls|juicity|mieru|tuic|ikev2|openvpn

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - tools/dns-change.sh
 #  Change the server DNS resolver.
@@ -155,7 +155,7 @@ esac
 mkdir -p /etc/vpn
 [[ -s "$DNS_CONF" ]] && cp -f "$DNS_CONF" "$DNS_CONF.bak" 2>/dev/null || true
 cat > "$DNS_CONF" <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro server DNS choice (set by tools/dns-change.sh).
 DNS_PRIMARY="$DNS_PRIMARY"
 DNS_SECONDARY="$DNS_SECONDARY"

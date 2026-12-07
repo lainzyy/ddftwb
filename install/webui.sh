@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/webui.sh
 #  Installs the Web UI (Flask) behind Nginx at /panel/.
@@ -92,7 +92,7 @@ print(generate_password_hash(sys.stdin.read()))" 2>/dev/null)
     unset WEBUI_PASS
     [[ -n "$WEBUI_HASH" ]] || { err "Could not hash the password."; exit 1; }
     cat > /etc/vpn/webui.conf <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 WEBUI_USER=$WEBUI_USER
 WEBUI_PASS_HASH=$WEBUI_HASH
 WEBUI_PORT=18080

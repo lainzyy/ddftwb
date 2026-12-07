@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/hysteria1.sh
 #  Installs Hysteria 1 (QUIC/UDP proxy, apernet/hysteria v1.3.5)
@@ -148,7 +148,7 @@ if [[ ! -f /etc/hysteria1/config.json ]]; then
 fi
 
 cat > /etc/systemd/system/hysteria1-server.service <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=Hysteria1 VPN Server (obfs)
 After=network.target

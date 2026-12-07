@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. */
+/* 2026//ddftwb */
 (() => {
   'use strict';
   const root = document.documentElement;

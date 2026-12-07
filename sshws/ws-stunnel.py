@@ -1,116 +1,186 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
-# ==========================================================
-#  AutoVPN-Pro - sshws/ws-stunnel.py
-#  SSH SSL WebSocket service on port 2096. Nginx terminates TLS
-#  on 443 and proxies here. The X-Real-Host header selects the
-#  backend (loopback only, port 109 only, default 127.0.0.1:109).
-#
-#  Transport note: minimal HTTP 101 upgrade tunnel, NOT RFC 6455.
-# ==========================================================
+# 2026//ddftwb
+# HTTP 101 upgrade tunnel to Dropbear; raw SSH after the handshake.
+# This is not an RFC 6455 framed WebSocket implementation.
+import base64
+import hashlib
+import select
 import socket
 import threading
+import time
 
 LISTEN_ADDR = "0.0.0.0"
 LISTEN_PORT = 2096
 DEFAULT_TARGET = ("127.0.0.1", 109)
 BUFFER_SIZE = 16384
-RESPONSE = b"HTTP/1.1 101 Switching Protocols\r\nContent-Length: 104857600000\r\n\r\n"
-# Idle timeout + connection cap: without them an idle or half-open
-# connection is held forever and a connection flood exhausts
-# threads/memory. The socket timeout is per-operation (an active
-# connection is never cut); the semaphore caps concurrent tunnels.
-# (Same limits as the Go services in internal/go/.)
-IDLE_TIMEOUT = 300  # seconds
+MAX_HEADER_BYTES = 64 * 1024
+MAX_HEADER_LINES = 100
+HANDSHAKE_TIMEOUT = 10
+CONNECT_TIMEOUT = 10
+IDLE_TIMEOUT = 300
 MAX_CONNECTIONS = 256
-_connection_slots = threading.Semaphore(MAX_CONNECTIONS)
+WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+_connection_slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
 
 
-def relay(source, target):
-    try:
-        while True:
-            data = source.recv(BUFFER_SIZE)
-            if not data:
-                break
-            target.sendall(data)
-    except OSError:
-        pass
-    finally:
-        try:
-            target.shutdown(socket.SHUT_WR)
-        except OSError:
-            pass
+def get_header(headers, key):
+    for line in headers.split("\r\n"):
+        name, separator, value = line.partition(":")
+        if separator and name.strip().lower() == key.lower():
+            return value.strip()
+    return ""
+
+
+def build_response(headers):
+    response = ("HTTP/1.1 101 Switching Protocols\r\n"
+                "Upgrade: websocket\r\nConnection: upgrade\r\n")
+    key = get_header(headers, "Sec-WebSocket-Key")
+    if key:
+        # SHA-1 is required by the handshake, not used for passwords.
+        digest = hashlib.sha1((key + WEBSOCKET_GUID).encode("latin-1")).digest()
+        response += "Sec-WebSocket-Accept: " + base64.b64encode(digest).decode("ascii") + "\r\n"
+    return (response + "\r\n").encode("ascii")
+
+
+def read_handshake(client):
+    deadline = time.monotonic() + HANDSHAKE_TIMEOUT
+    request = bytearray()
+    while True:
+        marker = request.find(b"\r\n\r\n")
+        if marker >= 0:
+            end = marker + 4
+            if end > MAX_HEADER_BYTES or request[:marker].count(b"\r\n") + 1 > MAX_HEADER_LINES:
+                raise ValueError("Handshake exceeds header limit")
+            # Never discard SSH bytes coalesced with the final HTTP segment.
+            return bytes(request[:end]).decode("latin-1"), bytes(request[end:])
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Handshake deadline exceeded")
+        if len(request) >= MAX_HEADER_BYTES:
+            raise ValueError("Handshake exceeds byte limit")
+        client.settimeout(remaining)
+        chunk = client.recv(min(BUFFER_SIZE, MAX_HEADER_BYTES - len(request)))
+        if not chunk:
+            raise ConnectionError("Client disconnected during handshake")
+        request.extend(chunk)
 
 
 def parse_target(headers):
-    for line in headers.split("\r\n"):
-        if line.lower().startswith("x-real-host:"):
-            hostport = line.split(":", 1)[1].strip()
-            if ":" in hostport:
-                host, port = hostport.rsplit(":", 1)
-                # Port 109 only (Dropbear): any other loopback port
-                # (panel 18080, Xray SOCKS 10808, Xray API 10085)
-                # would turn this proxy into an unauthenticated
-                # tunnel to it. The Go service
-                # (internal/go/stunnel-ws) enforces the same
-                # allowlist.
-                if host in ("127.0.0.1", "localhost") and port.strip() == "109":
-                    return (host, 109)
-            return None
+    hostport = get_header(headers, "X-Real-Host")
+    if not hostport:
+        return DEFAULT_TARGET
+    host, separator, port = hostport.rpartition(":")
+    if not separator or host not in ("127.0.0.1", "localhost") or port != "109":
+        return None
+    # Accept localhost as an alias without performing a hostname lookup.
     return DEFAULT_TARGET
 
 
+def relay(client, target, initial=b""):
+    # A single worker multiplexes both directions. Bounded output buffers
+    # apply backpressure; select bounds writes as well as reads. Activity
+    # in either direction refreshes the common idle deadline.
+    client.setblocking(False)
+    target.setblocking(False)
+    peers = {client: target, target: client}
+    pending = {client: bytearray(), target: bytearray(initial)}
+    read_open = {client: True, target: True}
+    write_closed = {client: False, target: False}
+    last_activity = time.monotonic()
+    while True:
+        for source, destination in peers.items():
+            if not read_open[source] and not pending[destination] and not write_closed[destination]:
+                destination.shutdown(socket.SHUT_WR)
+                write_closed[destination] = True
+        readers = [source for source, destination in peers.items()
+                   if read_open[source] and len(pending[destination]) < BUFFER_SIZE]
+        writers = [destination for destination in peers if pending[destination]]
+        if not readers and not writers:
+            return
+        remaining = IDLE_TIMEOUT - (time.monotonic() - last_activity)
+        if remaining <= 0:
+            raise TimeoutError("Tunnel idle deadline exceeded")
+        try:
+            readable, writable, exceptional = select.select(readers, writers, list(peers), remaining)
+        except InterruptedError:
+            continue
+        if exceptional:
+            raise OSError("Tunnel socket error")
+        for source in readable:
+            destination = peers[source]
+            try:
+                chunk = source.recv(BUFFER_SIZE - len(pending[destination]))
+            except (BlockingIOError, InterruptedError):
+                continue
+            if chunk:
+                pending[destination].extend(chunk)
+                last_activity = time.monotonic()
+            else:
+                read_open[source] = False
+        for destination in writable:
+            try:
+                sent = destination.send(pending[destination])
+            except (BlockingIOError, InterruptedError):
+                continue
+            if sent == 0:
+                raise ConnectionError("Tunnel peer closed during write")
+            del pending[destination][:sent]
+            last_activity = time.monotonic()
+
+
 def handle(client):
-    if not _connection_slots.acquire(blocking=False):
-        try:
-            client.sendall(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
-        except OSError:
-            pass
-        try:
-            client.close()
-        except OSError:
-            pass
-        return
     try:
-        client.settimeout(IDLE_TIMEOUT)
-        request = b""
-        while b"\r\n\r\n" not in request:
-            chunk = client.recv(BUFFER_SIZE)
-            if not chunk:
-                return
-            request += chunk
-            if len(request) > 65536:
-                return
-        target_addr = parse_target(request.decode("utf-8", "ignore"))
+        headers, initial = read_handshake(client)
+        target_addr = parse_target(headers)
         if target_addr is None:
             client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
             return
-        target = socket.create_connection(target_addr, timeout=10)
-        target.settimeout(IDLE_TIMEOUT)
-        client.sendall(RESPONSE)
-        t = threading.Thread(target=relay, args=(client, target), daemon=True)
-        t.start()
-        relay(target, client)
-        t.join(timeout=2)
-    except OSError:
+        with socket.create_connection(target_addr, timeout=CONNECT_TIMEOUT) as target:
+            client.settimeout(CONNECT_TIMEOUT)
+            client.sendall(build_response(headers))
+            relay(client, target, initial)
+    except (OSError, ValueError):
         pass
     finally:
-        _connection_slots.release()
         try:
             client.close()
+        finally:
+            _connection_slots.release()
+
+
+def start_client(client):
+    # Acquire BEFORE starting a thread; rejection must not spawn workers.
+    if not _connection_slots.acquire(blocking=False):
+        try:
+            client.settimeout(1)
+            client.sendall(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
         except OSError:
             pass
+        finally:
+            client.close()
+        return None
+    try:
+        worker = threading.Thread(target=handle, args=(client,), daemon=True)
+        worker.start()
+    except RuntimeError:
+        # Resource exhaustion must not terminate the listener or leak a slot.
+        try:
+            client.close()
+        finally:
+            _connection_slots.release()
+        return None
+    return worker
 
 
 def main():
-    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind((LISTEN_ADDR, LISTEN_PORT))
-    server.listen(128)
-    print("SSH WSS listening on %s:%d" % (LISTEN_ADDR, LISTEN_PORT), flush=True)
-    while True:
-        client, _ = server.accept()
-        threading.Thread(target=handle, args=(client,), daemon=True).start()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind((LISTEN_ADDR, LISTEN_PORT))
+        server.listen(128)
+        print("SSH upgrade tunnel listening on %s:%d" % (LISTEN_ADDR, LISTEN_PORT), flush=True)
+        while True:
+            client, _ = server.accept()
+            start_client(client)
 
 
 if __name__ == "__main__":

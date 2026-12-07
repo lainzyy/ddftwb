@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - THEME
 #  Shared palette + UI helpers (256-colour terminals)
@@ -169,7 +169,7 @@ theme_footer() {
     w=$(tput cols 2>/dev/null || echo 80)
     [[ "$w" =~ ^[0-9]+$ ]] || w=80
     (( w < 60 )) && w=60
-    _center_on "$w" "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved." "$GREY"
+    _center_on "$w" "2026//ddftwb" "$GREY"
     _center_on "$w" "Telegram: @PacketBreaker" "$GREY"
 }
 

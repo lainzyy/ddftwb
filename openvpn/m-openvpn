@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - OpenVPN menu (same layout as AutoscriptXRAY).
 # NOTE: renewing only extends the expiry in the user record —
 # the client certificate is long-lived (easy-rsa default 825

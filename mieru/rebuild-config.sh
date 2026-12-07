@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - mieru/rebuild-config.sh — rebuilds the Mieru
 # server config from /etc/mieru/users.db (lines: "username
 # password expiry") and applies it with `mita replace config`

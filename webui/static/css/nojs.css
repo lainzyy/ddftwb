@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved. */
+/* 2026//ddftwb */
 .theme-toggle, .mobile-menu, [data-password-toggle], .search-field, .filter-control { display:none; }
 @media(max-width:760px) {
   .shell { flex-direction:column; }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - edit a V2Ray user's UUID (usage: edit-uuid.sh vmess|vless|trojan|ssws).
 PROTO="${1:-vmess}"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

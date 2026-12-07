@@ -1,5 +1,5 @@
 # AutoVPN-Pro - Web UI config template
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 #
 # Copy this file to /etc/vpn/webui.conf and fill in the values.
 # Set file permissions to 600 (owner root only).

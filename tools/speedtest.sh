@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - tools/speedtest.sh — VPS speed test.
 # No arguments; prints the speedtest-cli simple format:
 #   Ping: X ms / Download: Y Mbit/s / Upload: Z Mbit/s

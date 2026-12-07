@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - tools/telegram-setup.sh
 #  Set up (or change) the Telegram bot from the menu.
@@ -119,7 +119,7 @@ echo ""
 echo "Saving..."
 mkdir -p /etc/vpn
 printf '# %s\nBOT_TOKEN=%s\nCHAT_ID=%s\n' \
-    "${COPYRIGHT_LINE:-Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.}" \
+    "${COPYRIGHT_LINE:-2026//ddftwb}" \
     "$new_token" "$new_chat" > "$TG_CONF"
 chmod 600 "$TG_CONF"
 theme_ok "Saved to $TG_CONF (mode 600)."

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - udp/monitor-zivpn.sh — ZiVPN online users.
 # Honest note: ZiVPN exposes no per-user session table, so this
 # counts users with a successful authentication in the ZiVPN
@@ -21,7 +21,7 @@ echo ""
 # word in the log (timestamps, "success", hostnames...) as a user.
 count=$(journalctl -u zivpn --since "15 minutes ago" --no-pager 2>/dev/null \
     | grep -iE 'auth|login|connect' | grep -oE '[a-zA-Z0-9_-]{3,32}' | sort -u \
-    | while read -r _w; do grep -q "^$_w[[:space:]]" /etc/zivpn/users.db 2>/dev/null && echo "$_w"; done | wc -l)
+    | while read -r _w; do grep -q "^${_w}[[:space:]]" /etc/zivpn/users.db 2>/dev/null && echo "$_w"; done | wc -l)
 echo "Users with recent authentication: $count"
 echo ""
 echo "Service status: $(systemctl is-active zivpn 2>/dev/null)"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - udp/rebuild-config.sh — rebuild /etc/zivpn/config.json
 # from /etc/zivpn/users.db (usernames only — ZiVPN uses the username
 # as the password, as in the old script).

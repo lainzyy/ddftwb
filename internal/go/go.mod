@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+// 2026//ddftwb
 module autovpn-pro
 
-go 1.21
+go 1.27.4

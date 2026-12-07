@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - ssh/addssh.sh
 #  Creates an SSH account with limits:
@@ -230,7 +230,7 @@ SSH port   : 22 (use port 22 in the app, not 53)
 Payload WS
 
 GET / HTTP/1.1[crlf]
-Host: $DOMAIN[crlf]
+Host: ${DOMAIN}[crlf]
 Upgrade: websocket[crlf]
 Connection: Upgrade[crlf]
 [crlf]
@@ -245,7 +245,7 @@ GET / HTTP/1.1[crlf]
 Host: [host][crlf]
 [crlf]
 PATCH / HTTP/1.1[crlf]
-Host: $DOMAIN[crlf]
+Host: ${DOMAIN}[crlf]
 Upgrade: websocket[crlf]
 Connection: Upgrade[crlf]
 [crlf][split]

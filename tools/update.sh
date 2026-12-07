@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - tools/update.sh — one-command update.
 # Pulls the latest AutoVPN-Pro from GitHub and replaces the
 # installed scripts in /etc/autoscriptvpn, WITHOUT touching user

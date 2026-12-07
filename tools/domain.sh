@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - tools/domain.sh — change the Xray domain.
 # Changing the domain also re-issues the certificate, because
 # the certificate is bound to the domain name.

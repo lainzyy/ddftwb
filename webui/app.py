@@ -1,5 +1,5 @@
 # AutoVPN-Pro - Web UI
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 #
 # Flask web UI for AutoVPN-Pro. Flask + Python standard library only.
 # Reads all secrets from /etc/vpn/webui.conf and /etc/vpn/webui-secret.
@@ -22,7 +22,7 @@ from flask import (Flask, flash, redirect, render_template, request,
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
-COPYRIGHT = "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+COPYRIGHT = "2026//ddftwb"
 PRODUCT = "AutoVPN-Pro"
 
 # v2.50: Dark / Light theme. The choice is stored in a cookie

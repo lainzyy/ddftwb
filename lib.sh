@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - lib.sh
 #  Shared runtime library for the menu, sub-menus and tools.
@@ -12,7 +12,7 @@ VPN_DIR="/etc/vpn"
 USERS_DIR="/etc/vpn/users"
 XRAY_CONFIG="/etc/xray/config.json"
 XRAY_LOG="/var/log/xray/access.log"
-COPYRIGHT_LINE="Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+COPYRIGHT_LINE="2026//ddftwb"
 
 mkdir -p "$USERS_DIR" 2>/dev/null || true
 

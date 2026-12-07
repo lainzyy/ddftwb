@@ -1,9 +1,9 @@
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # Shared contract — AutoVPN-Pro v2 (read this first, follow it exactly)
 
 Project: fresh VPS VPN script, violet-to-magenta theme, English ONLY (zero
 non-English words anywhere), copyright in EVERY file:
-"Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+"2026//ddftwb"
 
 ## Sourcing rule (user correction, binding)
 
@@ -27,6 +27,23 @@ is switched to another upstream and no release version or URL is changed:
   prebuilt server binary comes from the Mygod releases (v0.1.1),
   fallback AliRezaBeigy/slipstream-rust-deploy. Nothing else in the
   sourcing rule changed.
+- NOTE (user-approved badvpn-udpgw swap, 2026-12-07): for amd64 and
+  arm64 the badvpn-udpgw gateway no longer uses the deps-v2 binary or the
+  ambrop72/badvpn C build. It now tries, in order: Dean6767/RustBadVpnUdpgw
+  v0.2.0, then azziz1601/badvpn-udpgw-rs v1.2.0, then falls back to the C
+  build. Downloaded assets for both architectures matched upstream SHA-256
+  checksums. ARM64 binaries passed CLI/startup checks with the service's
+  flags; amd64 execution and client interoperability remain untested.
+  The udpgw unit, binary path and port remain unchanged. armv7 has no Rust build and
+  goes straight to the C build. Pinned as badvpn-dean-<arch> and
+  badvpn-azziz-<arch> in install/checksums.sha256; the deps-v2 pin is kept
+  for rollback. BACKUP-DEPS.md has the full source list.
+- NOTE (user-requested dependency updates, 2026-12-07): the bundled Go
+  SSH transports now build with Go >= 1.27.4, the latest stable version
+  verified against go.dev on this date. Official go.dev/dl and
+  dl.google.com/go sources are unchanged; downloaded Linux toolchains
+  are pinned as go-<arch>. Python fallbacks continue using distro Python
+  and the standard library only.
 
 ## Usage accounting (per-client GB used / limit / remaining)
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - hysteria1/add-hysteria1.sh — add a Hysteria1 user.
 # NOTE: Hysteria 1 authenticates by PASSWORD only (v1.3.5 has no
 # per-user userpass mode — the server checks the client's password

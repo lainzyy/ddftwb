@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - hysteria1/renew-hysteria1.sh — renew a Hysteria1 user by days.
 # Rule: new expiry = current expiry + days. If the account is already
 # expired, new expiry = today + days.

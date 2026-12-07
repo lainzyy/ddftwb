@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - anytls/rebuild-config.sh — rebuilds
 # /etc/sing-box/config.json from the user databases and
 # restarts sing-box. The config holds TWO inbounds in one

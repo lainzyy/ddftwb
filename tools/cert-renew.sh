@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - tools/cert-renew.sh — renew the Let's Encrypt
 #  certificate. Usage: cert-renew.sh [domain]

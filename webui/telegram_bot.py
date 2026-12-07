@@ -1,5 +1,5 @@
 # AutoVPN-Pro - Telegram Bot
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 #
 # Telegram bot for AutoVPN-Pro. Python standard library ONLY
 # (urllib + json, getUpdates long polling). No extra packages.
@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta
 from urllib import request as urlrequest
 from urllib.error import URLError, HTTPError
 
-COPYRIGHT = "Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved."
+COPYRIGHT = "2026//ddftwb"
 PRODUCT = "AutoVPN-Pro"
 
 TELEGRAM_CONF = "/etc/vpn/telegram.conf"

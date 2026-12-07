@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - tools/usage-collect.sh
 #  Collects per-user traffic every 5 minutes (cron) and
@@ -260,7 +260,7 @@ if [[ -s "$HY_STATS_SECRET_FILE" ]] && command -v curl >/dev/null 2>&1 && comman
             [[ "$_tx" =~ ^[0-9]+$ && "$_rx" =~ ^[0-9]+$ ]] || continue
             # Only real users of this protocol (a name in the stats
             # map that is not in users.db is ignored, never inventoried).
-            grep -q "^$_user[[:space:]]" /etc/hysteria/users.db 2>/dev/null || continue
+            grep -q "^${_user}[[:space:]]" /etc/hysteria/users.db 2>/dev/null || continue
             _total=$(( _tx + _rx ))
             _last=$(_last_counter "$_user" "hysteria")
             if (( _total >= _last )); then _delta=$(( _total - _last )); else _delta=$_total; fi
@@ -302,7 +302,7 @@ if command -v mita >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
             "\($u) \(($down + $up) | floor)"
         ' 2>/dev/null | while read -r _user _total; do
             [[ "$_total" =~ ^[0-9]+$ ]] || continue
-            grep -q "^$_user[[:space:]]" /etc/mieru/users.db 2>/dev/null || continue
+            grep -q "^${_user}[[:space:]]" /etc/mieru/users.db 2>/dev/null || continue
             _last=$(_last_counter "$_user" "mieru")
             if (( _total >= _last )); then _delta=$(( _total - _last )); else _delta=$_total; fi
             _add_bytes "$_user" "$_delta"
@@ -341,7 +341,7 @@ if command -v ipsec >/dev/null 2>&1; then
             END { for (u in total) print u, total[u] }
         ' | while read -r _user _total; do
             [[ "$_total" =~ ^[0-9]+$ ]] || continue
-            grep -q "^$_user[[:space:]]" /etc/ikev2/users.db 2>/dev/null || continue
+            grep -q "^${_user}[[:space:]]" /etc/ikev2/users.db 2>/dev/null || continue
             _last=$(_last_counter "$_user" "ikev2")
             if (( _total >= _last )); then _delta=$(( _total - _last )); else _delta=$_total; fi
             _add_bytes "$_user" "$_delta"

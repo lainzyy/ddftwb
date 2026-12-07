@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/limits.sh
 #  Installs the account-limit enforcement system:
@@ -43,25 +43,25 @@ if [[ -n "$_MISSING_TOOLS" ]]; then
 fi
 
 cat > /etc/cron.d/autovpn-expire <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro: remove expired accounts every day at 03:00.
 0 3 * * * root /etc/autoscriptvpn/tools/expire-accounts.sh >/dev/null 2>&1
 EOF
 
 cat > /etc/cron.d/autovpn-limits <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro: enforce data + connection limits every 10 minutes.
 */10 * * * * root /etc/autoscriptvpn/tools/check-limits.sh >/dev/null 2>&1
 EOF
 
 cat > /etc/cron.d/autovpn-usage <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro: collect per-user traffic every 5 minutes.
 */5 * * * * root /etc/autoscriptvpn/tools/usage-collect.sh >/dev/null 2>&1
 EOF
 
 cat > /etc/cron.d/autovpn-notify <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro: Telegram alerts every 6 hours when a user is near a
 # data limit or about to expire (silent until the bot is configured).
 0 */6 * * * root /etc/autoscriptvpn/tools/notify.sh >/dev/null 2>&1

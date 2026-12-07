@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/reality.sh
 #  Installs VLESS Reality (Xray REALITY inbound, TCP 8443).
@@ -66,7 +66,7 @@ if [[ -z "${REALITY_PRIVKEY:-}" ]]; then
     REALITY_SHORTID=$(tr -dc 'a-f0-9' < /dev/urandom | head -c 8)
     mkdir -p /etc/vpn
     cat > /etc/vpn/reality.conf <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 REALITY_PRIVATE_KEY="$REALITY_PRIVKEY"
 REALITY_PUBLIC_KEY="$REALITY_PUBKEY"
 REALITY_SHORT_ID="$REALITY_SHORTID"

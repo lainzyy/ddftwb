@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/ssh.sh
 #  SSH + WebSocket + BadVPN UDPGW + UDP Custom.
@@ -94,7 +94,7 @@ DROPBEAR_EXTRA_ARGS="-p 143 -W 65536 -b /etc/issue.net"
 DROPBEAR_RECEIVE_WINDOW=65536
 EOF
 cat > /etc/systemd/system/dropbear.service <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=Dropbear SSH Server
 After=network.target
@@ -143,24 +143,69 @@ if (( GO_WS_OK == 1 )); then WS_DB_UNIT=dropbear-ws; WS_ST_UNIT=stunnel-ws; else
 DB_BIN="$(command -v dropbear 2>/dev/null || echo /usr/sbin/dropbear)"
 sed -i "s#__DROPBEAR_BIN__#$DB_BIN#" /etc/systemd/system/dropbear.service
 
-# ---------- BadVPN UDPGW (old repo's exact release file) ----------
-# amd64: the old repo ships an x86-64 binary and there is no apt
-# package for it. ARM: no official arm64 build exists, so the gateway
-# is built from the open-source BadVPN C code (ambrop72/badvpn) —
-# verified working on Oracle Ampere ARM64 (v2.21).
+# ---------- BadVPN UDPGW ----------
+# User-approved 2026-12-07: amd64/arm64 try Dean v0.2.0, then azziz
+# v1.2.0. armv7, or failure of both Rust sources, uses the C source build.
+# BadVPN and UDP Custom are optional; failures must not block core SSH.
 step "Installing BadVPN UDPGW..."
-# BadVPN and UDP Custom are OPTIONAL extras: a failure here must never stop
-# the core SSH services (OpenSSH / Dropbear / WebSocket) from being started.
+
+# Emit "<url> <checksum-key> <kind>" in the approved fallback order.
+# Update release tags and install/checksums.sha256 together.
+_badvpn_rs_sources() {
+    case "$1" in
+        amd64)
+            echo "https://github.com/Dean6767/RustBadVpnUdpgw/releases/download/v0.2.0/badvpn-udpgw-v0.2.0-x86_64-linux-musl.tar.gz badvpn-dean-amd64 tarball"
+            echo "https://github.com/azziz1601/badvpn-udpgw-rs/releases/download/v1.2.0/badvpn-udpgw-linux-amd64 badvpn-azziz-amd64 raw"
+            ;;
+        arm64)
+            echo "https://github.com/Dean6767/RustBadVpnUdpgw/releases/download/v0.2.0/badvpn-udpgw-v0.2.0-aarch64-linux-musl.tar.gz badvpn-dean-arm64 tarball"
+            echo "https://github.com/azziz1601/badvpn-udpgw-rs/releases/download/v1.2.0/badvpn-udpgw-linux-arm64 badvpn-azziz-arm64 raw"
+            ;;
+    esac
+}
+
+
+# Verify and smoke-test the staged binary before installing it.
+_install_badvpn_rs() {
+    local -a sources
+    local line url key kind tmp src member
+    mapfile -t sources < <(_badvpn_rs_sources "$ARCH")
+    for line in "${sources[@]}"; do
+        [[ -n "$line" ]] || continue
+        read -r url key kind <<< "$line"
+        tmp="$(mktemp -d)" || return 1
+        src=""
+        if download "$url" "$tmp/asset" && verify_sha256 "$tmp/asset" "$key"; then
+            if [[ "$kind" == "tarball" ]]; then
+                member="${url##*/}"
+                member="${member%.tar.gz}/badvpn-udpgw"
+                if tar -xzf "$tmp/asset" -C "$tmp" "$member" 2>/dev/null; then
+                    src="$tmp/$member"
+                fi
+            else
+                src="$tmp/asset"
+            fi
+            if [[ -n "$src" && -f "$src" ]] && chmod 755 "$src" &&
+               timeout 10 "$src" --help >/dev/null 2>&1 &&
+               install -m 755 "$src" /usr/local/bin/badvpn-udpgw; then
+                rm -rf "$tmp"
+                step "badvpn-udpgw installed from $key."
+                return 0
+            fi
+        fi
+        rm -rf "$tmp"
+        warn "badvpn-udpgw source '$key' failed download, verification, execution or installation — trying the next one."
+    done
+    return 1
+}
+
 _install_badvpn() {
-    if [[ "$ARCH" == "amd64" ]]; then
-        download "${RELEASE_URL}/badvpn-udpgw" /usr/local/bin/badvpn-udpgw || return 1
-        verify_sha256 /usr/local/bin/badvpn-udpgw "badvpn-udpgw" || return 1
-        chmod +x /usr/local/bin/badvpn-udpgw
-        # The prebuilt binary must actually run on this OS (glibc / libs).
-        /usr/local/bin/badvpn-udpgw --help >/dev/null 2>&1 || [[ $? -ne 126 && $? -ne 127 ]] || return 1
-        return 0
+    if [[ "$ARCH" == "amd64" || "$ARCH" == "arm64" ]]; then
+        _install_badvpn_rs && return 0
+        warn "Both Rust badvpn-udpgw sources failed for $ARCH — building from source (ambrop72/badvpn) instead."
+    else
+        warn "BadVPN UDPGW has no prebuilt $ARCH build — building from source (ambrop72/badvpn)..."
     fi
-    warn "BadVPN UDPGW has no official $ARCH build — building from source (ambrop72/badvpn)..."
     run_with_progress "Installing BadVPN build tools" apt-get install -y cmake build-essential git || return 1
     rm -rf /tmp/badvpn
     git clone --depth 1 https://github.com/ambrop72/badvpn.git /tmp/badvpn || return 1
@@ -239,7 +284,7 @@ chmod 644 /etc/systemd/system/dropbear.service /etc/systemd/system/ws-dropbear.s
 # (Root is never blocked.)
 cat > /etc/profile.d/vpn-limit.sh <<'EOF'
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro login guard: enforces the per-account connection limit.
 [[ "$USER" == "root" ]] && return
 LIMIT_FILE="/etc/vpn/users/$USER.json"

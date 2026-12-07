@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - tuic/rebuild-config.sh — rebuilds the
 # sing-box config (AnyTLS + TUIC inbounds). This is a thin
 # wrapper around anytls/rebuild-config.sh, which is the

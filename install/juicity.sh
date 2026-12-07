@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/juicity.sh
 #  Installs Juicity (QUIC/UDP proxy) on UDP port 8443.
@@ -105,7 +105,7 @@ EOF
 fi
 
 cat > /etc/systemd/system/juicity-server.service <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=juicity-server Service
 Documentation=https://github.com/juicity/juicity

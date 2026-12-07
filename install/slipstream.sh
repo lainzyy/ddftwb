@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/slipstream.sh
 #  Installs Slipstream (Mygod/slipstream-rust): a QUIC-over-DNS
@@ -161,7 +161,7 @@ fi
 
 # ---------- config ----------
 cat > /etc/vpn/slipstream.conf <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 SLIPSTREAM_NS_DOMAIN="$SLIP_DOMAIN"
 SLIPSTREAM_PORT="5303"
 SLIPSTREAM_TARGET="127.0.0.1:10808"
@@ -215,7 +215,7 @@ fi
 
 # ---------- service ----------
 cat > /etc/systemd/system/slipstream.service <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=Slipstream (QUIC over DNS) server - third DNS tunnel (V2Ray/SOCKS)
 After=network.target

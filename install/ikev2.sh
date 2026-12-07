@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/ikev2.sh
 #  Installs IKEv2/IPsec (StrongSwan) on UDP 500 + 4500.
@@ -120,7 +120,7 @@ rm -f /etc/letsencrypt/renewal-hooks/deploy/strongswan-reload.sh 2>/dev/null || 
 
 # --- ipsec.conf ---
 cat > /etc/ipsec.conf <<EOF
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 config setup
     uniqueids=never
 
@@ -157,7 +157,7 @@ EOF
 
 # --- strongswan.conf (MTU/MSS fix) ---
 cat > /etc/strongswan.conf <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 charon {
     load_modular = yes
     keep_alive = 15

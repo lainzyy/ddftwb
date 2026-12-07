@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - xray/menu-proto.sh — shared submenu for one Xray
 # protocol. Called as: menu-proto.sh vmess|vless|trojan|ssws
 PROTO="${1:-vmess}"

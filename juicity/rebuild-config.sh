@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro - juicity/rebuild-config.sh — rebuilds
 # /etc/juicity/server.json from /etc/juicity/users.db
 # (lines: "username uuid password expiry") and restarts the

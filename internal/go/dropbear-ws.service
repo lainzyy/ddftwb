@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 [Unit]
 Description=AutoVPN-Pro SSH WS (Go, Dropbear)
 After=network.target dropbear.service

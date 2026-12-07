@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - install/nginx.sh
 #  Installs Nginx as the reverse proxy (same method as the
@@ -37,7 +37,7 @@ verify_copyright /etc/nginx/nginx.conf
 # and Let's Encrypt issuance times out, failing the whole Xray
 # module. This file stays: the challenge location is harmless.
 cat > /etc/nginx/conf.d/default.conf <<'EOF'
-# Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
+# 2026//ddftwb
 # AutoVPN-Pro minimal port-80 site: serves only the ACME HTTP-01 challenge.
 server {
     listen 80 default_server;
