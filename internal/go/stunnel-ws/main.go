@@ -6,8 +6,10 @@ package main
 import (
 	"bufio"
 	"crypto/sha1"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
+	"flag"
 	"io"
 	"log"
 	"net"
@@ -24,7 +26,7 @@ const (
 	WebSocketGUID    = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 	HandshakeTimeout = 10 * time.Second
 	ConnectTimeout   = 10 * time.Second
-	IdleTimeout      = 5 * time.Minute
+	IdleTimeout      = time.Hour
 	MaxConnections   = 256
 )
 
@@ -195,13 +197,29 @@ func handleTunnel(rawClient net.Conn, targetAddr string, handshakeTimeout, idleT
 	<-done
 }
 
+func tlsListener(address, certificate, key string) (net.Listener, error) {
+	pair, err := tls.LoadX509KeyPair(certificate, key)
+	if err != nil {
+		return nil, err
+	}
+	return tls.Listen("tcp", address, &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{pair},
+		NextProtos:   []string{"http/1.1"},
+	})
+}
+
 func main() {
-	listener, err := net.Listen("tcp", ListenAddr)
+	address := flag.String("listen", ListenAddr, "WSS listen address")
+	certificate := flag.String("cert", "/etc/xray/cert.crt", "TLS certificate chain")
+	key := flag.String("key", "/etc/xray/private.key", "TLS private key")
+	flag.Parse()
+	listener, err := tlsListener(*address, *certificate, *key)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer listener.Close()
-	log.Printf("SSH upgrade tunnel listening on %s", ListenAddr)
+	log.Printf("SSH WSS (TLS) upgrade tunnel listening on %s", *address)
 	for {
 		client, err := listener.Accept()
 		if err != nil {

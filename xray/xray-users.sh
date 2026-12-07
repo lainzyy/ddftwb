@@ -119,13 +119,14 @@ xray_add_user() {
             return 1
         fi
     fi
-    if list_users "$proto" | awk -F'|' '{print $1}' | grep -qw "$user"; then
+    if list_users "$proto" | awk -F'|' '{print $1}' | grep -Fqx -- "$user"; then
         theme_err "User already exists!"
         return 1
     fi
     read -rp "Expiry (days, 0 = unlimited): " days
-    [[ "$days" =~ ^[0-9]+$ ]] || { theme_err "Invalid expiry days."; return 1; }
-    if [[ "$days" == "0" ]]; then exp="unlimited"; else exp=$(date -d "$days days" +%Y-%m-%d); fi
+    [[ "$days" =~ ^[0-9]{1,4}$ ]] && (( 10#$days <= 3650 )) || { theme_err "Expiry days must be between 0 and 3650."; return 1; }
+    days=$((10#$days))
+    if [[ "$days" == "0" ]]; then exp="unlimited"; else exp=$(date -d "$days days" +%Y-%m-%d) || return 1; fi
     uuid=$(new_uuid)
     field=$(xray_client_field "$proto")
     xray_backup
@@ -133,7 +134,11 @@ xray_add_user() {
         theme_err "Failed to add the user to the Xray config."
         return 1
     fi
-    user_record "$user" "$proto" "$uuid" "$exp" "0" "0"
+    if ! user_record "$user" "$proto" "$uuid" "$exp" "0" "0"; then
+        _jq_remove "$proto" "$user" || theme_err "Could not remove the unrecorded client; remove it manually."
+        theme_err "Failed to write the user record."
+        return 1
+    fi
     xray_show_links "$proto" "$user" "$uuid" "$domain" "$exp"
 }
 
@@ -158,8 +163,8 @@ xray_trial_user() {
         return 1
     fi
     if ! user_record "$user" "$proto" "$uuid" "$exp" "0" "0"; then
-        _jq_remove "$proto" "$user" 2>/dev/null || true
-        theme_err "Failed to write the user record — trial user removed."
+        _jq_remove "$proto" "$user" || theme_err "Could not remove the unrecorded trial; remove it manually."
+        theme_err "Failed to write the trial user record."
         return 1
     fi
     xray_show_links "$proto" "$user" "$uuid" "$domain" "$exp (1 day)"
@@ -182,7 +187,7 @@ xray_del_user() {
     rm -f "/etc/vpn/usage/$user.json"
     echo ""
     echo "Deleted $proto user $user."
-    if list_users "$proto" | awk -F'|' '{print $1}' | grep -qw "$user"; then
+    if list_users "$proto" | awk -F'|' '{print $1}' | grep -Fqx -- "$user"; then
         theme_err "Verified: $user is STILL in the config — remove it manually."
         return 1
     fi
@@ -202,7 +207,8 @@ xray_renew_user() {
         5) read -rp "Custom days: " days ;;
         *) theme_err "Invalid choice."; return 1 ;;
     esac
-    [[ "$days" =~ ^[0-9]+$ && "$days" -gt 0 ]] || { theme_err "Invalid days."; return 1; }
+    [[ "$days" =~ ^[0-9]{1,4}$ ]] && (( 10#$days > 0 && 10#$days <= 3650 )) || { theme_err "Days must be between 1 and 3650."; return 1; }
+    days=$((10#$days))
     old_exp=$(user_field "$user" expiry)
     if [[ -z "$old_exp" || "$old_exp" == "unlimited" ]]; then
         base=$(date +%F)
@@ -211,7 +217,7 @@ xray_renew_user() {
     else
         base=$(date +%F)
     fi
-    new_exp=$(date -d "$base + $days days" +%Y-%m-%d)
+    new_exp=$(date -d "$base + $days days" +%Y-%m-%d) || return 1
     echo ""
     echo "Renew $user: $old_exp -> $new_exp (+$days days)?"
     read -rp "Type YES to confirm: " confirm
@@ -222,7 +228,7 @@ xray_renew_user() {
     # from the Reality menu stays "vless" — the record is metadata,
     # the user keeps every inbound either way).
     keep_proto=$(user_field "$user" protocol); [[ -n "$keep_proto" ]] || keep_proto="$proto"
-    user_record "$user" "$keep_proto" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}"
+    user_record "$user" "$keep_proto" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}" || return 1
     theme_ok "Renewed: $user now expires $new_exp."
 }
 
@@ -258,7 +264,8 @@ xray_edit_uuid() {
         theme_err "Invalid UUID format. Expected: 8-4-4-4-12 hex digits."
         return 1
     fi
-    new_uuid="${new_uuid,,}"
+    # UUID hex is case-insensitive; Trojan and Shadowsocks passwords are not.
+    if [[ "$proto" != "trojan" && "$proto" != "ssws" ]]; then new_uuid="${new_uuid,,}"; fi
     echo ""
     echo "Change UUID for $user?"
     echo "  Old: $old_uuid"
@@ -274,7 +281,11 @@ xray_edit_uuid() {
     local exp gb conn keep_proto
     exp=$(user_field "$user" expiry); gb=$(user_field "$user" data_limit_gb); conn=$(user_field "$user" conn_limit)
     keep_proto=$(user_field "$user" protocol); [[ -n "$keep_proto" ]] || keep_proto="$proto"
-    user_record "$user" "$keep_proto" "$new_uuid" "${exp:-unlimited}" "${gb:-0}" "${conn:-0}"
+    if ! user_record "$user" "$keep_proto" "$new_uuid" "${exp:-unlimited}" "${gb:-0}" "${conn:-0}"; then
+        _jq_set_uuid "$proto" "$user" "$old_uuid" "$field" || theme_err "Could not restore the previous credential; check the live config."
+        theme_err "Failed to update the user record."
+        return 1
+    fi
     echo ""
     theme_ok "UUID changed for $user (expiry and limits unchanged)."
     echo "  Old: $old_uuid"
@@ -289,7 +300,7 @@ xray_check_user() {
     while IFS='|' read -r email ip; do
         [[ -n "$email" ]] || continue
         # only users of this protocol (email must exist in this protocol)
-        list_users "$proto" | awk -F'|' '{print $1}' | grep -qw "$email" || continue
+        list_users "$proto" | awk -F'|' '{print $1}' | grep -Fqx -- "$email" || continue
         printf ' %-18s %s\n' "$email" "$ip"
         ((count++))
     done < <(xray_online_users 15)
@@ -323,13 +334,11 @@ xray_list_users() {
 # clients (it is public by design); the private key is never printed.
 reality_conf() { grep -oP "^$1=\"\K[^\"]+" /etc/vpn/reality.conf 2>/dev/null || true; }
 reality_pubkey() { reality_conf REALITY_PUBLIC_KEY; }
-# reality_link USER UUID DOMAIN -> vless:// Reality link (plain Reality,
-# NO XTLS Vision flow). Verified 2026-12-03: flow=xtls-rprx-vision breaks
-# the Reality handshake on this server — the client sends its ClientHello
-# and the server never answers (no server log entry, client fails in
-# ~27 ms), while the same link without the flow connects fine (HTTP 200
-# via a real Xray client). Vision is an optional optimisation, not
-# required for Reality, so links omit it.
+# reality_link USER UUID DOMAIN -> vless:// plain Reality link.
+# The template and account helpers do not set a client flow, so the
+# exported link must omit it too. Vision requires matching client and
+# server settings; the earlier server-specific failure is not evidence
+# that XTLS Vision is incompatible with REALITY in general.
 reality_link() {
     local user="$1" uuid="$2" domain="$3" pubkey sid sni
     pubkey=$(reality_pubkey)
@@ -460,7 +469,7 @@ xray_show_links() {
             echo -e "Port           : 8443 (TCP)"
             echo -e "UUID           : $uuid"
             echo -e "Encryption     : none"
-            echo -e "Flow           : none (plain Reality — XTLS Vision breaks the handshake)"
+            echo -e "Flow           : none (plain Reality, matching the server config)"
             echo -e "Security       : reality"
             echo -e "SNI            : $(reality_conf REALITY_SNI)"
             echo -e "Dest           : $(reality_conf REALITY_DEST)"
@@ -479,6 +488,8 @@ xray_show_links() {
             echo -e "$line"
             ;;
         trojan)
+            local link_password
+            link_password=$(printf '%s' "$uuid" | jq -sRr '@uri')
             echo -e "Remarks        : $user"
             echo -e "Domain         : $domain"
             echo -e "Wildcard       : (bug.com).$domain"
@@ -490,10 +501,10 @@ xray_show_links() {
             echo -e "ServiceName    : trojan-grpc"
             echo -e "$line"
             echo -e "Link TLS       :"
-            echo -e "trojan://$uuid@$domain:443?security=tls&sni=$domain&type=ws&path=%2Ftrojan-ws#$user"
+            echo -e "trojan://$link_password@$domain:443?security=tls&sni=$domain&type=ws&path=%2Ftrojan-ws#$user"
             echo -e "$line"
             echo -e "Link gRPC      :"
-            echo -e "trojan://$uuid@$domain:443?security=tls&sni=$domain&type=grpc&serviceName=trojan-grpc#$user"
+            echo -e "trojan://$link_password@$domain:443?security=tls&sni=$domain&type=grpc&serviceName=trojan-grpc#$user"
             echo -e "$line"
             echo -e "Expired On     : $exp"
             echo -e "$line"

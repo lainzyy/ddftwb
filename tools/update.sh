@@ -2,10 +2,9 @@
 # 2026//ddftwb
 # AutoVPN-Pro - tools/update.sh — one-command update.
 # Pulls the latest AutoVPN-Pro from GitHub and replaces the
-# installed scripts in /etc/autoscriptvpn, WITHOUT touching user
-# data: users, configs, certificates and accounts live in
-# /etc/vpn/, /etc/xray/, /etc/zivpn/, /root/accounts/ and friends,
-# which are never overwritten here. A backup of the current
+# installed scripts and managed transports. Existing account records
+# are retained; managed gateway listeners and certificate hooks may
+# be migrated after validation. A backup of the current
 # install is kept under /root/autovpn-backup-<date> so a bad
 # update can be rolled back by copying it back.
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
@@ -87,6 +86,9 @@ for _d in wireguard openvpn zivpn hysteria hysteria1 sing-box mieru ikev2 haprox
     cp -a "/etc/$_d" "$BACKUP/$_d" 2>/dev/null || true
 done
 cp -a /etc/nginx/conf.d "$BACKUP/nginx-conf.d" 2>/dev/null || true
+for _unit in dropbear-ws stunnel-ws udp-custom; do
+    [[ ! -f /etc/systemd/system/$_unit.service ]] || cp -p "/etc/systemd/system/$_unit.service" "$BACKUP/$_unit.service" || exit 1
+done
 
 # Replace the installed scripts (same set setup.sh installs).
 # User data is NOT in /etc/autoscriptvpn, so it is untouched.
@@ -186,6 +188,49 @@ if [[ -d /root/AutoVPN-Pro/.git ]]; then
     fi
 fi
 
+
+# Refresh the transport executables before removing the downloaded source.
+# Merely replacing menu scripts would leave the old plaintext 2096 running.
+source /etc/autoscriptvpn/install/common.sh
+if [[ -f /usr/local/bin/stunnelws || -f /usr/local/bin/dropbearws ]]; then
+    _ws_stage=$(mktemp -d /usr/local/bin/.autovpn-ws.XXXXXX) || exit 1
+    if ! ensure_go \
+        || ! (cd "$TMP/internal/go" && CGO_ENABLED=0 go build -buildvcs=false -o "$_ws_stage/dropbearws" ./dropbear-ws \
+            && CGO_ENABLED=0 go build -buildvcs=false -o "$_ws_stage/stunnelws" ./stunnel-ws); then
+        theme_err "SSH transport build failed; existing executables were retained. Backup: $BACKUP"
+        rm -rf "$_ws_stage"
+        exit 1
+    fi
+    for _binary in dropbearws stunnelws; do
+        [[ -f /usr/local/bin/$_binary ]] && cp -p "/usr/local/bin/$_binary" "$BACKUP/$_binary"
+        install -m 755 "$_ws_stage/$_binary" "/usr/local/bin/.$_binary.new" \
+            && mv -f "/usr/local/bin/.$_binary.new" "/usr/local/bin/$_binary" || exit 1
+    done
+    cp "$TMP/internal/go/dropbear-ws.service" "$TMP/internal/go/stunnel-ws.service" /etc/systemd/system/ || exit 1
+    rm -rf "$_ws_stage"
+fi
+for _python in ws-dropbear.py ws-stunnel.py; do
+    [[ -f /usr/local/bin/$_python ]] && install -m 755 "$TMP/sshws/$_python" "/usr/local/bin/$_python"
+done
+if [[ -f /etc/systemd/system/udp-custom.service ]]; then
+    install -m 755 "$TMP/tools/udp-gate.sh" /usr/local/sbin/autovpn-udp-gate || exit 1
+    install -m 644 "$TMP/sshws/udp-custom.service" /etc/systemd/system/udp-custom.service || exit 1
+fi
+if [[ -f /etc/stunnel/stunnel.conf ]]; then
+    cp -p /etc/stunnel/stunnel.conf "$BACKUP/stunnel.conf"
+    sed -i -E 's/^[[:space:]]*sslVersion[[:space:]]*=[[:space:]]*TLSv1\.2[[:space:]]*$/sslVersionMin = TLSv1.2/' /etc/stunnel/stunnel.conf
+fi
+systemctl daemon-reload || exit 1
+open_firewall_ports
+configure_udp_gate || { theme_err "UDP gate update failed."; exit 1; }
+if command -v haproxy >/dev/null 2>&1 && [[ -f /etc/nginx/conf.d/xray.conf ]]; then
+    bash /etc/autoscriptvpn/tools/haproxy.sh regen || { theme_err "Gate migration failed; the previous gate was restored."; exit 1; }
+fi
+# Register the common deployment hook without forcing a new ACME order.
+_domain=$(cat /etc/xray/domain 2>/dev/null)
+if [[ -n "$_domain" && -f "$HOME/.acme.sh/${_domain}_ecc/fullchain.cer" ]]; then
+    install_certificate "$_domain" || { theme_err "Certificate hook migration failed."; exit 1; }
+fi
 rm -rf "$TMP"
 
 # Install any services that exist in the new version but not on this
@@ -308,7 +353,7 @@ if [[ -s /etc/vpn/telegram.conf ]]; then
     _tok=$(grep '^BOT_TOKEN=' /etc/vpn/telegram.conf 2>/dev/null | cut -d= -f2- | tr -d '"' | tr -d '[:space:]')
     [[ -n "$_tok" ]] && _TELEGRAM_HAS_TOKEN=1
 fi
-for _svc in xray nginx dropbear dropbear-ws stunnel-ws stunnel4 haproxy \
+for _svc in xray nginx dropbear dropbear-ws stunnel-ws ws-dropbear ws-stunnel stunnel4 haproxy \
     wg-quick@wg0 openvpn-server@server zivpn udp-custom udpgw slowdns slowdns2 dns-router slipstream \
     autovpn-webui hysteria-server sing-box juicity-server \
     mita strongswan-starter; do
@@ -418,7 +463,7 @@ fi
 echo ""
 theme_ok "Updated $CUR -> $NEW."
 echo "  Backup of the old install: $BACKUP"
-echo "  Users, configs and certificates were not touched."
+echo "  User records were retained; gateway listeners and TLS deployment were refreshed."
 echo ""
 # v2.52: on a non-interactive session there is no menu to return to.
 if [[ -t 0 ]]; then pause; exec tools-menu; else exit 0; fi

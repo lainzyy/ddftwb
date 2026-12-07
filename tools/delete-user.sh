@@ -13,6 +13,13 @@ done
 proto="$1"; user="$2"
 [[ -n "$proto" && -n "$user" ]] || { echo "Usage: delete-user.sh <protocol> <username>"; exit 1; }
 
+# Sing-box deletion must fail closed if config application fails.
+if [[ "$proto" == anytls || "$proto" == tuic ]]; then
+    _manager="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/singbox-users.sh"
+    [[ -f "$_manager" ]] || { echo "ERROR: singbox-users.sh is missing." >&2; exit 1; }
+    exec bash "$_manager" delete "$proto" "$user"
+fi
+
 case "$proto" in
     ssh)
         uid=$(id -u "$user" 2>/dev/null || true)
@@ -38,7 +45,7 @@ case "$proto" in
         sed -i "/^${user}[[:space:]]/d" /etc/zivpn/users.db 2>/dev/null || true
         bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || bash ./udp/rebuild-config.sh 2>/dev/null || true
         ;;
-    hysteria|hysteria1|anytls|juicity|mieru|tuic|ikev2)
+    hysteria|hysteria1|juicity|mieru|ikev2)
         # .db protocols (v2.47): remove the user line from the
         # protocol's users.db and rebuild its config. v2.49: GB
         # limits ARE now enforced for hysteria/mieru/ikev2 (they
@@ -50,10 +57,8 @@ case "$proto" in
         case "$proto" in
             hysteria) _db=/etc/hysteria/users.db; _rebuild=hysteria/rebuild-config.sh ;;
             hysteria1) _db=/etc/hysteria1/users.db; _rebuild=hysteria1/rebuild-config.sh ;;
-            anytls)   _db=/etc/sing-box/users.db; _rebuild=anytls/rebuild-config.sh ;;
             juicity)  _db=/etc/juicity/users.db; _rebuild=juicity/rebuild-config.sh ;;
             mieru)    _db=/etc/mieru/users.db; _rebuild=mieru/rebuild-config.sh ;;
-            tuic)     _db=/etc/sing-box/tuic-users.db; _rebuild=tuic/rebuild-config.sh ;;
             ikev2)    _db=/etc/ikev2/users.db; _rebuild=ikev2/rebuild-config.sh ;;
         esac
         if [[ -n "$_db" && -f "$_db" ]]; then

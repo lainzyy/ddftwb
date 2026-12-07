@@ -9,20 +9,13 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh;
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done
 
-clear
-theme_banner "ANYTLS MEMBERS"
-echo ""
-if [[ ! -s "$DB" ]]; then
-    theme_err "No AnyTLS users found."
-    pause
-    exec m-anytls
-fi
-printf ' %-16s %-14s %s\n' "USERNAME" "EXPIRES" "PROTOCOL"
-echo " ------------------------------------------------"
-while read -r u _p exp; do
-    [[ -z "$u" ]] && continue
-    printf ' %-16s %-14s %s\n' "$u" "$exp" "anytls"
-done < "$DB"
-echo ""
-pause
-exec m-anytls
+# List active and parked accounts through the same lock as account writes.
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+for _manager in /etc/autoscriptvpn/tools/singbox-users.sh "$DIR/../tools/singbox-users.sh"; do
+    if [[ -f "$_manager" ]]; then
+        bash "$_manager" --interactive list anytls
+        exit $?
+    fi
+done
+echo "ERROR: tools/singbox-users.sh is missing. Update the CLI tools first." >&2
+exit 1

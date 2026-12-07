@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from datetime import date, datetime, timedelta
@@ -41,6 +42,7 @@ BACKUP_DIRS = ("/etc/xray", "/etc/vpn", "/etc/wireguard",
                "/etc/zivpn", "/etc/openvpn", "/etc/nginx/conf.d")
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{2,31}$")
+SINGBOX_USERNAME_RE = re.compile(r"[A-Za-z0-9_-]{3,32}")
 UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
     re.IGNORECASE)
@@ -183,7 +185,8 @@ def esc(text):
 
 
 MAIN_KEYBOARD = keyboard([
-    [("SSH Users", "menu:ssh"), ("V2Ray Users", "menu:v2ray")],
+    [("SSH Users", "menu:ssh"), ("Xray Users", "menu:v2ray")],
+    [("Sing-box Users", "menu:singbox")],
     [("Services", "menu:services"), ("Online Users", "menu:online")],
     [("Usage", "menu:usage"), ("Tools", "menu:tools")],
     [("Refresh", "menu:main")],
@@ -200,7 +203,7 @@ def main_menu_text():
 
 # -------------------------------------------------------------- shell out
 
-def run_cmd(args, timeout=30, env=None):
+def run_cmd(args, timeout=30, env=None, input_text=None):
     try:
         # v2.52: `env` adds variables to the child's environment —
         # used for secrets, which must never travel in argv (visible
@@ -209,7 +212,7 @@ def run_cmd(args, timeout=30, env=None):
         if env:
             child_env.update(env)
         proc = subprocess.run(args, capture_output=True, text=True,
-                              timeout=timeout, env=child_env)
+                              timeout=timeout, env=child_env, input=input_text)
         return proc.returncode, proc.stdout, proc.stderr
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
         return 1, "", str(exc)
@@ -240,41 +243,60 @@ def load_xray_config():
         return json.load(fh)
 
 
-def validate_xray_config():
-    rc, out, err = run_cmd(["xray", "-test", "-config", XRAY_CONFIG], timeout=30)
+def validate_xray_config(path=None):
+    """Validate a staged JSON file, or the current config when omitted."""
+    rc, out, err = run_cmd(
+        ["xray", "-test", "-config", path or XRAY_CONFIG], timeout=30)
     if rc == 0:
         return True, "Xray config is valid."
     return False, "Xray config test failed: %s" % (err or out).strip()
 
 
 def save_xray_config(cfg):
-    if not os.path.exists(XRAY_CONFIG):
-        return False, "Xray config not found: %s" % XRAY_CONFIG
-    shutil.copy2(XRAY_CONFIG, XRAY_CONFIG_BAK)
+    """Validate a private candidate before replacing the live config."""
+    candidate = rollback = None
+    installed = False
     try:
-        with open(XRAY_CONFIG, "w", encoding="utf-8") as fh:
+        directory = os.path.dirname(XRAY_CONFIG)
+        fd, candidate = tempfile.mkstemp(prefix=".xray-", suffix=".json", dir=directory)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(cfg, fh, indent=2)
             fh.write("\n")
-        # v2.52: the config holds the Reality private key + every
-        # client UUID — root-only, like the CLI writers (lib.sh).
-        os.chmod(XRAY_CONFIG, 0o600)
-    except OSError as exc:
-        return False, "Could not write Xray config: %s" % exc
-    ok, msg = validate_xray_config()
-    if not ok:
-        try:
-            shutil.copy2(XRAY_CONFIG_BAK, XRAY_CONFIG)
-        except OSError:
-            pass
-        return False, "%s The previous config was restored." % msg
-    # v2.52: check the restart result — the old code ignored it and
-    # reported success while Xray was down.
-    rc, out, err = run_cmd(["systemctl", "restart", "xray"], timeout=60)
-    if rc != 0:
-        return False, "Xray config was written but xray failed to restart: %s" % (err or out).strip()
-    if service_status("xray") != "active":
-        return False, "Xray config was written but xray is not active after restart."
-    return True, "Xray config updated and xray restarted."
+        ok, msg = validate_xray_config(candidate)
+        if not ok:
+            return False, "%s The previous config is unchanged." % msg
+        fd, rollback = tempfile.mkstemp(prefix=".xray-rollback-", dir=directory)
+        os.close(fd)
+        shutil.copyfile(XRAY_CONFIG, rollback)
+        shutil.copyfile(rollback, XRAY_CONFIG_BAK)
+        os.chmod(XRAY_CONFIG_BAK, 0o600)
+        os.replace(candidate, XRAY_CONFIG)
+        candidate = None
+        installed = True
+        rc, out, err = run_cmd(["systemctl", "restart", "xray"], timeout=60)
+        if rc != 0 or service_status("xray") != "active":
+            raise RuntimeError("Xray failed to restart: %s" % (err or out).strip())
+        return True, "Xray config updated and xray restarted."
+    except (OSError, ValueError, TypeError, RuntimeError) as exc:
+        message = "Could not apply Xray config: %s" % exc
+        if installed and rollback:
+            recovery, rollback = rollback, None
+            try:
+                os.replace(recovery, XRAY_CONFIG)
+                rc, _, _ = run_cmd(["systemctl", "restart", "xray"], timeout=60)
+                message += " The previous config was restored."
+                if rc != 0 or service_status("xray") != "active":
+                    message += " Xray is still unavailable; check systemctl status xray."
+            except OSError:
+                message += " Restore failed; the previous config is preserved at %s." % recovery
+        return False, message
+    finally:
+        for path in (candidate, rollback):
+            if path:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
 
 
 def load_user_records():
@@ -454,7 +476,9 @@ def online_xray(minutes=15):
                     continue
                 if ts < cutoff:
                     continue
-                email_match = re.search(r"\[([^ ]+) >> ", line)
+                if " accepted " not in line:
+                    continue
+                email_match = re.search(r" email: ([A-Za-z0-9_-]+)\s*$", line)
                 if email_match:
                     email = email_match.group(1)
                     users[email] = users.get(email, 0) + 1
@@ -658,7 +682,7 @@ def v2ray_menu(chat_id, message_id):
     records = load_user_records()
     v2ray = [r for r in records.values()
              if r.get("protocol") in XRAY_PROTOCOLS]
-    lines = ["<b>V2Ray Users</b>", ""]
+    lines = ["<b>Xray Users</b>", "", "Core: AutoVPN-Pro Xray", ""]
     if not v2ray:
         lines.append("No V2Ray users yet.")
     for rec in sorted(v2ray, key=lambda r: r["username"]):
@@ -752,6 +776,178 @@ def ask_confirm(chat_id, message_id, text, confirm_data):
     edit_message(chat_id, message_id, text, kb)
 
 
+# ------------------------------------------------------- sing-box accounts
+
+def singbox_request(action, protocol=None, username=None, days=None):
+    """Use the CLI account command; never edit Xray or panel files."""
+    path = find_cli_tool("singbox-users.sh")
+    if not path:
+        return {"ok": False, "message": "singbox-users.sh is missing. Update the CLI tools first."}
+    payload = {"action": action}
+    for name, value in (("protocol", protocol), ("username", username), ("days", days)):
+        if value is not None:
+            payload[name] = value
+    rc, out, _ = run_cmd(["bash", path, "--json"], timeout=300,
+                         input_text=json.dumps(payload))
+    try:
+        result = json.loads(out)
+    except (ValueError, TypeError):
+        return {"ok": False, "message": "The sing-box account helper returned no valid result. Check the service and CLI tools."}
+    if not isinstance(result, dict) or type(result.get("ok")) is not bool:
+        return {"ok": False, "message": "Invalid response from the sing-box account helper."}
+    if rc != 0:
+        result["ok"] = False
+    return result
+
+
+def singbox_accounts():
+    accounts = []
+    for protocol in ("anytls", "tuic"):
+        result = singbox_request("list", protocol)
+        if not result["ok"]:
+            return [], result.get("message", "Could not list sing-box accounts.")
+        accounts.extend(result.get("users", []))
+    return accounts, ""
+
+
+def singbox_menu(chat_id, message_id):
+    STATES.pop(chat_id, None)
+    accounts, error = singbox_accounts()
+    lines = ["<b>Sing-box Users</b>", "", "Core: sing-box (AnyTLS / TUIC)",
+             "Data usage and connection limits: unavailable.", ""]
+    if error:
+        lines.append(esc(error))
+    elif not accounts:
+        lines.append("No sing-box users yet.")
+    for rec in sorted(accounts, key=lambda r: (r["protocol"], r["username"])):
+        lines.append("- %s (%s, expires: %s%s)" % (
+            esc(rec["username"]), esc(rec["protocol"]), esc(rec["expiry"]),
+            ", locked" if rec.get("locked") else ""))
+    rows = [
+        [("Create AnyTLS", "sg:create:anytls"), ("Create TUIC", "sg:create:tuic")],
+        [("Trial AnyTLS", "sg:trial:anytls"), ("Trial TUIC", "sg:trial:tuic")],
+        [("Renew User", "sg:renew_list"), ("Delete User", "sg:delete_list")],
+        [("Account / Link", "sg:show_list"), ("Refresh", "menu:singbox")],
+        [("Back", "menu:main")],
+    ]
+    edit_message(chat_id, message_id, "\n".join(lines), keyboard(rows))
+
+
+def show_singbox_result(chat_id, message_id, result):
+    back = keyboard([[("Back", "menu:singbox")]])
+    if not result.get("ok"):
+        show_error(chat_id, message_id, result.get("message", "Account operation failed."), "menu:singbox")
+        return
+    lines = ["<b>Sing-box account</b>", "", esc(result.get("message", "Account details"))]
+    user = result.get("user", {})
+    for key in ("core", "protocol", "username", "password", "uuid", "expiry"):
+        if key in user:
+            lines.append("%s: <code>%s</code>" % (key.replace("_", " ").title(), esc(user[key])))
+    if user.get("link"):
+        lines.extend(["", "Import link:", "<code>%s</code>" % esc(user["link"])])
+    if user.get("warning"):
+        lines.extend(["", esc(user["warning"])])
+    edit_message(chat_id, message_id, "\n".join(lines), back)
+
+
+def handle_singbox_step(chat_id, message_id, text):
+    state = STATES[chat_id]
+    step, data = state["step"], state["data"]
+    cancel = keyboard([[("Cancel", "menu:singbox")]])
+    if step == "sg_username":
+        if not SINGBOX_USERNAME_RE.fullmatch(text):
+            edit_message(chat_id, message_id, "Invalid username. Send 3-32 letters, digits, _ or -:", cancel)
+            return True
+        if text in load_user_records():
+            edit_message(chat_id, message_id, "Username already exists. Send another username:", cancel)
+            return True
+        data["username"] = text
+        state["step"] = "sg_days"
+        edit_message(chat_id, message_id, "Send validity in days (0 = unlimited, maximum 3650):", cancel)
+        return True
+    if step in ("sg_days", "sg_renew_days"):
+        minimum = 1 if step == "sg_renew_days" else 0
+        if not re.fullmatch(r"[0-9]{1,4}", text) or not minimum <= int(text) <= 3650:
+            edit_message(chat_id, message_id, "Days must be an integer from %d to 3650. Send it again:" % minimum, cancel)
+            return True
+        data["days"] = int(text)
+        state["step"] = "sg_confirm"
+        summary = "<b>Confirm sing-box account</b>\n\nAction: %s\nProtocol: %s\nUsername: %s\nDays: %s" % (
+            esc(data["action"]), esc(data["protocol"]), esc(data["username"]),
+            esc(data["days"] if data["days"] else "Unlimited"))
+        if data["action"] == "create":
+            summary += "\nPassword: generated automatically\nGB / connection limits: unavailable"
+        edit_message(chat_id, message_id, summary, keyboard([
+            [("Confirm", "sg:confirm"), ("Cancel", "menu:singbox")]]))
+        return True
+    return step.startswith("sg_")
+
+
+def handle_singbox_callback(chat_id, message_id, parts):
+    sub = parts[1] if len(parts) > 1 else ""
+    cancel = keyboard([[("Cancel", "menu:singbox")]])
+    if sub == "confirm":
+        state = STATES.get(chat_id)
+        if not state or state.get("step") != "sg_confirm" or state.get("message_id") != message_id:
+            show_error(chat_id, message_id, "This confirmation is no longer active.", "menu:singbox")
+            return
+        data = STATES.pop(chat_id)["data"]
+        working(chat_id, message_id)
+        result = singbox_request(data["action"], data["protocol"], data.get("username"), data.get("days"))
+        show_singbox_result(chat_id, message_id, result)
+        return
+    if sub in ("create", "trial") and len(parts) == 3:
+        protocol = parts[2]
+        if protocol not in ("anytls", "tuic"):
+            show_error(chat_id, message_id, "Unknown sing-box protocol.", "menu:singbox")
+            return
+        STATES[chat_id] = {"step": "sg_username" if sub == "create" else "sg_confirm",
+                           "data": {"action": sub, "protocol": protocol}, "message_id": message_id}
+        if sub == "create":
+            edit_message(chat_id, message_id, "<b>Create %s user</b>\n\nCore: sing-box\nSend the username:" % esc(protocol), cancel)
+        else:
+            edit_message(chat_id, message_id, "Create a one-day %s trial with generated credentials?" % esc(protocol), keyboard([
+                [("Confirm", "sg:confirm"), ("Cancel", "menu:singbox")]]))
+        return
+    if sub in ("renew_list", "delete_list", "show_list"):
+        STATES.pop(chat_id, None)
+        accounts, error = singbox_accounts()
+        if error:
+            show_error(chat_id, message_id, error, "menu:singbox")
+            return
+        action = sub.split("_", 1)[0]
+        rows = [[("%s (%s)" % (r["username"], r["protocol"]),
+                  "sg:%s_pick:%s:%s" % (action, r["protocol"], r["username"]))]
+                for r in sorted(accounts, key=lambda r: (r["protocol"], r["username"]))]
+        rows.append([("Back", "menu:singbox")])
+        edit_message(chat_id, message_id, "Pick a sing-box account:" if accounts else "No sing-box accounts found.", keyboard(rows))
+        return
+    if sub in ("renew_pick", "delete_pick", "show_pick") and len(parts) == 4:
+        protocol, username = parts[2:]
+        if protocol not in ("anytls", "tuic") or not SINGBOX_USERNAME_RE.fullmatch(username):
+            show_error(chat_id, message_id, "Invalid sing-box account selection.", "menu:singbox")
+            return
+        result = singbox_request("show", protocol, username)
+        if not result["ok"]:
+            show_singbox_result(chat_id, message_id, result)
+            return
+        action = sub.split("_", 1)[0]
+        if action == "show":
+            STATES.pop(chat_id, None)
+            show_singbox_result(chat_id, message_id, result)
+        else:
+            STATES[chat_id] = {"step": "sg_renew_days" if action == "renew" else "sg_confirm",
+                               "data": {"action": action, "protocol": protocol, "username": username},
+                               "message_id": message_id}
+            if action == "renew":
+                edit_message(chat_id, message_id, "Send the days to add for %s (1-3650):" % esc(username), cancel)
+            else:
+                edit_message(chat_id, message_id, "Delete %s user <b>%s</b>?" % (esc(protocol), esc(username)), keyboard([
+                    [("Confirm", "sg:confirm"), ("Cancel", "menu:singbox")]]))
+        return
+    show_error(chat_id, message_id, "Unknown sing-box account action.", "menu:singbox")
+
+
 # ------------------------------------------------------- create-user flow
 
 def start_create(chat_id, message_id, kind):
@@ -780,6 +976,9 @@ def handle_create_step(chat_id, message_id, text):
     step = state["step"]
     data = state["data"]
     text = text.strip()
+
+    if step.startswith("sg_"):
+        return handle_singbox_step(chat_id, message_id, text)
 
     if step == "username":
         if not USERNAME_RE.match(text):
@@ -892,6 +1091,10 @@ def handle_create_step(chat_id, message_id, text):
         if not rec:
             show_error(chat_id, message_id, "User not found.", "menu:main")
             STATES.pop(chat_id, None)
+            return True
+        if rec.get("protocol") in ("anytls", "tuic"):
+            STATES.pop(chat_id, None)
+            show_singbox_result(chat_id, message_id, singbox_request("renew", rec["protocol"], data["username"], days))
             return True
         _ssh_no_cli = False
         if rec.get("protocol") == "ssh":
@@ -1124,6 +1327,9 @@ def delete_user(chat_id, message_id, username):
     # were never found ("not found in the Xray config") and nothing
     # was removed.
     proto = rec.get("protocol") or ""
+    if proto in ("anytls", "tuic"):
+        show_singbox_result(chat_id, message_id, singbox_request("delete", proto, username))
+        return
     if proto in ("zivpn", "wireguard", "hysteria", "hysteria1", "anytls", "juicity",
                  "mieru", "tuic", "ikev2", "openvpn"):
         found, ok, out = run_cli_tool("delete-user.sh", [proto, username])
@@ -1259,6 +1465,8 @@ def handle_callback(query):
             ssh_menu(chat_id, message_id)
         elif target == "v2ray":
             v2ray_menu(chat_id, message_id)
+        elif target == "singbox":
+            singbox_menu(chat_id, message_id)
         elif target == "services":
             services_menu(chat_id, message_id)
         elif target == "online":
@@ -1267,6 +1475,10 @@ def handle_callback(query):
             usage_menu(chat_id, message_id)
         elif target == "tools":
             tools_menu(chat_id, message_id)
+        return
+
+    if action == "sg":
+        handle_singbox_callback(chat_id, message_id, parts)
         return
 
     if action == "ssh" and len(parts) > 1:

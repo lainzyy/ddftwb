@@ -53,7 +53,8 @@ Real measured usage only, never estimated. Two real sources:
   statsUserUplink/statsUserDownlink, an "api" block (StatsService) and
   a dokodemo-door inbound tagged "api" on 127.0.0.1:10085. The collector
   runs `xray api statsquery --server=127.0.0.1:10085` and reads
-  "user>>><email>>>>traffic>>>uplink" and "...>>>downlink" values.
+  JSON .stat[] entries with names "user>>><email>>>traffic>>>uplink"
+  and "...>>>downlink" and cumulative int64 .value fields.
 - SSH: iptables owner-match accounting. Chain VPNACCT is jumped to from
   OUTPUT; per-user rule `-m owner --uid-owner <uid> -j RETURN` counts
   bytes sent by that user's processes (outbound only — owner match does
@@ -73,6 +74,10 @@ Real measured usage only, never estimated. Two real sources:
   tools/check-limits.sh: when used >= limit (and limit > 0), the account
   is locked until the limit is raised.
 
+The current AnyTLS/TUIC integration has no verified per-user traffic or
+session source. Display usage/limits as unavailable and do not claim
+unified cross-core quota enforcement.
+
 ## Paths the CLI menu and the web UI / Telegram bot share
 
 - Xray config: /etc/xray/config.json
@@ -83,13 +88,45 @@ Real measured usage only, never estimated. Two real sources:
   vmess-mkcp (16491, UDP), vless-mkcp (16492, UDP),
   vless-xhttp-h3 (16493, UDP), dns-socks (10808, 127.0.0.1 SOCKS
   for the DNS tunnels),
-  vless-reality (8443, TCP, REALITY + XTLS Vision).
+  vless-reality (8443, TCP, plain REALITY; no client flow is configured).
   Client identity: VMess/VLESS client field "id" (UUID), "email" = username.
   Trojan client field "password" (UUID), "email" = username. Shadowsocks client
   field "password" (UUID), "email" = username.
+- Sing-box config: /etc/sing-box/config.json, service sing-box. AnyTLS uses
+  tag anytls-in on 127.0.0.1:14443 (public TCP 443 through HAProxy); TUIC
+  uses tag tuic-in on 0.0.0.0:9443/UDP. Credentials live in
+  /etc/sing-box/users.db (username password expiry) and
+  /etc/sing-box/tuic-users.db (username uuid password expiry), mode 600.
+  CLI, Telegram and the expiry sweep call tools/singbox-users.sh and its
+  Python backend. They share /etc/sing-box/.users.lock, reread state under
+  that lock, validate private config candidates with sing-box check, and
+  roll back changed config/DB/metadata files on normal apply or restart
+  failures. Rebuild wrappers use the same lock and retain other config
+  settings. Installer-only rebuild --no-restart still validates before
+  installing; service startup is performed by the installer afterward.
+  Installer failure restores the core binary, config, unit, protocol settings
+  and previous service state. Account DBs are never restored from stale
+  installer snapshots; run installers serially without concurrent account edits.
+  Passwords travel through stdin JSON or AUTOVPN_SINGBOX_PASSWORD, never
+  argv. One username still identifies one protocol record, not a combined
+  cross-core account. No 3x-ui files or bundled core are managed here.
+- Gateway: tools/gateway.py owns validated HAProxy/site changes and staged
+  certificate deployment under /run/lock/autovpn-gateway.lock. Public TCP
+  80/443 terminate at HAProxy. AnyTLS has a distinct SNI passthrough route
+  to 127.0.0.1:14443. Other TLS goes through 127.0.0.1:10445 for application
+  dispatch: HTTP/1/2 to NGINX TLS 10443, raw SSH to stunnel TLS 10444 and
+  Dropbear 109. NGINX uses PROXY protocol on loopback 10080/10443 only.
+  SSH WS is TCP 80/2082 without TLS; SSH WSS is TCP 443/2096 with TLS.
+  ACME inputs are /etc/vpn/tls/cert.crt and private.key; the shared hook
+  validates names/key/validity, preserves DNS SANs, promotes live copies
+  and reloads/restarts active TLS consumers with failure rollback.
+- UDP routing: tools/udp-gate.sh installs direct port exceptions ahead of
+  catch-all NAT after ZiVPN changes and UDP Custom starts/restarts. Its
+  shared lock is /run/lock/autovpn-udp-gate.lock. User/account records and
+  the existing protocol listener ports do not change.
 - Domain file: /etc/xray/domain (single line). Public IP cache: /etc/autoscriptvpn/cache/ip
 - User records (single source of truth for metadata): /etc/vpn/users/<username>.json
-  {"username": "...", "protocol": "vmess|vless|trojan|ssws|reality|ssh|wireguard|zivpn",
+  {"username": "...", "protocol": "vmess|vless|trojan|ssws|reality|ssh|wireguard|zivpn|anytls|tuic",
    "uuid": "<uuid or empty>", "expiry": "YYYY-MM-DD or \"unlimited\"",
    "data_limit_gb": 0 (=unlimited), "conn_limit": 0 (=unlimited),
    "created": "YYYY-MM-DD"}
@@ -143,9 +180,10 @@ Real measured usage only, never estimated. Two real sources:
 - SSH: `who` output — distinct usernames currently logged in via sshd.
   Per-user session count = lines in `who` for that user.
 - Xray: parse /var/log/xray/access.log, last 15 minutes only. Log lines look
-  like: `2026/11/30 07:00:00 1.2.3.4:12345 accepted tcp:example.com:443
-  [user@example.com >> direct]`. The email inside [...] before " >> " is the
-  client email (= username). Count DISTINCT emails seen in the window.
+  like: `2026/12/07 07:00:00.123456 from tcp:1.2.3.4:12345 accepted tcp:example.com:443
+  [vless-ws-tls >> direct] email: alice`. Brackets hold routing tags;
+  the trailing email is the client username. Count DISTINCT emails
+  from accepted connections in the window, never inbound tags.
   This counts users with traffic in the last 15 minutes — say so in the UI.
 - WireGuard: `wg show wg0 latest-handshakes` — peers whose last handshake
   was within the last 180 seconds are online. Map public key to username

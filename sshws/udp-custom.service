@@ -6,6 +6,7 @@ After=network.target
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/udp-custom server -c /etc/udp-custom/config.json -exclude 7300
+ExecStartPost=/bin/bash /usr/local/sbin/autovpn-udp-gate --custom-start
 Restart=always
 RestartSec=3
 

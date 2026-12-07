@@ -195,14 +195,13 @@ The Web UI is installed at `https://<your-domain>/panel/`
 From the main menu: **Tools (8) → Update AutoVPN-Pro (10)**.
 It downloads the latest release from GitHub, backs up the current
 install to `/root/autovpn-backup-<date>`, replaces the installed
-scripts in `/etc/autoscriptvpn`, and restarts the services. **Users,
-configs, certificates and accounts are never touched** — they live
-outside `/etc/autoscriptvpn`. If an update ever breaks something,
-restore the backup with `cp -a /root/autovpn-backup-<date>/*
-/etc/autoscriptvpn/` and restart the services. The update also
-installs any service that exists in the new version but not on the
-server yet (Hysteria2, AnyTLS, the notification cron), so an old
-server is brought fully up to date without a reinstall.
+scripts in `/etc/autoscriptvpn`, and refreshes managed gateway listeners,
+SSH transports and certificate deployment hooks. Account records are retained.
+The backup contains scripts and separate snapshots of service configuration
+and account directories. Restore each snapshot to its original path; do not
+copy every backup subdirectory into `/etc/autoscriptvpn`. The update also
+installs services introduced since the installed version. A failed migration
+reports its error and the backup path; the update is not a single transaction.
 
 If the server is on an older version that does not have the Update
 command yet, bootstrap it with one command (no reinstall needed):
@@ -262,17 +261,18 @@ reachable (on Oracle Cloud the all-UDP rule already covers it).
 
 AnyTLS is installed by default (menu option **19**, server:
 sing-box). It is a TLS-based protocol that shares TCP port 443 with
-V2Ray and SSH through HAProxy — but it cannot be told apart from raw
-SSH by SNI+ALPN alone (an AnyTLS client sends no ALPN), so it uses
-its own subdomain SNI, e.g. `anytls.<domain>`. During installation
+V2Ray and SSH through HAProxy. A distinct subdomain SNI, for example
+`anytls.<domain>`, selects TLS passthrough to sing-box before the shared
+HTTP/SSH dispatcher. The main domain cannot serve as the AnyTLS SNI. During installation
 the script asks for the AnyTLS domain (default `anytls.<domain>`);
 create a DNS A record for it pointing at the server first, and the
 installer expands the Let's Encrypt certificate to cover it. HAProxy
 routes that SNI to sing-box on 127.0.0.1:14443; all other SNIs are
 unaffected. Add users from the AnyTLS menu; each user gets an
 `anytls://` link for sing-box, NekoBox, Shadowrocket or Hiddify.
-Note: the SNI is the subdomain, not a front domain, so AnyTLS
-traffic uses main data, not a Facebook-only bundle.
+The client SNI must match the subdomain certificate; unrelated front-domain
+names cannot provide a valid TLS identity or guarantee a specific data bundle.
+Data-bundle eligibility depends on the mobile operator and plan.
 
 ### Juicity (QUIC/UDP, port 8443 UDP)
 
@@ -589,18 +589,19 @@ frontend is missing `mode http` — regenerate it:
 `bash /etc/autoscriptvpn/tools/haproxy.sh regen`.
 To give ports 80/443 back to Nginx: `bash /etc/autoscriptvpn/tools/haproxy.sh disable`.
 
-### V2Ray / Trojan WS TLS with a front-domain SNI (e.g. facebook.com)
+### WS, WSS and TLS SNI
 
-A front-domain SNI (facebook.com, www.facebook.com)
-is how a Facebook-only data bundle is used: the traffic must look
-like Facebook. HAProxy routes a front-domain SNI by ALPN: when the
-ClientHello carries ALPN http/1.1 or h2 (a V2Ray/Trojan WS TLS
-client) it goes to nginx/Xray; with no ALPN (a raw SSH client) it
-goes to stunnel/Dropbear. So the same SNI works for both.
+WS means no TLS; WSS means TLS. SSH WS accepts TCP 80 or 2082 with path
+`/`. SSH WSS accepts TCP 443 or 2096; on 443 both `/` and
+`/ssh-wss` work. Direct 2096 requires TLS too. Both SSH upgrade services
+relay raw SSH after HTTP 101, so use a compatible injector-style client;
+these SSH services do not implement RFC 6455 framing.
 
-If a front-domain SNI still fails to connect (the app sends no
-ALPN), set the SNI to your real domain (the one in `/root/domain`).
-The links printed by this script already use the real domain as SNI.
+Use the real certificate domain as SNI. HAProxy decrypts ordinary TLS and
+inspects HTTP/1, HTTP/2 or raw SSH bytes; absence of ALPN does not force WSS
+to the SSH backend. The dedicated AnyTLS name takes its own passthrough
+route first. An unrelated SNI such as facebook.com will fail normal
+certificate verification and does not guarantee a carrier-specific bundle.
 
 ### UDP Custom / ZiVPN do not connect (Oracle Cloud / ARM)
 

@@ -7,6 +7,7 @@
 #    expire-accounts.sh ssh       (SSH only)
 #    expire-accounts.sh xray      (Xray only)
 #    expire-accounts.sh zivpn     (ZiVPN only)
+#    expire-accounts.sh singbox   (AnyTLS + TUIC only)
 #  Rule: expiry is taken from the user record in
 #  /etc/vpn/users/<user>.json. "unlimited" never expires.
 #  SSH: sessions killed, system user removed, record removed.
@@ -16,8 +17,8 @@
 set -u
 SCOPE="${1:-all}"
 case "$SCOPE" in
-    all|ssh|xray|zivpn) ;;
-    *) echo "Unknown scope: '$SCOPE' (expected: all, ssh, xray, zivpn)." >&2; exit 1 ;;
+    all|ssh|xray|zivpn|singbox) ;;
+    *) echo "Unknown scope: '$SCOPE' (expected: all, ssh, xray, zivpn, singbox)." >&2; exit 1 ;;
 esac
 USERS_DIR="/etc/vpn/users"
 XRAY_CONFIG="/etc/xray/config.json"
@@ -25,17 +26,33 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done
 
+# Recheck sing-box expiry under the account lock; renewal cannot race this
+# sweep. A failed apply retains records and databases for the next run.
+if [[ "$SCOPE" == all || "$SCOPE" == singbox ]]; then
+    _manager="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/singbox-users.sh"
+    _sb_result=0
+    if [[ -f "$_manager" ]]; then
+        bash "$_manager" expire || _sb_result=$?
+    else
+        echo "WARNING: singbox-users.sh is missing; sing-box account expiry was skipped." >&2
+        _sb_result=1
+    fi
+    [[ "$SCOPE" == singbox ]] && exit "$_sb_result"
+fi
+
 now=$(date +%s)
 removed=0
 # v2.52: batch collectors MUST be initialised here — under `set -u`
 # the first append ("${_XRAY_REMOVE} $user") aborts the whole script
 # (same latent bug check-limits.sh fixed for its own batches).
-_XRAY_REMOVE=""; _XRAY_PROTOS=""; _XRAY_DEFERRED=""
+_XRAY_REMOVE=""; _XRAY_DEFERRED=""
 
 for rec in "$USERS_DIR"/*.json; do
     [[ -f "$rec" ]] || continue
     user=$(basename "$rec" .json)
     proto=$(user_field "$user" protocol)
+    # The shared transaction above owns sing-box expiry and retry handling.
+    [[ "$proto" == anytls || "$proto" == tuic ]] && continue
     exp=$(user_field "$user" expiry)
     [[ -z "$exp" || "$exp" == "unlimited" ]] && continue
     date -d "$exp" +%s >/dev/null 2>&1 || continue
@@ -68,8 +85,7 @@ for rec in "$USERS_DIR"/*.json; do
         # so xray_tags_for reality returns the vless tags.
         vmess|vless|trojan|ssws|reality)
             # v2.48: batch — collect, apply once after the loop.
-            _XRAY_REMOVE="${_XRAY_REMOVE} $user"
-            _XRAY_PROTOS="${_XRAY_PROTOS} $proto"
+            _XRAY_REMOVE="${_XRAY_REMOVE} $user|$proto"
             echo "Expired: removing $proto user $user (expired $exp)."
             ;;
         zivpn)
@@ -87,11 +103,6 @@ for rec in "$USERS_DIR"/*.json; do
             _REBUILD_HYSTERIA1=hysteria1  # v2.48: batch — one rebuild after the loop
             echo "Expired: removed Hysteria1 user $user (expired $exp)."
             ;;
-        anytls)
-            sed -i "/^$user /d" /etc/sing-box/users.db 2>/dev/null || true
-            _REBUILD_ANYTLS=anytls  # v2.48: batch — one rebuild after the loop
-            echo "Expired: removed AnyTLS user $user (expired $exp)."
-            ;;
         juicity)
             sed -i "/^$user /d" /etc/juicity/users.db 2>/dev/null || true
             _REBUILD_JUICITY=juicity  # v2.48: batch — one rebuild after the loop
@@ -101,11 +112,6 @@ for rec in "$USERS_DIR"/*.json; do
             sed -i "/^$user /d" /etc/mieru/users.db 2>/dev/null || true
             _REBUILD_MIERU=mieru  # v2.48: batch — one rebuild after the loop
             echo "Expired: removed Mieru user $user (expired $exp)."
-            ;;
-        tuic)
-            sed -i "/^$user /d" /etc/sing-box/tuic-users.db 2>/dev/null || true
-            _REBUILD_TUIC=tuic  # v2.48: batch — one rebuild after the loop
-            echo "Expired: removed TUIC user $user (expired $exp)."
             ;;
         ikev2)
             sed -i "/^$user /d" /etc/ikev2/users.db 2>/dev/null || true
@@ -136,10 +142,8 @@ for rec in "$USERS_DIR"/*.json; do
     # back on the next unlock.
     case "$proto" in
         hysteria) _ldb=/etc/hysteria/users.db.locked ;;
-        anytls)   _ldb=/etc/sing-box/users.db.locked ;;
         juicity)  _ldb=/etc/juicity/users.db.locked ;;
         mieru)    _ldb=/etc/mieru/users.db.locked ;;
-        tuic)     _ldb=/etc/sing-box/tuic-users.db.locked ;;
         ikev2)    _ldb=/etc/ikev2/users.db.locked ;;
         *)        _ldb="" ;;
     esac
@@ -173,8 +177,8 @@ if [[ -n "${_XRAY_REMOVE:-}" ]]; then
     _jq_prog=""
     _jq_args=()
     _i=0
-    for _u in $_XRAY_REMOVE; do
-        _p=$(printf '%s' "$_XRAY_PROTOS" | awk '{print $1}'); _XRAY_PROTOS="${_XRAY_PROTOS#* }"
+    for _entry in $_XRAY_REMOVE; do
+        _u="${_entry%%|*}"; _p="${_entry#*|}"
         _tags=$(printf '%s' "$(xray_tags_for "$_p")" | jq -R 'split(" ")')
         _i=$(( _i + 1 ))
         _jq_args+=(--arg "_u$_i" "$_u")
@@ -204,17 +208,15 @@ if [[ -n "${_XRAY_REMOVE:-}" ]]; then
         echo "WARNING: expired Xray users were NOT removed from the config — their records were kept so the next sweep retries."
     fi
 fi
-for _rb in zivpn hysteria hysteria1 anytls juicity mieru tuic ikev2; do
+for _rb in zivpn hysteria hysteria1 juicity mieru ikev2; do
     _var="_REBUILD_${_rb^^}"
     [[ -n "${!_var:-}" ]] || continue
     case "$_rb" in
         zivpn)    bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || true ;;
         hysteria) bash /etc/autoscriptvpn/hysteria/rebuild-config.sh 2>/dev/null || true ;;
         hysteria1) bash /etc/autoscriptvpn/hysteria1/rebuild-config.sh 2>/dev/null || true ;;
-        anytls)   bash /etc/autoscriptvpn/anytls/rebuild-config.sh 2>/dev/null || true ;;
         juicity)  bash /etc/autoscriptvpn/juicity/rebuild-config.sh 2>/dev/null || true ;;
         mieru)    bash /etc/autoscriptvpn/mieru/rebuild-config.sh 2>/dev/null || true ;;
-        tuic)     bash /etc/autoscriptvpn/tuic/rebuild-config.sh 2>/dev/null || true ;;
         ikev2)    bash /etc/autoscriptvpn/ikev2/rebuild-config.sh 2>/dev/null || true ;;
     esac
 done
@@ -248,4 +250,5 @@ if [[ -n "${_OVPN_EXPIRE:-}" ]]; then
 fi
 
 echo "Expired accounts removed: $removed"
-exit 0
+# Preserve a sing-box failure even when other protocol cleanup succeeded.
+exit "${_sb_result:-0}"

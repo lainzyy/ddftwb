@@ -128,13 +128,15 @@ iptables -F VPNACCT 2>/dev/null || true
 iptables -X VPNACCT 2>/dev/null || true
 iptables -t nat -D PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
 iptables -t nat -D PREROUTING -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || true
+iptables -t nat -D PREROUTING -p udp --dport 6000:19999 -m multiport ! --dports 8443,9443,16491:16493 -j REDIRECT --to-ports 5667 2>/dev/null || true
+rm -f /usr/local/sbin/autovpn-udp-gate
 iptables -t nat -D POSTROUTING -s 10.8.0.0/24 -j MASQUERADE 2>/dev/null || true
 iptables -t nat -D POSTROUTING -s 10.66.66.0/24 -j MASQUERADE 2>/dev/null || true
 # v2.47: remove the leftover PREROUTING ACCEPT rules the installers
 # added to protect protocol ports from the udp-custom catch-all DNAT
 # (Hysteria 443, IKEv2 500/4500, Juicity 8443, mKCP 16491/16492,
 # XHTTP 16493, OpenVPN 1194, TUIC 9443, WireGuard 51820, ZiVPN 5667).
-for _p in 443 500 4500 8443 16491 16492 16493 1194 9443 51820 5667; do
+for _p in 443 500 4500 8443 16491 16492 16493 1194 2005 5300 7300 36712 9443 51820 5667; do
     iptables -t nat -D PREROUTING -p udp --dport "$_p" -j ACCEPT 2>/dev/null || true
 done
 # WireGuard/OpenVPN/IKEv2 MASQUERADE rules added with a specific interface:

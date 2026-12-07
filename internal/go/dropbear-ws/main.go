@@ -24,7 +24,7 @@ const (
 	WebSocketGUID    = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 	HandshakeTimeout = 10 * time.Second
 	ConnectTimeout   = 10 * time.Second
-	IdleTimeout      = 5 * time.Minute
+	IdleTimeout      = time.Hour
 	MaxConnections   = 256
 )
 

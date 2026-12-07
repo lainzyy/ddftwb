@@ -2,10 +2,12 @@
 # 2026//ddftwb
 # HTTP 101 upgrade tunnel to Dropbear; raw SSH after the handshake.
 # This is not an RFC 6455 framed WebSocket implementation.
+import argparse
 import base64
 import hashlib
 import select
 import socket
+import ssl
 import threading
 import time
 
@@ -17,7 +19,7 @@ MAX_HEADER_BYTES = 64 * 1024
 MAX_HEADER_LINES = 100
 HANDSHAKE_TIMEOUT = 10
 CONNECT_TIMEOUT = 10
-IDLE_TIMEOUT = 300
+IDLE_TIMEOUT = 3600
 MAX_CONNECTIONS = 256
 WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _connection_slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
@@ -87,49 +89,81 @@ def relay(client, target, initial=b""):
     read_open = {client: True, target: True}
     write_closed = {client: False, target: False}
     last_activity = time.monotonic()
+    recv_wants_write = set()
+    send_wants_read = set()
+    send_payloads = {}
     while True:
         for source, destination in peers.items():
             if not read_open[source] and not pending[destination] and not write_closed[destination]:
+                if isinstance(destination, ssl.SSLSocket):
+                    # TLS close_notify closes the stream; SSLSocket.shutdown
+                    # would discard its TLS state and expose raw ciphertext.
+                    return
                 destination.shutdown(socket.SHUT_WR)
                 write_closed[destination] = True
         readers = [source for source, destination in peers.items()
                    if read_open[source] and len(pending[destination]) < BUFFER_SIZE]
-        writers = [destination for destination in peers if pending[destination]]
-        if not readers and not writers:
+        senders = [destination for destination in peers if pending[destination]]
+        poll_read = list(set([s for s in readers if s not in recv_wants_write] +
+                             [s for s in senders if s in send_wants_read]))
+        writers = list(set([s for s in senders if s not in send_wants_read] +
+                           [s for s in readers if s in recv_wants_write]))
+        if not readers and not senders:
             return
         remaining = IDLE_TIMEOUT - (time.monotonic() - last_activity)
         if remaining <= 0:
             raise TimeoutError("Tunnel idle deadline exceeded")
         try:
-            readable, writable, exceptional = select.select(readers, writers, list(peers), remaining)
+            buffered = [s for s in readers if isinstance(s, ssl.SSLSocket) and s.pending()]
+            readable, writable, exceptional = select.select(poll_read, writers, list(peers), 0 if buffered else remaining)
+            readable = list(set(readable + buffered))
         except InterruptedError:
             continue
         if exceptional:
             raise OSError("Tunnel socket error")
-        for source in readable:
+        ready_read = [s for s in readers if s in readable or (s in recv_wants_write and s in writable)]
+        ready_write = [s for s in senders if s in writable or (s in send_wants_read and s in readable)]
+        for source in ready_read:
             destination = peers[source]
             try:
                 chunk = source.recv(BUFFER_SIZE - len(pending[destination]))
-            except (BlockingIOError, InterruptedError):
+            except ssl.SSLWantWriteError:
+                recv_wants_write.add(source)
                 continue
+            except (BlockingIOError, InterruptedError, ssl.SSLWantReadError):
+                recv_wants_write.discard(source)
+                continue
+            recv_wants_write.discard(source)
             if chunk:
                 pending[destination].extend(chunk)
                 last_activity = time.monotonic()
             else:
                 read_open[source] = False
-        for destination in writable:
+        for destination in ready_write:
             try:
-                sent = destination.send(pending[destination])
-            except (BlockingIOError, InterruptedError):
+                # TLS WANT retries must use the same immutable payload,
+                # even if reads append more bytes to the pending buffer.
+                payload = send_payloads.setdefault(destination, bytes(pending[destination]))
+                sent = destination.send(payload)
+            except ssl.SSLWantReadError:
+                send_wants_read.add(destination)
                 continue
+            except (BlockingIOError, InterruptedError, ssl.SSLWantWriteError):
+                send_wants_read.discard(destination)
+                continue
+            send_wants_read.discard(destination)
+            send_payloads.pop(destination, None)
             if sent == 0:
                 raise ConnectionError("Tunnel peer closed during write")
             del pending[destination][:sent]
             last_activity = time.monotonic()
 
 
-def handle(client):
+def handle(client, tls_context=None):
     try:
+        if tls_context is not None:
+            client.settimeout(HANDSHAKE_TIMEOUT)
+            client = tls_context.wrap_socket(client, server_side=True)
         headers, initial = read_handshake(client)
         target_addr = parse_target(headers)
         if target_addr is None:
@@ -148,19 +182,20 @@ def handle(client):
             _connection_slots.release()
 
 
-def start_client(client):
+def start_client(client, tls_context=None):
     # Acquire BEFORE starting a thread; rejection must not spawn workers.
     if not _connection_slots.acquire(blocking=False):
         try:
             client.settimeout(1)
-            client.sendall(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
+            if tls_context is None:
+                client.sendall(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
         except OSError:
             pass
         finally:
             client.close()
         return None
     try:
-        worker = threading.Thread(target=handle, args=(client,), daemon=True)
+        worker = threading.Thread(target=handle, args=(client, tls_context), daemon=True)
         worker.start()
     except RuntimeError:
         # Resource exhaustion must not terminate the listener or leak a slot.
@@ -172,15 +207,30 @@ def start_client(client):
     return worker
 
 
+def tls_server_context(certificate, key):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.set_alpn_protocols(["http/1.1"])
+    context.load_cert_chain(certificate, key)
+    return context
+
+
 def main():
+    parser = argparse.ArgumentParser(description="SSH WSS (TLS) upgrade tunnel")
+    parser.add_argument("--listen", default=LISTEN_ADDR)
+    parser.add_argument("--port", type=int, default=LISTEN_PORT)
+    parser.add_argument("--cert", default="/etc/xray/cert.crt")
+    parser.add_argument("--key", default="/etc/xray/private.key")
+    args = parser.parse_args()
+    context = tls_server_context(args.cert, args.key)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        server.bind((LISTEN_ADDR, LISTEN_PORT))
+        server.bind((args.listen, args.port))
         server.listen(128)
-        print("SSH upgrade tunnel listening on %s:%d" % (LISTEN_ADDR, LISTEN_PORT), flush=True)
+        print("SSH WSS (TLS) upgrade tunnel listening on %s:%d" % (args.listen, args.port), flush=True)
         while True:
             client, _ = server.accept()
-            start_client(client)
+            start_client(client, context)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,14 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done
 
-proto="$1"; user="$2"; days="$3"
+proto="${1:-}"; user="${2:-}"; days="${3:-}"
+# Sing-box account changes share the CLI/bot transaction and lock.
+if [[ "$proto" == anytls || "$proto" == tuic ]]; then
+    _manager="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/singbox-users.sh"
+    [[ -f "$_manager" ]] || { echo "ERROR: singbox-users.sh is missing." >&2; exit 1; }
+    exec bash "$_manager" renew "$proto" "$user" "$days"
+fi
+
 [[ -n "$proto" && -n "$user" && "$days" =~ ^[0-9]+$ && "$days" -gt 0 ]] \
     || { echo "Usage: renew.sh <protocol> <username> <days>"; exit 1; }
 
@@ -55,7 +62,7 @@ case "$proto" in
         fi
         : # expiry lives in the record only for OpenVPN
         ;;
-    vmess|vless|trojan|ssws|reality|wireguard|hysteria|hysteria1|anytls|juicity|mieru|tuic|ikev2)
+    vmess|vless|trojan|ssws|reality|wireguard|hysteria|hysteria1|juicity|mieru|ikev2)
         # Expiry lives in the record only for these protocols (v2.47).
         # For the .db protocols the users.db expiry line is updated by
         # that protocol's own renew-*.sh; this tool updates the record.
@@ -67,10 +74,8 @@ case "$proto" in
         case "$proto" in
             hysteria) _rdb=/etc/hysteria/users.db ;;
             hysteria1) _rdb=/etc/hysteria1/users.db ;;
-            anytls)   _rdb=/etc/sing-box/users.db ;;
             juicity)  _rdb=/etc/juicity/users.db ;;
             mieru)    _rdb=/etc/mieru/users.db ;;
-            tuic)     _rdb=/etc/sing-box/tuic-users.db ;;
             ikev2)    _rdb=/etc/ikev2/users.db ;;
             *)        _rdb="" ;;
         esac

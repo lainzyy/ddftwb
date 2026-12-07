@@ -179,9 +179,9 @@ OpenSSH  : 22
 
 Dropbear : 109,143
 
-SSH WS   : 2082
+SSH WS   : 80,2082 (no TLS)
 
-SSH WSS  : 2096
+SSH WSS  : 443,2096 (TLS)
 
 UdpSSH   : 1-65535
 
@@ -199,7 +199,7 @@ $DOMAIN:1-65535@$user:$pass
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
-SSH WS
+SSH WS (no TLS; path /)
 
 $DOMAIN:2082@$user:$pass
 
@@ -207,7 +207,7 @@ $DOMAIN:2082@$user:$pass
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
-SSH WSS
+SSH WSS (TLS; path / or /ssh-wss)
 
 $DOMAIN:2096@$user:$pass
 
@@ -227,7 +227,7 @@ SSH port   : 22 (use port 22 in the app, not 53)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
-Payload WS
+Payload WS (no TLS)
 
 GET / HTTP/1.1[crlf]
 Host: ${DOMAIN}[crlf]
@@ -274,8 +274,8 @@ echo "IP VPS         : $IP"
 echo ""
 echo "OpenSSH        : 22"
 echo "Dropbear       : 109,143"
-echo "SSH WS         : 2082"
-echo "SSH WSS        : 2096"
+echo "SSH WS         : 80,2082 (no TLS)"
+echo "SSH WSS        : 443,2096 (TLS)"
 echo "UdpSSH         : 1-65535"
 echo "BadVPN UDPGW   : 7300"
 echo ""

@@ -213,7 +213,7 @@ for rec in "$USERS_DIR"/*.json; do
                     # v2.48: batch — collect, remove once after the
                     # loop (one validate + one Xray restart, not one
                     # per locked user). Record kept, marked locked.
-                    if list_users "$proto" | awk -F'|' '{print $1}' | grep -qw "$user"; then
+                    if list_users "$proto" | awk -F'|' '{print $1}' | grep -Fqx -- "$user"; then
                         _XRAY_LOCK="${_XRAY_LOCK} $user|$proto"
                     fi
                     ;;

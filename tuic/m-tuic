@@ -31,6 +31,7 @@ echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} Add User        ${MAGENTA}❮$
 echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} Trial User      ${MAGENTA}❮${GOLD}6${MAGENTA}❯${NC} Restart Service"
 echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Renew User      ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} Check Log"
 echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Delete User     ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} BACK"
+echo -e " ${MAGENTA}❮${GOLD}8${MAGENTA}❯${NC} Account / Link"
 theme_end
 
 echo ""
@@ -43,6 +44,7 @@ case $opt in
 5) bash "$DIR/list-tuic.sh" ;;
 6) systemctl restart sing-box; echo ""; echo "TUIC (sing-box) service restarted."; sleep 2; exec "$0" ;;
 7) journalctl -u sing-box --no-pager -n 50; echo ""; pause; exec "$0" ;;
+8) bash "$DIR/../tools/singbox-users.sh" --interactive show tuic ;;
 x) exec menu ;;
 *) echo "Invalid option!"; sleep 1; exec "$0" ;;
 esac

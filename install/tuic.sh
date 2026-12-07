@@ -39,15 +39,7 @@ source "$SCRIPT_DIR/install/common.sh"
 step "Installing TUIC (sing-box inbound)..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
 
-# v2.48: remember whether sing-box was running before stopping
-# it, so a failure further down can bring it back up instead of
-# leaving a working AnyTLS/TUIC install dark.
-_SB_WAS_ACTIVE=0
-systemctl is-active --quiet sing-box 2>/dev/null && _SB_WAS_ACTIVE=1
-systemctl stop sing-box >/dev/null 2>&1 || true
-# _sb_restore — restart sing-box if it was running before this
-# installer stopped it. Called on every failure path below.
-_sb_restore() { (( _SB_WAS_ACTIVE == 1 )) && systemctl start sing-box >/dev/null 2>&1 || true; }
+singbox_install_begin || exit 1
 
 # --- sing-box binary (install only if missing) ---
 if ! command -v sing-box >/dev/null 2>&1; then
@@ -64,14 +56,15 @@ if ! command -v sing-box >/dev/null 2>&1; then
     SB_VER="1.14.7"
     SB_TGZ="/tmp/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz"
     download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" \
-        || { err "Failed to download sing-box $SB_VER."; _sb_restore; exit 1; }
+        || { err "Failed to download sing-box $SB_VER."; exit 1; }
     # Versioned URL (v2.52): verify_sha256 fails loudly on a mismatch.
-    verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || { _sb_restore; exit 1; }
-    tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; _sb_restore; exit 1; }
-    install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/sing-box \
-        || { err "Failed to install the sing-box binary."; _sb_restore; exit 1; }
+    verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || { exit 1; }
+    tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; exit 1; }
+    install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/.sing-box.new \
+    && mv -f /usr/local/bin/.sing-box.new /usr/local/bin/sing-box \
+        || { err "Failed to install the sing-box binary."; exit 1; }
     rm -rf "$SB_TGZ" "/tmp/sing-box-$SB_VER-linux-$SB_ARCH"
-    cat > /etc/systemd/system/sing-box.service <<'EOF'
+    cat > /etc/systemd/system/sing-box.service <<'EOF' || { err "Could not write the sing-box service unit."; exit 1; }
 # 2026//ddftwb
 [Unit]
 Description=sing-box (AnyTLS + TUIC server)
@@ -88,17 +81,17 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
-    chmod 644 /etc/systemd/system/sing-box.service
+    chmod 644 /etc/systemd/system/sing-box.service || exit 1
 fi
 
 if ss -ulnp 2>/dev/null | grep -q ":9443 "; then
     warn "Something already listens on UDP 9443 — TUIC may fail to bind."
 fi
 
-mkdir -p /etc/sing-box /etc/vpn
-touch /etc/sing-box/tuic-users.db
-touch /etc/vpn/tuic-installed  # v2.48: marker so the shared sing-box builder knows TUIC is installed
-chmod 600 /etc/sing-box/tuic-users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
+mkdir -p /etc/sing-box /etc/vpn || exit 1
+touch /etc/sing-box/tuic-users.db || exit 1
+touch /etc/vpn/tuic-installed || exit 1  # v2.48: marker so the shared sing-box builder knows TUIC is installed
+chmod 600 /etc/sing-box/tuic-users.db || exit 1  # v2.48: user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty.
 
 # UDP buffer tuning (QUIC needs large buffers; same as Hysteria2).
@@ -110,91 +103,11 @@ grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
     echo "net.core.wmem_max=16777216" >> /etc/sysctl.conf
 sysctl -p >/dev/null 2>&1 || true
 
-# Write the config (AnyTLS + TUIC inbounds) via the shared builder.
-# v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
-if [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null \
-        || warn "rebuild-config.sh failed — writing a minimal config."
-elif [[ -f "$SCRIPT_DIR/tuic/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/tuic/rebuild-config.sh" 2>/dev/null \
-        || warn "rebuild-config.sh failed."
-fi
-# Fallback: if the config is still missing, write a minimal one
-# directly so the service can start. A fresh install has zero
-# users, which is valid — the service runs and users are added
-# later (each add regenerates the config).
-if [[ ! -f /etc/sing-box/config.json ]]; then
-    cat > /etc/sing-box/config.json <<'EOF'
-{
-  "inbounds": [
-    {
-      "type": "tuic",
-      "tag": "tuic-in",
-      "listen": "0.0.0.0",
-      "listen_port": 9443,
-      "users": [],
-      "congestion_control": "bbr",
-      "auth_timeout": "3s",
-      "zero_rtt_handshake": false,
-      "heartbeat": "10s",
-      "tls": {
-        "enabled": true,
-        "alpn": ["h3"],
-        "certificate_path": "/etc/xray/cert.crt",
-        "key_path": "/etc/xray/private.key"
-      }
-    }
-  ]
-}
-EOF
-    chmod 600 /etc/sing-box/config.json
-    # v2.48: the fallback used to write a TUIC-only config, wiping
-    # the AnyTLS inbound on a TUIC re-install. If AnyTLS is
-    # installed, re-add its inbound via the shared builder.
-    if [[ -f /etc/vpn/anytls.conf ]] && [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
-        bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null || true
-    fi
-fi
-
-# v2.55 (E1): the config may already exist (written by AnyTLS) but
-# lack the TUIC inbound — the shared builder above is the normal
-# path, but if it was skipped or failed the inbound is silently
-# missing and TUIC never listens on UDP 9443. Merge it in with
-# jq (same inbound shape the builder writes, users from
-# tuic-users.db); if the inbound is already there, do nothing.
-# The AnyTLS inbound is left untouched.
-if [[ -f /etc/sing-box/config.json ]] && ! jq -e 'any(.inbounds[]?; .tag == "tuic-in")' /etc/sing-box/config.json >/dev/null 2>&1; then
-    if ! command -v jq >/dev/null 2>&1; then
-        warn "jq is missing — cannot add the TUIC inbound to /etc/sing-box/config.json."
-    elif ! jq -e . /etc/sing-box/config.json >/dev/null 2>&1; then
-        warn "/etc/sing-box/config.json is not valid JSON — cannot add the TUIC inbound."
-    else
-        _tuic_users=$(jq -Rn '[inputs | select(test("^\\s*$") | not) | split(" ") | {name: .[0], uuid: .[1], password: .[2]}]' /etc/sing-box/tuic-users.db 2>/dev/null || echo "[]")
-        _tuic_inbound=$(jq -n --argjson tuic_users "$_tuic_users" '{
-          type: "tuic",
-          tag: "tuic-in",
-          listen: "0.0.0.0",
-          listen_port: 9443,
-          users: $tuic_users,
-          congestion_control: "bbr",
-          auth_timeout: "3s",
-          zero_rtt_handshake: false,
-          heartbeat: "10s",
-          tls: {
-            enabled: true,
-            alpn: ["h3"],
-            certificate_path: "/etc/xray/cert.crt",
-            key_path: "/etc/xray/private.key"
-          }
-        }')
-        _tuic_tmp=$(mktemp /etc/sing-box/.tuic-merge.XXXXXX 2>/dev/null) || _tuic_tmp=""
-        if [[ -n "$_tuic_tmp" ]] && jq --argjson tuic_inbound "$_tuic_inbound" '.inbounds += [$tuic_inbound]' /etc/sing-box/config.json > "$_tuic_tmp" 2>/dev/null; then
-            chmod 600 "$_tuic_tmp" && mv -f "$_tuic_tmp" /etc/sing-box/config.json
-        else
-            rm -f "$_tuic_tmp" 2>/dev/null || true
-            warn "Could not merge the TUIC inbound into /etc/sing-box/config.json — TUIC will not listen on UDP 9443."
-        fi
-    fi
+# The shared account helper validates a private candidate under the same
+# lock as CLI/bot operations. The installer starts the service below.
+if [[ ! -f "$SCRIPT_DIR/tuic/rebuild-config.sh" ]] || ! bash "$SCRIPT_DIR/tuic/rebuild-config.sh" --no-restart; then
+    err "Could not rebuild the sing-box configuration. Existing accounts were retained."
+    exit 1
 fi
 
 # Protect UDP 9443 from the udp-custom catch-all DNAT: port 9443
@@ -216,11 +129,11 @@ netfilter-persistent save >/dev/null 2>&1 || true
 # UDP 9443 listener after.
 if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
     warn "Let's Encrypt cert (/etc/xray/cert.crt) is missing — TUIC (sing-box) cannot start without it. Fix the cert (tools/cert-renew.sh), then re-run this installer."
-    _sb_restore; exit 1
+    exit 1
 fi
 
 enable_service sing-box \
-    || { err "sing-box (TUIC) failed to start."; _sb_restore; exit 1; }
+    || { err "sing-box (TUIC) failed to start."; exit 1; }
 # Verify the config is valid and the TUIC inbound is listening
 # on UDP 9443. Retry a few times, then fail loudly instead of
 # printing ok for a dead service.
@@ -233,7 +146,7 @@ for _i in 1 2 3; do
 done
 if (( _TU_OK == 0 )); then
     warn "TUIC (sing-box) is not listening on UDP 9443 after 3 attempts — check 'systemctl status sing-box' and 'sing-box check -c /etc/sing-box/config.json'."
-    _sb_restore; exit 1
+    exit 1
 fi
 SB_VER_ACTUAL=$(/usr/local/bin/sing-box version 2>/dev/null | head -n1 || echo "unknown")
 ok "TUIC installed ($SB_VER_ACTUAL). UDP port 9443 | Config: /etc/sing-box/config.json | Users: /etc/sing-box/tuic-users.db"

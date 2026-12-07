@@ -117,23 +117,9 @@ WantedBy=multi-user.target
 EOF
 chmod 644 /etc/systemd/system/zivpn.service
 
-# Redirect the UDP game/VPN port range to ZiVPN (as the old script does).
-# Insert at the TOP of PREROUTING (-I 1), never append: udp-custom
-# installs a catch-all DNAT (all UDP -> 36712) and iptables uses the
-# first match, so an appended rule would never fire — ZiVPN traffic
-# would be swallowed by udp-custom instead.
-iptables -t nat -D PREROUTING -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || true
-iptables -t nat -C PREROUTING -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || \
-iptables -t nat -I PREROUTING 1 -p udp --dport 6000:19999 -j REDIRECT --to-ports 5667 2>/dev/null || true
-# Protect ZiVPN's own port from the udp-custom catch-all DNAT: port
-# 5667 falls inside the DNAT range (1:7299), so without this ACCEPT
-# a direct ZiVPN connection on 5667 would be DNATed to udp-custom
-# (36712) and never reach zivpn. ACCEPT stops PREROUTING here, so
-# the packet goes to zivpn untouched. (v2.21, found live on Oracle.)
-iptables -t nat -D PREROUTING -p udp --dport 5667 -j ACCEPT 2>/dev/null || true
-iptables -t nat -C PREROUTING -p udp --dport 5667 -j ACCEPT 2>/dev/null || \
-iptables -t nat -I PREROUTING 1 -p udp --dport 5667 -j ACCEPT 2>/dev/null || true
-netfilter-persistent save >/dev/null 2>&1 || true
+# Shared rules keep direct TUIC/Juicity/Xray ports outside the ZiVPN
+# redirect on a first install, a rerun, and UDP Custom restarts.
+configure_udp_gate --zivpn || { err "Could not apply the UDP routing rules."; exit 1; }
 
 enable_service zivpn
 # Verify the listener — enable_service only checks is-active,

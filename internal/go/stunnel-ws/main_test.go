@@ -3,9 +3,19 @@ package main
 
 import (
 	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -285,5 +295,89 @@ func TestRejectsOtherBackendPorts(t *testing.T) {
 			}
 			waitTunnel(t, done)
 		})
+	}
+}
+
+// Exercise the same listener as main: 2096 must require TLS, even when
+// the upgrade client omits ALPN. Plain socketpair tests cover the relay.
+func TestWSSListenerRequiresTLS(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "gate.invalid"},
+		DNSNames: []string{"gate.invalid"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	if err := os.WriteFile(certFile, certPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := tlsListener("127.0.0.1:0", certFile, keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	results := make(chan error, 3)
+	go func() {
+		for range 3 {
+			conn, err := listener.Accept()
+			if err != nil {
+				results <- err
+				continue
+			}
+			_ = conn.SetDeadline(time.Now().Add(time.Second))
+			err = conn.(*tls.Conn).Handshake()
+			results <- err
+			if err == nil {
+				_, _ = conn.Write([]byte("tls-ok"))
+			}
+			_ = conn.Close()
+		}
+	}()
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(certPEM)
+	for _, version := range []uint16{tls.VersionTLS12, tls.VersionTLS13} {
+		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: time.Second}, "tcp", listener.Addr().String(), &tls.Config{
+			RootCAs: roots, ServerName: "gate.invalid", MinVersion: version, MaxVersion: version,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := make([]byte, 6)
+		if _, err := io.ReadFull(conn, payload); err != nil {
+			t.Fatal(err)
+		}
+		if string(payload) != "tls-ok" {
+			t.Fatalf("unexpected TLS payload %q", payload)
+		}
+		_ = conn.Close()
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	plain, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = plain.Write([]byte("GET / HTTP/1.1\r\n\r\n"))
+	_ = plain.Close()
+	if err := <-results; err == nil {
+		t.Fatal("WSS listener accepted plaintext")
 	}
 }

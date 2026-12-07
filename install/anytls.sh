@@ -5,20 +5,9 @@
 #  Installs AnyTLS (TLS-based proxy) on TCP port 443, behind
 #  HAProxy, on a dedicated subdomain SNI.
 #
-#  Why a subdomain: HAProxy routes port 443 by SNI (+ALPN). An
-#  AnyTLS client sends NO ALPN and only an SNI, so with SNI
-#  facebook.com it is byte-for-byte indistinguishable from raw
-#  SSH-over-TLS — HAProxy would send it to Dropbear and it would
-#  fail. A dedicated subdomain (anytls.<domain>) gives HAProxy a
-#  unique SNI to route on, before the other rules. The client
-#  connects with SNI anytls.<domain>; the traffic uses main data,
-#  not a Facebook-only bundle.
-#
-#  Server: sing-box (SagerNet) — the only AnyTLS server with
-#  multi-user support and full TLS config. Xray-core does NOT
-#  include AnyTLS (only patched forks), and the anytls-go
-#  reference binary is self-signed-only + single password.
-#  sing-box publishes official linux amd64/arm64 tarballs.
+#  A dedicated SNI selects TLS passthrough before the shared HTTPS/SSH
+#  dispatcher. The client must use that name and a matching certificate.
+#  sing-box serves AnyTLS and TUIC; Xray remains the other proxy core.
 #
 #  Certificate: the Let's Encrypt cert is expanded to cover the
 #  subdomain (acme.sh --issue with both domains, installed to the
@@ -48,43 +37,28 @@ fi
 ANYTLS_DOMAIN="$(normalize_domain "${ANYTLS_DOMAIN:-}")"
 [[ -z "$ANYTLS_DOMAIN" ]] && ANYTLS_DOMAIN="anytls.$DOMAIN"
 
+if [[ "$ANYTLS_DOMAIN" == "$DOMAIN" ]] || ! printf '%s' "$ANYTLS_DOMAIN" | grep -qE '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'; then
+    err "AnyTLS requires a valid domain distinct from the main domain."
+    exit 1
+fi
+
 step "Installing AnyTLS (sing-box) on $ANYTLS_DOMAIN..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
 
-# v2.48: remember whether sing-box was running before stopping
-# it, so a failure further down can bring it back up instead of
-# leaving a working AnyTLS/TUIC install dark.
-_SB_WAS_ACTIVE=0
-systemctl is-active --quiet sing-box 2>/dev/null && _SB_WAS_ACTIVE=1
-systemctl stop sing-box >/dev/null 2>&1 || true
-# _sb_restore — restart sing-box if it was running before this
-# installer stopped it. Called on every failure path below.
-_sb_restore() { (( _SB_WAS_ACTIVE == 1 )) && systemctl start sing-box >/dev/null 2>&1 || true; }
-
-# --- Expand the Let's Encrypt cert to cover the subdomain ---
-if [[ -f /etc/xray/cert.crt ]] && openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$ANYTLS_DOMAIN"; then
-    echo "Certificate already covers $ANYTLS_DOMAIN."
-else
-    step "Issuing a certificate for $ANYTLS_DOMAIN..."
-    # v2.54: the subdomain needs its own DNS A record. Without it validation
-    # can only fail (and used to take the whole AnyTLS/TUIC install with it).
-    if ! domain_dns_check "$ANYTLS_DOMAIN"; then
-        warn "No valid DNS record for $ANYTLS_DOMAIN yet — AnyTLS will start with the main-domain certificate (clients must use SNI $DOMAIN or allow insecure). Add the A record and re-run install/anytls.sh to get a matching certificate."
-        _ANYTLS_NO_SUBCERT=1
-    elif [[ -x ~/.acme.sh/acme.sh ]]; then
-        ~/.acme.sh/acme.sh --issue -d "$DOMAIN" -d "$ANYTLS_DOMAIN" --webroot /var/www/html --ecc \
-            2>/dev/null || warn "Certificate issue failed — AnyTLS will fall back to the main-domain cert (SNI mismatch)."
-        ~/.acme.sh/acme.sh --install-cert -d "$DOMAIN" --ecc \
-            --key-file /etc/xray/private.key \
-            --fullchain-file /etc/xray/cert.crt \
-            --reloadcmd "systemctl reload nginx 2>/dev/null; systemctl restart xray 2>/dev/null" \
-            2>/dev/null || warn "Certificate install failed."
-    else
-        warn "acme.sh not found — cannot expand the certificate. Install Xray first."
-    fi
+# AnyTLS routing and certificate verification must use the same SNI.
+if [[ -f /etc/vpn/cert-selfsigned ]] \
+    || ! openssl x509 -in /etc/xray/cert.crt -noout -checkend 86400 >/dev/null 2>&1 \
+    || ! openssl x509 -in /etc/xray/cert.crt -noout -checkhost "$ANYTLS_DOMAIN" >/dev/null 2>&1; then
+    domain_dns_check "$ANYTLS_DOMAIN" || { err "AnyTLS DNS is not ready; a matching certificate is required."; exit 1; }
+    bash "$SCRIPT_DIR/tools/cert-renew.sh" "$DOMAIN" --no-menu --extra-domain "$ANYTLS_DOMAIN" \
+        || { err "Could not obtain a matching AnyTLS certificate; keep the dedicated SNI and fix DNS/ACME."; exit 1; }
 fi
+openssl x509 -in /etc/xray/cert.crt -noout -checkhost "$ANYTLS_DOMAIN" >/dev/null 2>&1 \
+    || { err "Certificate does not match the AnyTLS SNI."; exit 1; }
 
-# --- Download sing-box (latest release, amd64/arm64/armv7) ---
+singbox_install_begin || exit 1
+
+# --- Download pinned sing-box (amd64/arm64/armv7) ---
 step "Downloading sing-box..."
 ARCH="$(detect_arch)"
 case "$ARCH" in
@@ -98,65 +72,34 @@ esac
 SB_VER="1.14.7"
 SB_TGZ="/tmp/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz"
 download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" \
-    || { err "Failed to download sing-box $SB_VER."; _sb_restore; exit 1; }
+    || { err "Failed to download sing-box $SB_VER."; exit 1; }
 # Versioned URL (v2.52): verify_sha256 fails loudly on a mismatch.
-verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || { _sb_restore; exit 1; }
-tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; _sb_restore; exit 1; }
-install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/sing-box \
-    || { err "Failed to install the sing-box binary."; _sb_restore; exit 1; }
+verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || { exit 1; }
+tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; exit 1; }
+install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/.sing-box.new \
+    && mv -f /usr/local/bin/.sing-box.new /usr/local/bin/sing-box \
+    || { err "Failed to install the sing-box binary."; exit 1; }
 rm -rf "$SB_TGZ" "/tmp/sing-box-$SB_VER-linux-$SB_ARCH"
 SB_VER_ACTUAL=$(/usr/local/bin/sing-box version 2>/dev/null | head -n1 || echo "unknown")
 
-mkdir -p /etc/sing-box
-touch /etc/sing-box/users.db
-chmod 600 /etc/sing-box/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
+mkdir -p /etc/sing-box || exit 1
+touch /etc/sing-box/users.db || exit 1
+chmod 600 /etc/sing-box/users.db || exit 1  # v2.48: user DB holds passwords — root-only
 # Remember the subdomain so HAProxy regen() can route it.
 mkdir -p /etc/vpn
-printf 'ANYTLS_DOMAIN=%s\n' "$ANYTLS_DOMAIN" > /etc/vpn/anytls.conf
-chmod 600 /etc/vpn/anytls.conf
+printf 'ANYTLS_DOMAIN=%s\n' "$ANYTLS_DOMAIN" > /etc/vpn/anytls.conf && chmod 600 /etc/vpn/anytls.conf || exit 1
 
-# Write the sing-box config (users filled in by rebuild-config.sh).
-# v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
-if [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null \
-        || warn "rebuild-config.sh failed — writing a minimal config."
-fi
-# Fallback: if the config is still missing (rebuild script absent or
-# failed), write a minimal one directly so the service can start.
-# A fresh install has zero users, which is valid — the service runs
-# and users are added later (each add regenerates the config).
-if [[ ! -f /etc/sing-box/config.json ]]; then
-    cat > /etc/sing-box/config.json <<'EOF'
-{
-  "inbounds": [
-    {
-      "type": "anytls",
-      "tag": "anytls-in",
-      "listen": "127.0.0.1",
-      "listen_port": 14443,
-      "users": [],
-      "tls": {
-        "enabled": true,
-        "certificate_path": "/etc/xray/cert.crt",
-        "key_path": "/etc/xray/private.key"
-      }
-    }
-  ]
-}
-EOF
-    chmod 600 /etc/sing-box/config.json
-    # v2.48: the fallback used to write an AnyTLS-only config, wiping
-    # the TUIC inbound on an AnyTLS re-install. If TUIC is installed,
-    # re-add its inbound via the shared builder.
-    if [[ -f /etc/vpn/tuic-installed || -s /etc/sing-box/tuic-users.db ]] && [[ -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]]; then
-        bash "$SCRIPT_DIR/anytls/rebuild-config.sh" 2>/dev/null || true
-    fi
+# The shared account helper validates a private candidate under the same
+# lock as CLI/bot operations. The installer starts the service below.
+if [[ ! -f "$SCRIPT_DIR/anytls/rebuild-config.sh" ]] || ! bash "$SCRIPT_DIR/anytls/rebuild-config.sh" --no-restart; then
+    err "Could not rebuild the sing-box configuration. Existing accounts were retained."
+    exit 1
 fi
 
-cat > /etc/systemd/system/sing-box.service <<'EOF'
+cat > /etc/systemd/system/sing-box.service <<'EOF' || { err "Could not write the sing-box service unit."; exit 1; }
 # 2026//ddftwb
 [Unit]
-Description=sing-box (AnyTLS server)
+Description=sing-box (AnyTLS + TUIC server)
 After=network.target
 
 [Service]
@@ -170,23 +113,7 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
-chmod 644 /etc/systemd/system/sing-box.service
-
-# Regenerate the HAProxy config so the new SNI rule takes effect.
-bash /etc/autoscriptvpn/tools/haproxy.sh regen 2>/dev/null \
-    || bash "$SCRIPT_DIR/tools/haproxy.sh" regen 2>/dev/null || true
-# HAProxy is installed later (module ~20) — on a fresh install it
-# is not up yet, so an unconditional restart is a silent no-op.
-# Only restart it when it is actually running (e.g. an AnyTLS
-# re-install on a live server).
-if systemctl is-active --quiet haproxy 2>/dev/null; then
-    systemctl restart haproxy 2>/dev/null || true
-    # v2.52: the old `|| true` never verified the restart — a failed
-    # restart left the front door down while the module reported
-    # success. Check it is active and fail loudly if it is not.
-    systemctl is-active --quiet haproxy 2>/dev/null \
-        || { err "HAProxy failed to restart after the AnyTLS regen — ports 80/443 may be down. Check 'systemctl status haproxy'."; _sb_restore; exit 1; }
-fi
+chmod 644 /etc/systemd/system/sing-box.service || exit 1
 
 # AnyTLS needs the Let's Encrypt cert covering the AnyTLS subdomain
 # (sing-box certificate_path / key_path point at /etc/xray/cert.crt +
@@ -196,17 +123,13 @@ fi
 # listener, as in tuic.sh.
 if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
     warn "Let's Encrypt cert (/etc/xray/cert.crt) is missing — AnyTLS (sing-box) cannot start without it. Fix the cert (tools/cert-renew.sh), then re-run this installer."
-    _sb_restore; exit 1
-fi
-if ! openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$ANYTLS_DOMAIN"; then
-    # v2.54: degrade instead of failing — the service still runs with the main-domain cert.
-    warn "Certificate does not cover $ANYTLS_DOMAIN — AnyTLS serves the main-domain cert (SNI mismatch). Fix DNS/ACME for $ANYTLS_DOMAIN, then re-run install/anytls.sh."
+    exit 1
 fi
 if ! /usr/local/bin/sing-box check -c /etc/sing-box/config.json >/dev/null 2>&1; then
     err "sing-box config check failed for /etc/sing-box/config.json."
-    _sb_restore; exit 1
+    exit 1
 fi
-enable_service sing-box || { err "sing-box (AnyTLS) failed to start."; _sb_restore; exit 1; }
+enable_service sing-box || { err "sing-box (AnyTLS) failed to start."; exit 1; }
 # v2.55 (E7): patient listener wait. sing-box needs longer than the
 # old 3x2s loop to bind on a busy first install — all 3 attempts
 # failed while the service was healthy and listening seconds
@@ -218,7 +141,15 @@ if ! verify_listener tcp 127.0.0.1 14443 30; then
     systemctl restart sing-box >/dev/null 2>&1 || true
     if ! verify_listener tcp 127.0.0.1 14443 10; then
         err "sing-box (AnyTLS) is not listening on 127.0.0.1:14443 after 30s (+10s after one restart) — check 'systemctl status sing-box' and 'sing-box check -c /etc/sing-box/config.json'."
-        _sb_restore; exit 1
+        exit 1
     fi
+fi
+# On a fresh install HAProxy is installed later. Do not write an
+# unvalidated config; its module will generate the route after installation.
+if command -v haproxy >/dev/null 2>&1; then
+    bash "$SCRIPT_DIR/tools/haproxy.sh" regen \
+        || { err "AnyTLS gate update failed; the previous gate configuration was restored."; exit 1; }
+else
+    echo "HAProxy is not installed yet; AnyTLS routing will be validated by its module."
 fi
 ok "AnyTLS installed ($SB_VER_ACTUAL). SNI: $ANYTLS_DOMAIN | Port: 443 (via HAProxy) | Config: /etc/sing-box/config.json | Users: /etc/sing-box/users.db"

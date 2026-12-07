@@ -89,7 +89,7 @@ elif [[ -f /etc/vpn/cert-selfsigned ]]; then
     _NEED_CERT=1
 elif ! openssl x509 -in /etc/xray/cert.crt -noout -checkend 0 2>/dev/null; then
     _NEED_CERT=1
-elif ! openssl x509 -in /etc/xray/cert.crt -noout -text 2>/dev/null | grep -q "DNS:$domain"; then
+elif ! openssl x509 -in /etc/xray/cert.crt -noout -checkhost "$domain" >/dev/null 2>&1; then
     _NEED_CERT=1
 fi
 if (( _NEED_CERT == 1 )); then
@@ -200,46 +200,31 @@ fi
 # and refuse to continue if the live config is unparsable — the
 # client-merge below would otherwise silently drop every user.
 if [[ -f /etc/xray/config.json ]]; then
-    cp -f /etc/xray/config.json /etc/xray/config.json.bak
+    cp -f /etc/xray/config.json /etc/xray/config.json.bak && chmod 600 /etc/xray/config.json.bak \
+        || { err "Could not back up the existing Xray config."; exit 1; }
     if command -v jq >/dev/null 2>&1 && ! jq empty /etc/xray/config.json 2>/dev/null; then
         err "Existing /etc/xray/config.json is unparsable — refusing to overwrite it (backup at /etc/xray/config.json.bak). Fix or remove it and re-run."
         exit 1
     fi
 fi
-# Save the current Xray clients BEFORE the template overwrites them —
-# the merge below puts them back. Without this, a reinstall (e.g. via
-# the updater) wipes every V2Ray user. Found live 2026-12-03.
-OLD_XRAY_CFG=""
-if command -v jq >/dev/null 2>&1 && [[ -f /etc/xray/config.json ]] \
-    && jq empty /etc/xray/config.json 2>/dev/null; then
-    OLD_XRAY_CFG=$(mktemp --suffix=.json)
-    cp -f /etc/xray/config.json "$OLD_XRAY_CFG"
-fi
+# Render and merge privately; the live config is replaced only after validation.
+command -v jq >/dev/null 2>&1 || { err "jq is required to preserve Xray users."; exit 1; }
+XRAY_STAGE=$(mktemp -d /etc/xray/.install.XXXXXX) || exit 1
+trap 'rm -rf -- "$XRAY_STAGE"' EXIT
+NEW_XRAY_CFG="$XRAY_STAGE/config.json"
 sed -e "s/__DOMAIN__/$domain/g" -e "s/__MKCP_SEED__/$MKCP_SEED/g" \
     -e "s|__REALITY_PRIVATE_KEY__|${REALITY_PRIVKEY:-}|g" \
     -e "s|__REALITY_SHORT_ID__|${REALITY_SHORTID:-}|g" \
     -e "s|__REALITY_DEST__|${REALITY_DEST:-www.google.com:443}|g" \
     -e "s|__REALITY_SNI__|${REALITY_SNI:-www.google.com}|g" \
-    "$BASE_DIR/config/xray.json" > /etc/xray/config.json
-sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" > /etc/nginx/conf.d/xray.conf
-chmod 600 /etc/xray/config.json
-chmod 644 /etc/nginx/conf.d/xray.conf
-# Regenerating xray.conf from the template wipes the /panel/ location
-# the Web UI installer added — put it back when the Web UI exists.
-ensure_panel_location
-# Regenerating xray.conf also wipes the HAProxy port move (nginx back on
-# public 80/443) — if HAProxy is the front door, put the loopback ports
-# back before nginx restarts, or HAProxy can never bind again. Found
-# live 2026-12-03: the v2.30 update re-ran this installer and HAProxy
-# went OFFLINE with "Address already in use" (nginx had grabbed 80/443).
-# During a fresh install HAProxy is not enabled yet, so this is a no-op.
-if systemctl is-enabled haproxy 2>/dev/null | grep -q '^enabled'; then
-    sed -i -E 's/listen 80;/listen 127.0.0.1:10080;/; s/listen \[::\]:80;/listen [::1]:10080;/; s/listen 443 ssl( http2)?;/listen 127.0.0.1:10443 ssl\1;/; s/listen \[::\]:443 ssl( http2)?;/listen [::1]:10443 ssl\1;/' \
-        /etc/nginx/conf.d/xray.conf
-fi
-# v2.54: make the generated site valid for THIS nginx (http2 syntax differs
-# before/after 1.25.1; drop IPv6 listens on hosts without IPv6).
-nginx_site_compat /etc/nginx/conf.d/xray.conf
+    "$BASE_DIR/config/xray.json" > "$NEW_XRAY_CFG" || { err "Could not render the Xray template."; exit 1; }
+NEW_NGINX_SITE="$XRAY_STAGE/xray.conf"
+sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" > "$NEW_NGINX_SITE" || exit 1
+chmod 600 "$NEW_XRAY_CFG"
+chmod 644 "$NEW_NGINX_SITE"
+# The template contains the TLS-only panel location. Keep the candidate
+# private until both Xray and the shared gateway transaction validate it.
+nginx_site_compat "$NEW_NGINX_SITE"
 # Regenerating config.json from the template wipes every V2Ray user
 # (the template has empty client lists) — carry the saved clients
 # into the new config. Found live 2026-12-03: the v2.30 update
@@ -248,29 +233,12 @@ nginx_site_compat /etc/nginx/conf.d/xray.conf
 # working" for everyone until they were restored by hand). New
 # inbounds that did not exist before (vmess-mkcp, vless-mkcp,
 # vless-xhttp-h3) are populated from the matching WS inbound's clients.
-if [[ -n "${OLD_XRAY_CFG:-}" && -f "$OLD_XRAY_CFG" ]]; then
-    tmpcfg=$(mktemp --suffix=.json)
-    if jq --slurpfile old "$OLD_XRAY_CFG" '
-        ($old[0].inbounds | map({(.tag): (.settings.clients // [])}) | add) as $oldclients
-        | .inbounds |= map(
-            if (($oldclients[.tag] // []) | length) > 0 then
-                .settings.clients = $oldclients[.tag]
-            elif .tag == "vmess-mkcp" then
-                .settings.clients = ($oldclients["vmess-ws-tls"] // [])
-            elif (.tag == "vless-mkcp" or .tag == "vless-xhttp-h3") then
-                .settings.clients = ($oldclients["vless-ws-tls"] // [])
-            elif .tag == "vless-reality" then
-                .settings.clients = ($oldclients["vless-ws-tls"] // [])
-            else . end
-        )
-    ' /etc/xray/config.json > "$tmpcfg" 2>/dev/null; then
-        mv -f "$tmpcfg" /etc/xray/config.json
-        chmod 600 /etc/xray/config.json
-    else
-        rm -f "$tmpcfg"
-        warn "Could not preserve existing Xray users — the new config has empty client lists."
+if [[ -f /etc/xray/config.json ]]; then
+    if ! xray_merge_clients "$NEW_XRAY_CFG" /etc/xray/config.json "$XRAY_STAGE/merged.json"; then
+        err "Could not preserve existing Xray users — keeping the live config."
+        exit 1
     fi
-    rm -f "$OLD_XRAY_CFG"
+    mv -f "$XRAY_STAGE/merged.json" "$NEW_XRAY_CFG" || exit 1
 fi
 
 # ---------- Xray service ----------
@@ -301,13 +269,22 @@ chmod 644 /etc/systemd/system/xray.service
 
 nginx -t >/dev/null 2>&1 || { err "Invalid Nginx configuration."; nginx -t || true; exit 1; }
 [[ -x /usr/local/bin/xray ]] || { err "Xray binary missing."; exit 1; }
-xray -test -config /etc/xray/config.json >/tmp/xray-test.log 2>&1 \
-    || { err "Invalid Xray configuration:"; tail -n 15 /tmp/xray-test.log >&2; exit 1; }
-rm -f /tmp/xray-test.log
+xray -test -config "$NEW_XRAY_CFG" >"$XRAY_STAGE/test.log" 2>&1 \
+    || { err "Invalid Xray configuration — keeping the live config:"; tail -n 15 "$XRAY_STAGE/test.log" >&2; exit 1; }
+chmod 600 "$NEW_XRAY_CFG" && mv -f "$NEW_XRAY_CFG" /etc/xray/config.json || exit 1
 
 systemctl daemon-reload
-enable_service xray || exit 1
-systemctl restart nginx 2>/dev/null || warn "Nginx restart failed."
+if ! enable_service xray; then
+    if [[ -f /etc/xray/config.json.bak ]]; then
+        cp -f /etc/xray/config.json.bak /etc/xray/config.json \
+            && chmod 600 /etc/xray/config.json \
+            && systemctl restart xray 2>/dev/null \
+            || err "Could not restore the previous Xray service; check /etc/xray/config.json.bak."
+    fi
+    exit 1
+fi
+python3 "$SCRIPT_DIR/tools/gateway.py" install-site "$NEW_NGINX_SITE" \
+    || { err "Could not apply the Nginx/gateway site; the previous site was restored."; exit 1; }
 
 cat >> /root/log-install.txt <<EOF
 
@@ -322,7 +299,7 @@ Xray VLESS None TLS : 80
 Xray VLESS gRPC     : 443
 Xray Trojan TLS     : 443
 Xray Trojan gRPC    : 443
-Xray VLESS Reality : 8443 (TCP, REALITY + Vision)
+Xray VLESS Reality : 8443 (TCP, plain REALITY)
 Xray Shadowsocks WS TLS     : 443
 Xray Shadowsocks WS None TLS: 80
 Xray Shadowsocks gRPC       : 443

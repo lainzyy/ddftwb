@@ -58,8 +58,8 @@ echo "Username       : $user"
 echo "Password       : $pass"
 echo "Expires        : $EXP (trial: 1 GB, 1 connection)"
 echo "Domain         : $DOMAIN"
-echo "SSH WS         : $DOMAIN:2082@$user:$pass"
-echo "SSH WSS        : $DOMAIN:2096@$user:$pass"
+echo "SSH WS (no TLS): $DOMAIN:2082@$user:$pass (also port 80; path /)"
+echo "SSH WSS (TLS)  : $DOMAIN:2096@$user:$pass (also port 443; path / or /ssh-wss; SNI $DOMAIN)"
 echo ""
 pause
 exec m-ssh

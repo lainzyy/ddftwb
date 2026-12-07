@@ -35,7 +35,7 @@ new_uuid() { cat /proc/sys/kernel/random/uuid; }
 user_record() {
     local user="$1" proto="$2" uuid="$3" exp="$4" gb="$5" conn="$6"
     valid_username "$user" || { echo "ERROR: Invalid username '$user' — use 3-32 letters, digits, _ or -." >&2; return 1; }
-    if [[ -n "$uuid" ]]; then
+    if [[ -n "$uuid" && "$proto" != "trojan" && "$proto" != "ssws" ]]; then
         valid_uuid "$uuid" || { echo "ERROR: Invalid UUID '$uuid'." >&2; return 1; }
     fi
     [[ "$gb" =~ ^[0-9]+(\.[0-9]+)?$ ]] || gb=0
@@ -51,16 +51,18 @@ user_record() {
             return 1
         fi
     fi
-    local _created
-    _created="$(date +%F)"
+    local _created _record_tmp
+    _created=$(user_field "$user" created)
+    [[ -n "$_created" ]] || _created="$(date +%F)"
+    _record_tmp=$(mktemp "$USERS_DIR/.record.XXXXXX") || return 1
     if command -v jq >/dev/null 2>&1; then
         jq -n --arg u "$user" --arg p "$proto" --arg id "$uuid" --arg e "$exp" \
               --argjson gb "$gb" --argjson conn "$conn" --arg c "$_created" \
               '{username: $u, protocol: $p, uuid: $id, expiry: $e,
                 data_limit_gb: $gb, conn_limit: $conn, created: $c}' \
-            > "$USERS_DIR/$user.json" || return 1
+            > "$_record_tmp" || { rm -f "$_record_tmp"; return 1; }
     elif command -v python3 >/dev/null 2>&1; then
-        python3 - "$user" "$proto" "$uuid" "$exp" "$gb" "$conn" "$_created" "$USERS_DIR/$user.json" <<'PYEOF' || return 1
+        python3 - "$user" "$proto" "$uuid" "$exp" "$gb" "$conn" "$_created" "$_record_tmp" <<'PYEOF' || { rm -f "$_record_tmp"; return 1; }
 import json, sys
 user, proto, uuid, exp, gb, conn, created, path = sys.argv[1:9]
 rec = {"username": user, "protocol": proto, "uuid": uuid, "expiry": exp,
@@ -71,9 +73,10 @@ with open(path, "w") as f:
 PYEOF
     else
         echo "ERROR: Neither jq nor python3 is available — cannot write the user record safely." >&2
+        rm -f "$_record_tmp"
         return 1
     fi
-    chmod 600 "$USERS_DIR/$user.json"
+    chmod 600 "$_record_tmp" && mv -f -- "$_record_tmp" "$USERS_DIR/$user.json" || { rm -f "$_record_tmp"; return 1; }
 }
 
 user_field() {  # user_field USERNAME FIELD -> value (or empty)
@@ -262,7 +265,7 @@ list_users() {
 
 # ---------- Xray config helpers ----------
 # xray_backup — copy config to .bak (called before every edit)
-xray_backup() { cp -f "$XRAY_CONFIG" "$XRAY_CONFIG.bak" 2>/dev/null || true; chmod 600 "$XRAY_CONFIG.bak" 2>/dev/null || true; }
+xray_backup() { cp -f -- "$XRAY_CONFIG" "$XRAY_CONFIG.bak" && chmod 600 "$XRAY_CONFIG.bak"; }
 
 # xray_validate FILE -> 0 when the JSON is valid and xray accepts it.
 # NOTE: `xray -test` decides the config format from the file EXTENSION,
@@ -275,8 +278,8 @@ xray_validate() {
         xray -test -config "$1" >/dev/null 2>&1 || return 1
     else
         local tmpjson
-        tmpjson=$(mktemp --suffix=.json)
-        cp -f "$1" "$tmpjson"
+        tmpjson=$(mktemp --suffix=.json) || return 1
+        cp -f -- "$1" "$tmpjson" || { rm -f "$tmpjson"; return 1; }
         xray -test -config "$tmpjson" >/dev/null 2>&1 || { rm -f "$tmpjson"; return 1; }
         rm -f "$tmpjson"
     fi
@@ -285,21 +288,34 @@ xray_validate() {
 
 # xray_apply TMPFILE — validate, replace, restart; restores backup on failure
 xray_apply() {
-    local tmp="$1"
+    local tmp="$1" staged rollback
     if ! xray_validate "$tmp"; then
         echo "ERROR: New Xray config is invalid — keeping the old one." >&2
         rm -f "$tmp"
         return 1
     fi
-    mv "$tmp" "$XRAY_CONFIG"
-    chmod 600 "$XRAY_CONFIG"
-    systemctl restart xray 2>/dev/null || true
-    if ! systemctl is-active --quiet xray 2>/dev/null; then
+    # Stage beside the live file for an atomic rename, even when /tmp
+    # is on another filesystem. Keep a private rollback copy per apply.
+    staged=$(mktemp "${XRAY_CONFIG}.stage.XXXXXX") || { rm -f "$tmp"; return 1; }
+    rollback=$(mktemp "${XRAY_CONFIG}.rollback.XXXXXX") || { rm -f "$staged" "$tmp"; return 1; }
+    if ! cp -- "$tmp" "$staged" || ! chmod 600 "$staged" \
+       || ! cp -- "$XRAY_CONFIG" "$rollback" || ! xray_backup \
+       || ! mv -f -- "$staged" "$XRAY_CONFIG"; then
+        echo "ERROR: Could not install the new Xray config — keeping the old one." >&2
+        rm -f "$staged" "$rollback" "$tmp"
+        return 1
+    fi
+    rm -f "$tmp"
+    if ! systemctl restart xray 2>/dev/null || ! systemctl is-active --quiet xray 2>/dev/null; then
         echo "ERROR: Xray failed to start — restoring backup." >&2
-        cp -f "$XRAY_CONFIG.bak" "$XRAY_CONFIG"
+        if ! mv -f -- "$rollback" "$XRAY_CONFIG"; then
+            echo "ERROR: Restore failed; the previous config is preserved at $rollback." >&2
+            return 1
+        fi
         systemctl restart xray 2>/dev/null || true
         return 1
     fi
+    rm -f "$rollback"
     return 0
 }
 
@@ -333,7 +349,7 @@ pause() { read -n 1 -s -r -p "Press any key to continue..." ; echo ""; }
 #   SSH:       `who` — real logged-in sshd sessions. A user is online
 #              while at least one sshd session exists for them.
 #   Xray:      /var/log/xray/access.log, last 15 minutes. Xray writes
-#              one "accepted ... [email >> outbound]" line per
+#              one "accepted ... [inbound >> outbound] email: user" line per
 #              connection; distinct emails in the window are online.
 #              This counts users with traffic in the last 15 minutes
 #              (Xray keeps no persistent session table).
@@ -363,14 +379,18 @@ xray_online_users() {
     [[ -f "$XRAY_LOG" ]] || return 0
     cutoff=$(date -d "$window minutes ago" "+%Y/%m/%d %H:%M:%S" 2>/dev/null) || return 0
     awk -v cutoff="$cutoff" '
-        /accepted/ {
-            if (($1" "$2) < cutoff) next;
-            i = index($0, "["); j = index($0, " >>");
-            if (i > 0 && j > i) {
-                em = substr($0, i + 1, j - i - 1);
-                ip = $3; sub(/:[0-9]+$/, "", ip);
-                seen[em] = ip;
-            }
+        / accepted / {
+            if (($1" "substr($2, 1, 8)) < cutoff) next;
+            # Brackets contain routing tags, not the client identity.
+            if (!match($0, / email: [A-Za-z0-9_-]+[[:space:]]*$/)) next;
+            em = substr($0, RSTART + 8, RLENGTH - 8);
+            sub(/[[:space:]]+$/, "", em);
+            ip = "";
+            for (i = 3; i <= NF; i++) if ($i == "accepted") { ip = $(i-1); break; }
+            sub(/^(tcp|udp):/, "", ip);
+            sub(/:[0-9]+$/, "", ip);
+            sub(/^\[/, "", ip); sub(/\]$/, "", ip);
+            if (ip != "") seen[em] = ip;
         }
         END { for (e in seen) print e"|"seen[e]; }
     ' "$XRAY_LOG" 2>/dev/null | sort

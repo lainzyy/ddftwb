@@ -29,7 +29,7 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 
 | Category    | Features                                                                                  |
 | ----------- | ------------------------------------------------------------------------------------------- |
-| SSH WS      | OpenSSH, Dropbear, SSH WS, SSH SSL WS, UDP Custom, BadVPN UDPGW, account limits (days/GB/connections) |
+| SSH WS      | OpenSSH, Dropbear, SSH WS (no TLS), SSH WSS (TLS), UDP Custom, BadVPN UDPGW, account limits (days/GB/connections) |
 | XRAY Core   | VMess, VLESS, Trojan, Shadowsocks, gRPC, NGINX Reverse Proxy, Auto SSL, UUID editing, per-user traffic stats |
 | WireGuard   | WireGuard VPN, Client Generator, QR Code                                                    |
 | OpenVPN     | OpenVPN UDP 1194, local PKI, client template                                                |
@@ -45,12 +45,33 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | mKCP        | VMess/VLESS over mKCP (UDP) — VMess 16491, VLESS 16492, TLS + shared mask, `v2rayNG / v2rayN / Hiddify` |
 | XHTTP-H3    | VLESS over XHTTP stream-one + HTTP/3 (QUIC) on UDP 16493, `v2rayNG / v2rayN / Hiddify` |
 | UDP Tunnel  | UDP Custom, ZIVPN UDP, BadVPN UDPGW                                                         |
-| HAProxy     | Internal front door: SNI routing on 443, path routing on 80                                |
+| HAProxy     | TCP gate: AnyTLS SNI passthrough, decrypted HTTP/SSH dispatch, NGINX path routing, verified backend TLS |
 | Management  | Backup, Domain Manager, Speedtest, Service Checker, Usage Monitoring (GB per user), One-command Update, Telegram Notifications (limits & expiry), Manage Services (restart/disable any service), Change Server DNS (incl. ad-blocking AdGuard), Torrent Support toggle, Install Resume |
 | Web UI      | Full control online: users, limits, UUID edit, services, online users, usage, tools         |
 | Telegram    | Interactive bot (inline buttons only): users, limits, renew, delete, UUID edit, services    |
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
+
+## Unreleased — CLI/bot accounts and gateway repairs
+
+- CLI and Telegram share validated sing-box account operations for AnyTLS
+  and TUIC; Xray retains VMess/VLESS/Trojan/Shadowsocks. 3x-ui keeps its
+  default Xray. AnyTLS/TUIC usage and session counters remain unavailable.
+- SSH WS is non-TLS on TCP 80/2082; SSH WSS requires TLS on TCP 443/2096.
+  Both Go and Python direct WSS listeners enforce TLS 1.2 or newer.
+- HAProxy distinguishes HTTP/1, HTTP/2 and raw SSH after TLS termination;
+  missing ALPN no longer sends WSS to SSH. AnyTLS has a distinct SNI route.
+- Gateway changes validate candidates under a shared lock and restore
+  previous files and service state on reported failures. Reinstalling
+  Xray retains the loopback/PROXY contract rather than replacing it.
+- ACME issuance, automatic renewal and manual renewal share one staged
+  deployment hook. Existing SANs and the AnyTLS name are retained; active
+  certificate consumers are reloaded/restarted, with rollback on failure.
+- AnyTLS/TUIC installer failures restore the shared binary, configuration,
+  unit, protocol settings and previous service state; account DBs are retained.
+  Self-signed fallback certificates use the same validated deployment path.
+- Direct UDP exceptions survive ZiVPN reruns and UDP Custom restarts.
+  Firewall allowances include Hysteria1 UDP 2005 and SSH TCP 2082/2096.
 
 ## v2.59 — Hysteria 1 (UDP 2005, Salamander obfs)
 
@@ -250,8 +271,8 @@ screen -S setup ./setup.sh
 | -------------- | ------- |
 | OpenSSH        | 22      |
 | Dropbear       | 109,143 |
-| SSH WS         | 2082    |
-| SSH SSL WS     | 2096    |
+| SSH WS (no TLS) | 80, 2082 (TCP) |
+| SSH WSS (TLS)   | 443, 2096 (TCP) |
 | BadVPN UDPGW   | 7300    |
 | UDP Custom     | 1-65535 (listens on 36712) |
 | VMess TLS      | 443     |
@@ -263,6 +284,7 @@ screen -S setup ./setup.sh
 | OpenVPN        | 1194 (UDP) |
 | ZiVPN          | 5667 (UDP) |
 | Hysteria2      | 443 (UDP, QUIC — shares the port number with TCP 443, no conflict) |
+| Hysteria1      | 2005 (UDP, Salamander obfs) |
 | AnyTLS         | 443 (TCP, via HAProxy, dedicated subdomain SNI) |
 | Juicity        | 8443 (UDP, QUIC) |
 | Mieru          | 9443 (TCP, obfuscated) |
@@ -316,19 +338,18 @@ has to be added first, then test from a phone.
 
 ## VLESS Reality — the strongest DPI evasion (TCP 8443)
 
-REALITY makes the server's TLS handshake indistinguishable from
-a connection to a popular site (default www.google.com): no
-certificate of its own is presented, so DPI cannot tell a proxy
-is running there at all — only clients with the server's X25519
-public key get in. It runs on its own dedicated port, TCP **8443**
+REALITY authenticates clients using the configured X25519 keypair
+and short ID, with a TLS destination (default www.google.com).
+It does not guarantee that a proxy is undetectable or that an ISP
+will bill traffic against a particular bundle. It runs on TCP **8443**
 (HAProxy owns 443), plain Reality with no XTLS Vision flow
-(Vision breaks the handshake on this server — verified
-2026-12-03, links omit it). Every VLESS user
+(the server client entries and exported links both omit flow).
+Vision needs matching client/server configuration; an earlier
+server-specific failure does not establish a general incompatibility. Every VLESS user
 automatically gets a Reality link (same UUID), and menu 25
 (REALITY) manages Reality users. Keys live in
 `/etc/vpn/reality.conf` (600) and survive reinstalls; the dest
-can be set to a Facebook domain so the traffic counts against a
-Facebook-only bundle. Import the link in **Hiddify, v2rayNG,
+can be changed to a suitable TLS destination. Import the link in **Hiddify, v2rayNG,
 NekoBox or Streisand** (NOT DarkTunnel). TCP 8443 must also be
 opened in the cloud firewall (Oracle Cloud: Default Security
 List). Verified end-to-end 2026-12-03 with a real Xray client
@@ -391,9 +412,9 @@ from menu 25. See INSTALL.md section 7.
   routed by HAProxy on a dedicated subdomain SNI (e.g.
   `anytls.<domain>` — the installer asks for the domain, default
   `anytls.<domain>`; create its DNS A record first and the installer
-  expands the Let's Encrypt certificate to cover it). It cannot share
-  a front-domain SNI with raw SSH because an AnyTLS client sends no
-  ALPN, so HAProxy could not tell them apart. Per-user passwords,
+  expands the Let's Encrypt certificate to cover it). This name must
+  differ from the main domain and match the certificate. HAProxy routes
+  it as TLS passthrough before inspecting other TLS traffic. Per-user passwords,
   managed from menu option 19, with `anytls://` links. The SNI is the
   subdomain, so AnyTLS uses main data, not a Facebook-only bundle.
 - **Juicity, Mieru, TUIC, IKEv2, mKCP, XHTTP-H3.** Six more protocols,
@@ -418,8 +439,9 @@ from menu 25. See INSTALL.md section 7.
   their app in [INSTALL.md](INSTALL.md) section 7.
 - **One-command update.** Tools → Update AutoVPN-Pro downloads the
   latest release, backs up the current install, and replaces the
-  scripts in `/etc/autoscriptvpn` — users, configs and certificates
-  are never touched.
+  scripts in `/etc/autoscriptvpn` and refreshes managed transports,
+  gateway listeners and the certificate deployment hook. Existing account
+  records are retained; the backup includes service configurations.
 - **Telegram notifications.** Every 6 hours the server alerts the
   admin when a user reaches 80% or 100% of their data limit, or when
   an account expires in 3 days or less. Needs the Telegram bot
@@ -441,7 +463,7 @@ No number is invented. When nothing is connected, the menu shows 0.
 | Protocol | Method |
 | -------- | ------ |
 | SSH | `who` — real logged-in sshd sessions. A user is online while at least one sshd session exists. Per-user session counts come from the same source. |
-| Xray (VMess/VLESS/Trojan/Shadowsocks) | `/var/log/xray/access.log`, last 15 minutes. Xray writes one `accepted ... [email >> outbound]` line per connection; distinct emails in the window are online. This counts users with traffic in the last 15 minutes — Xray keeps no persistent session table. |
+| Xray (VMess/VLESS/Trojan/Shadowsocks) | `/var/log/xray/access.log`, last 15 minutes. Read the trailing `email: username` on accepted connections; brackets contain routing tags (`[inbound >> outbound]`). Count distinct usernames with traffic in the window, not concurrent sessions. |
 | WireGuard | `wg show wg0 latest-handshakes` — a peer is online when its last handshake was within the last 180 seconds. Usernames come from the `# username` comments in `wg0.conf`. |
 | OpenVPN | `/etc/openvpn/server/openvpn-status.log` — `CLIENT_LIST` rows. |
 | ZiVPN / UDP Custom / BadVPN / SlowDNS | No per-user session table exists, so these report nothing (never a fake number). |
@@ -450,7 +472,7 @@ No number is invented. When nothing is connected, the menu shows 0.
 
 | Account | Source |
 | ------- | ------ |
-| V2Ray | The Xray statistics API. The config enables `stats` + per-user uplink/downlink and an `api` inbound (dokodemo-door, 127.0.0.1:10085). `tools/usage-collect.sh` reads `user>>><email>>>>traffic>>>uplink` and `>>>downlink` every 5 minutes. |
+| V2Ray | The Xray statistics API. The config enables `stats` + per-user uplink/downlink and an `api` inbound (dokodemo-door, 127.0.0.1:10085). `tools/usage-collect.sh` parses JSON `.stat[]` entries named `user>>><email>>>traffic>>>uplink` and `>>>downlink` every 5 minutes. |
 | SSH | iptables owner-match accounting. Chain `VPNACCT` (jumped to from OUTPUT) has one rule per user (`-m owner --uid-owner <uid> -j RETURN`). The rule's byte counter is outbound bytes sent by that user's processes. Owner match cannot count inbound traffic — this is documented, not hidden. |
 
 Counters reset when a service restarts or the server reboots, so the
@@ -550,11 +572,15 @@ for these transports. This does not replace the system Python interpreter.
 Both implementations read the HTTP headers, return `101` with `Upgrade`
 and `Connection`, and relay raw SSH bytes. `Sec-WebSocket-Accept` is added
 when a client sends `Sec-WebSocket-Key`; keyless legacy clients remain
-supported. TLS is terminated by the existing front end. The listeners
-remain on 2082/2096, forwarding only to Dropbear on `127.0.0.1:109`.
+supported. Direct TCP 2082 is WS without TLS; direct TCP 2096 is WSS
+with TLS 1.2 or newer, forwarding only to Dropbear on `127.0.0.1:109`.
+NGINX also exposes SSH WS on TCP 80 and SSH WSS on TCP 443, using the
+plain 2082 backend after terminating TLS. Use path `/` for both, or
+`/ssh-wss` for WSS on 443, and the certificate domain as TLS SNI.
 Header bytes and lines, handshake duration, concurrent connections, idle
-reads and blocked writes are bounded. Early payload and TCP half-close
-are preserved, and traffic in either direction refreshes the idle timer.
+reads and blocked writes are bounded, with a one-hour idle deadline.
+Early payload and plaintext TCP half-close are preserved; TLS closes the
+encrypted stream at EOF. Activity in either direction refreshes the timer.
 
 Run the bundled regression tests from the repository root:
 
@@ -567,6 +593,140 @@ The review also passed a Go vulnerability scan and Linux cross-builds
 for amd64, arm64 and armv7. A race-detector run requires a supported Go
 host; Android/arm64 does not support it. A fresh-VPS install, systemd
 activation and real injector-client interoperability still need testing.
+
+### CLI and Telegram multi-core account management
+
+The CLI and Telegram bot manage the existing split: Xray for
+VMess/VLESS/Trojan/Shadowsocks (including the existing VLESS transports),
+and sing-box for AnyTLS/TUIC. The bot main menu has separate **Xray Users**
+and **Sing-box Users** entries. The third-party 3x-ui panel keeps its own
+default Xray; these tools do not manage its files or core.
+
+For AnyTLS and TUIC, both interfaces support create, one-day trial, list,
+renew, delete and account/import-link display. CLI protocol submenus add
+**8 — Account / Link**. The bot generates passwords automatically; the
+CLI can also accept an alphanumeric password. Each username still belongs
+to one protocol. This does not create one account spanning both cores.
+
+The shared implementation is tools/singbox-users.sh plus its standard
+library Python backend. Noninteractive examples on an installed server:
+
+```bash
+bash /etc/autoscriptvpn/tools/singbox-users.sh list anytls
+bash /etc/autoscriptvpn/tools/singbox-users.sh trial tuic
+bash /etc/autoscriptvpn/tools/singbox-users.sh renew anytls alice 30
+bash /etc/autoscriptvpn/tools/singbox-users.sh show anytls alice
+```
+
+The bot sends JSON over stdin; an optional CLI password uses
+AUTOVPN_SINGBOX_PASSWORD rather than argv. Account operations, expiry and
+both rebuild wrappers share /etc/sing-box/.users.lock with a bounded wait.
+Each writer rereads state while locked. Config candidates, DB changes and
+metadata are staged privately; validation runs before installing the
+config. Failed writes or service restarts restore previous files, and a
+failed restore retains a private recovery file with its path in the error.
+Renewal synchronizes DB and metadata expiry without restarting the core.
+The installer uses a validated rebuild with its service restart deferred.
+Other sing-box settings and inbounds are retained; the managed inbound
+user arrays come from the active protocol databases.
+
+This lock covers these sing-box account paths, not arbitrary manual edits,
+backup restores, other metadata writers or Xray operations. Run installers,
+restores and cross-protocol changes serially. Multi-file rollback handles
+reported failures; it is not crash recovery for power loss or forced kills.
+AnyTLS/TUIC per-user traffic and connection counters remain unavailable, so
+no GB/connection limit or unified cross-core quota is claimed.
+
+```bash
+python3 -m unittest discover -s tests -p 'test_singbox.py' -v
+```
+
+Sandbox tests cover both account protocols, CLI prompts and JSON mode, bot
+confirmation flows, expiry, concurrent account processes, failed validation,
+partial writes, restart failures and recovery. Service and Telegram calls
+are simulated; real VPS/systemd and external-client tests remain necessary.
+
+### Xray regression checks
+
+The 2026-12-07 review fixes JSON statistics parsing, access-log identity
+parsing, mixed-protocol expiry batches, case-sensitive Trojan/Shadowsocks
+password edits, record-write failures, and configuration rollback. CLI,
+panel and bot stage private configs before replacing the live file. The
+installer validates its merged candidate before installation and preserves
+deliberately empty client arrays. Inbound tags, ports and download sources
+are unchanged.
+
+```bash
+python3 -m unittest discover -s tests -p 'test_xray.py' -v
+# Optional: use the verified Xray binary already installed on the test host.
+XRAY_TEST_BINARY=/usr/local/bin/xray python3 -m unittest discover -s tests -v
+```
+
+Sandbox tests cover account operations, persistent traffic deltas/resets,
+expiry, identity parsing and failed config application. Optional native
+tests remap listeners to loopback and use a temporary certificate; their
+certificate pin and narrow loopback target exception exist only in test
+configs. The standalone Xray test bypasses NGINX/HAProxy; the gateway
+test below exercises that chain. Neither exercises systemd or external clients.
+Xray read-modify-write operations across the CLI, panel, bot and cron are
+not yet serialized; perform Xray account/config mutations serially. The
+sing-box account lock described above does not serialize Xray writers.
+
+## Gateway routing and certificates
+
+Public TCP 80 goes through HAProxy to NGINX on loopback 10080. On TCP
+443, the dedicated AnyTLS SNI goes directly to sing-box on 14443 with TLS
+passthrough. Other TLS connections terminate on loopback 10445 for byte
+inspection: HTTP/1 and HTTP/2 go to NGINX TLS on 10443; raw SSH goes to
+stunnel TLS on 10444 and then Dropbear 109. Server-first SSH waits up to
+two seconds for dispatch. ALPN alone does not decide whether a client is SSH.
+NGINX handles the existing WS paths and gRPC service names.
+
+HAProxy verifies certificates on its encrypted NGINX/stunnel connections;
+its backend trust bundle includes system roots for ACME fullchains that
+omit the root CA. NGINX accepts PROXY v2 only on the loopback gateway
+listeners and overwrites client-supplied forwarded IP headers. Disabling
+the gate restores NGINX public listeners without requiring PROXY protocol.
+Use a certificate-matching SNI; routing an unrelated name does not make
+that name a valid TLS identity or guarantee a carrier-specific data bundle.
+
+ACME writes its incoming key/fullchain to private staging under
+/etc/vpn/tls. tools/gateway.py validates the key pair, validity and managed
+names before promoting live copies. It reloads active NGINX/HAProxy and
+restarts active stunnel, SSH WSS, Xray, sing-box, Hysteria1/2 and Juicity
+consumers. Inactive services stay inactive. Manual renewal preserves all
+existing DNS SANs and the configured AnyTLS name; wildcard SANs need DNS
+validation and are refused by this HTTP-01 flow rather than silently removed.
+The installer self-signed fallback also preserves managed DNS SANs and uses
+this deployment transaction; clients still need an explicitly trusted certificate.
+
+Gateway and certificate operations share /run/lock/autovpn-gateway.lock.
+Reported validation/apply failures restore previous files and service state;
+a failed restore retains private recovery files and reports their location.
+This is not power-loss recovery. Run installers, domain changes and manual
+configuration edits serially, and avoid account changes during installation.
+AnyTLS/TUIC installers restore the shared core binary, config, unit, protocol
+settings and service state after failure; account databases are retained.
+ZiVPN and the UDP Custom restart hook share
+a separate NAT lock and reapply direct protocol exceptions before catch-all
+rules; kernel/netfilter behavior still needs a real VPS test.
+
+```bash
+python3 -m unittest discover -s tests -p 'test_gateway.py' -v
+python3 -m unittest discover -s tests -p 'test_udp_gate.py' -v
+python3 -m unittest discover -s tests -p 'test_singbox_install.py' -v
+# Optional sandbox checks; reuse trusted, locally installed binaries.
+GATE_NATIVE_BIN_DIR=/usr/sbin XRAY_TEST_BINARY=/usr/local/bin/xray \
+  GATE_SLOW_TEST=1 python3 -m unittest discover -s tests -p 'test_gateway_native.py' -v
+```
+
+The native gateway fixture uses remapped ports, a root/intermediate/leaf
+certificate chain, real HAProxy/NGINX/stunnel, and authenticated Xray clients
+for WS/WSS/gRPC. It checks IPv6 when available, HTTP/2 and WSS without ALPN,
+raw SSH, overwritten IP headers, Python direct TLS, and optionally more than
+60 seconds of idle time. AnyTLS SNI routing uses a TLS fixture, not a real
+AnyTLS client. systemd, live ACME/DNS, kernel firewall rules, and injector
+clients still require fresh-VPS verification.
 
 ## Debugging
 

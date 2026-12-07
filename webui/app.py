@@ -363,44 +363,60 @@ def load_xray_config():
         return json.load(fh)
 
 
-def validate_xray_config():
-    """Run xray -test on the current config. Returns (ok, message)."""
+def validate_xray_config(path=None):
+    """Validate a staged JSON file, or the current config when omitted."""
     rc, out, err = run_cmd(
-        ["xray", "-test", "-config", XRAY_CONFIG], timeout=30)
+        ["xray", "-test", "-config", path or XRAY_CONFIG], timeout=30)
     if rc == 0:
         return True, "Xray config is valid."
     return False, "Xray config test failed: %s" % (err or out).strip()
 
 
 def save_xray_config(cfg):
-    """Validate-then-replace /etc/xray/config.json, with backup/restore."""
-    if not os.path.exists(XRAY_CONFIG):
-        return False, "Xray config not found: %s" % XRAY_CONFIG
-    shutil.copy2(XRAY_CONFIG, XRAY_CONFIG_BAK)
+    """Validate a private candidate before replacing the live config."""
+    candidate = rollback = None
+    installed = False
     try:
-        with open(XRAY_CONFIG, "w", encoding="utf-8") as fh:
+        directory = os.path.dirname(XRAY_CONFIG)
+        fd, candidate = tempfile.mkstemp(prefix=".xray-", suffix=".json", dir=directory)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(cfg, fh, indent=2)
             fh.write("\n")
-        # v2.52: the config holds the Reality private key + every
-        # client UUID — root-only, like the CLI writers (lib.sh).
-        os.chmod(XRAY_CONFIG, 0o600)
-    except OSError as exc:
-        return False, "Could not write Xray config: %s" % exc
-    ok, msg = validate_xray_config()
-    if not ok:
-        try:
-            shutil.copy2(XRAY_CONFIG_BAK, XRAY_CONFIG)
-        except OSError:
-            pass
-        return False, "%s The previous config was restored." % msg
-    # v2.52: check the restart result — the old code ignored it and
-    # reported success while Xray was down.
-    rc, out, err = run_cmd(["systemctl", "restart", "xray"], timeout=60)
-    if rc != 0:
-        return False, "Xray config was written but xray failed to restart: %s" % (err or out).strip()
-    if service_status("xray") != "active":
-        return False, "Xray config was written but xray is not active after restart."
-    return True, "Xray config updated and xray restarted."
+        ok, msg = validate_xray_config(candidate)
+        if not ok:
+            return False, "%s The previous config is unchanged." % msg
+        fd, rollback = tempfile.mkstemp(prefix=".xray-rollback-", dir=directory)
+        os.close(fd)
+        shutil.copyfile(XRAY_CONFIG, rollback)
+        shutil.copyfile(rollback, XRAY_CONFIG_BAK)
+        os.chmod(XRAY_CONFIG_BAK, 0o600)
+        os.replace(candidate, XRAY_CONFIG)
+        candidate = None
+        installed = True
+        rc, out, err = run_cmd(["systemctl", "restart", "xray"], timeout=60)
+        if rc != 0 or service_status("xray") != "active":
+            raise RuntimeError("Xray failed to restart: %s" % (err or out).strip())
+        return True, "Xray config updated and xray restarted."
+    except (OSError, ValueError, TypeError, RuntimeError) as exc:
+        message = "Could not apply Xray config: %s" % exc
+        if installed and rollback:
+            recovery, rollback = rollback, None
+            try:
+                os.replace(recovery, XRAY_CONFIG)
+                rc, _, _ = run_cmd(["systemctl", "restart", "xray"], timeout=60)
+                message += " The previous config was restored."
+                if rc != 0 or service_status("xray") != "active":
+                    message += " Xray is still unavailable; check systemctl status xray."
+            except OSError:
+                message += " Restore failed; the previous config is preserved at %s." % recovery
+        return False, message
+    finally:
+        for path in (candidate, rollback):
+            if path:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
 
 
 def xray_clients(cfg):
@@ -716,7 +732,7 @@ def online_xray(minutes=15):
                 fh.seek(size - 512 * 1024)
                 fh.readline()  # skip the possibly-partial first line
             for line in fh:
-                # 2026/11/30 07:00:00 1.2.3.4:12345 accepted ... [user@example.com >> direct]
+                # ... from tcp:1.2.3.4:12345 accepted ... [inbound >> direct] email: user
                 match = re.match(r"^(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})", line)
                 if not match:
                     continue
@@ -726,7 +742,9 @@ def online_xray(minutes=15):
                     continue
                 if ts < cutoff:
                     continue
-                email_match = re.search(r"\[([^ ]+) >> ", line)
+                if " accepted " not in line:
+                    continue
+                email_match = re.search(r" email: ([A-Za-z0-9_-]+)\s*$", line)
                 if email_match:
                     email = email_match.group(1)
                     users[email] = users.get(email, 0) + 1

@@ -11,63 +11,12 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh;
     [[ -f "$_l" ]] && { source "$_l"; break; }
 done
 
-clear
-theme_banner "TRIAL ANYTLS USER"
-echo ""
-user="trial$(tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
-# v2.48: loop until the generated trial name is absent — two
-# trials in the same second (date-based) or a random collision
-# used to overwrite an existing trial account.
-while [[ -f "/etc/vpn/users/$user.json" ]] || id "$user" &>/dev/null 2>&1; do
-    user="trial$(tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
+# Both interactive menus and the bot use the same locked account operations.
+for _manager in /etc/autoscriptvpn/tools/singbox-users.sh "$DIR/../tools/singbox-users.sh"; do
+    if [[ -f "$_manager" ]]; then
+        bash "$_manager" --interactive trial anytls
+        exit $?
+    fi
 done
-pass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)
-exp=$(date -d "1 days" +"%Y-%m-%d")
-# v2.52 (M3): the .db directory may not exist yet (protocol never
-# installed) — create it before appending, and check the write.
-mkdir -p "$(dirname "$DB")"
-touch "$DB" || { theme_err "Cannot write $DB."; exit 1; }
-echo "$user $pass $exp" >> "$DB" || { theme_err "Failed to write $DB."; exit 1; }
-user_record "$user" "anytls" "" "$exp" "0" "0" || {
-    sed -i "/^$user /d" "$DB"
-    theme_err "Failed to write the user record."
-    exit 1
-}
-# v2.52 (M2): a failed rebuild must abort and roll back, and the
-# user must be present in the live config before we print success.
-if ! bash "$DIR/rebuild-config.sh"; then
-    sed -i "/^$user /d" "$DB"
-    user_delete_record "$user"
-    theme_err "Failed to rebuild the AnyTLS config — the user was not added."
-    exit 1
-fi
-if ! _db_user_live "anytls" "$user"; then
-    sed -i "/^$user /d" "$DB"
-    user_delete_record "$user"
-    theme_err "The user is not in the live AnyTLS config — the user was not added."
-    exit 1
-fi
-
-ANYTLS_DOMAIN=$(grep -o '^ANYTLS_DOMAIN=.*' /etc/vpn/anytls.conf 2>/dev/null | cut -d= -f2)
-[[ -z "$ANYTLS_DOMAIN" ]] && ANYTLS_DOMAIN=$(cat /etc/xray/domain 2>/dev/null || get_public_ip)
-# The domain file may exist but be empty (cat then succeeds, so the
-# fallback above never runs) — trim, retry the public IP, and fail
-# clearly instead of printing a link with an empty host.
-ANYTLS_DOMAIN=$(printf '%s' "$ANYTLS_DOMAIN" | tr -d '[:space:]')
-[[ -z "$ANYTLS_DOMAIN" ]] && ANYTLS_DOMAIN=$(get_public_ip 2>/dev/null | tr -d '[:space:]' || true)
-[[ -n "$ANYTLS_DOMAIN" && "$ANYTLS_DOMAIN" != "N/A" ]] || { theme_err "Domain is not set (empty /etc/vpn/anytls.conf and /etc/xray/domain, and no public IP found) — account $user was created but no link can be shown. Set the domain and show the account again."; exit 1; }
-clear
-theme_banner "ANYTLS TRIAL ACCOUNT"
-printf ' Username    : %s\n' "$user"
-printf ' Password    : %s\n' "$pass"
-printf ' Expired On  : %s (1 day)\n' "$exp"
-printf ' Host/SNI    : %s\n' "$ANYTLS_DOMAIN"
-printf ' TCP Port    : 443 (via HAProxy)\n'
-printf ' Protocol    : AnyTLS (TLS)\n'
-echo ""
-echo "Link (import in sing-box / NekoBox / Shadowrocket / Hiddify):"
-echo "anytls://${pass}@${ANYTLS_DOMAIN}:443/?sni=${ANYTLS_DOMAIN}#${user}"
-theme_end
-echo ""
-read -n 1 -s -r -p "Press any key to go back to the menu..."
-exec m-anytls
+echo "ERROR: tools/singbox-users.sh is missing. Update the CLI tools first." >&2
+exit 1

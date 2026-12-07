@@ -13,11 +13,7 @@
 #  stunnel on 443 for exactly this: terminate TLS and hand the
 #  raw SSH stream to Dropbear.
 #
-#  HAProxy routes by ALPN on 443 (v2.33+): any SNI with no ALPN goes
-#  here to stunnel (raw SSH over TLS). /etc/vpn/front-domains.conf
-#  is INERT since v2.33 — HAProxy no longer consults it for routing —
-#  and is no longer created by this installer; a pre-existing file
-#  is left untouched for reference only.
+#  HAProxy inspects decrypted application bytes before routing raw SSH.
 #  stunnel listens only on loopback (127.0.0.1:10444) — the
 #  public port stays owned by HAProxy.
 # ==========================================================
@@ -31,8 +27,7 @@ run_with_progress "Installing stunnel4" apt install -y stunnel4 || { warn "stunn
 
 # ---------- front domains (INERT since v2.33) ----------
 # /etc/vpn/front-domains.conf is no longer created and no longer
-# consulted for routing — HAProxy routes by ALPN now, so ANY SNI
-# with no ALPN reaches stunnel. A pre-existing file is left alone.
+# consulted for routing. A pre-existing file is left alone.
 mkdir -p /etc/vpn
 
 # ---------- stunnel config ----------
@@ -45,12 +40,10 @@ cat > /etc/stunnel/stunnel.conf <<EOF
 # 2026//ddftwb
 # AutoVPN-Pro stunnel: raw SSH over TLS (Direct SNI / SSL+SSH apps).
 # Listens on loopback only; HAProxy owns the public port 443.
-# sslVersion = TLSv1.2 enforces TLS 1.2+ on its own; do NOT add
-# "options = NO_TLSv1.1" — stunnel 5.72 / OpenSSL 3 rejects that
-# name as an illegal TLS option and refuses to start (found live).
+# Permit TLS 1.2 and newer; sslVersion would lock an exact version.
 cert = /etc/xray/cert.crt
 key = /etc/xray/private.key
-sslVersion = TLSv1.2
+sslVersionMin = TLSv1.2
 pid = /run/stunnel4/stunnel.pid
 socket = l:TCP_NODELAY=1
 socket = r:TCP_NODELAY=1

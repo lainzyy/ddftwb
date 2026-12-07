@@ -316,6 +316,9 @@ fi
 EOF
 chmod +x /etc/profile.d/vpn-limit.sh
 
+# The restart hook must exist before UDP Custom starts.
+configure_udp_gate || { err "Could not install the UDP routing helper."; exit 1; }
+
 # ---------- start services ----------
 # udpgw / udp-custom are installed on every arch now.
 SSH_SERVICES=(ssh dropbear "$WS_DB_UNIT" "$WS_ST_UNIT")
@@ -377,8 +380,8 @@ SSH PANEL
 ----------------------------------------
 OpenSSH             : 22
 Dropbear            : 109,143
-SSH WebSocket       : 2082
-SSH SSL WebSocket   : 2096
+SSH WS (no TLS)     : 80,2082
+SSH WSS (TLS)       : 443,2096
 BadVPN UDPGW        : 7300
 UDP Custom          : 1-65535
 ----------------------------------------

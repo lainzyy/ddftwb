@@ -180,6 +180,25 @@ verify_copyright() {
     fi
 }
 
+# Merge clients into a fresh Xray template without reviving deliberately
+# empty inbounds. Only inbounds absent from the old config inherit users.
+xray_merge_clients() {
+    jq --slurpfile old "$2" '
+        ($old[0].inbounds | map({(.tag): (.settings.clients // [])}) | add // {}) as $clients
+        | .inbounds |= map(.tag as $tag |
+            if (.settings | has("clients")) then
+                .settings.clients = (
+                    if ($clients | has($tag)) then $clients[$tag]
+                    elif $tag == "vmess-mkcp" then ($clients["vmess-ws-tls"] // [])
+                    elif ($tag == "vless-mkcp" or $tag == "vless-xhttp-h3" or $tag == "vless-reality")
+                        then ($clients["vless-ws-tls"] // [])
+                    else .settings.clients end
+                )
+            else . end
+        )
+    ' "$1" > "$3"
+}
+
 # ---------- architecture ----------
 # detect_arch -> amd64 | arm64 | armv7 (used to pick matching binaries)
 detect_arch() {
@@ -913,7 +932,7 @@ ensure_swap() {
 # ACCEPT rules at the TOP of INPUT. Packets are seen AFTER the project's
 # nat REDIRECT/DNAT, so the post-NAT ports are listed too.
 open_firewall_ports() {
-    local tcp="22 80 443 109 143 8443 9443" udp="53 5300 1194 51820 5667 36712 443 500 4500 8443 9443 16491 16492 16493" p
+    local tcp="22 80 443 109 143 2082 2096 8443 9443" udp="53 5300 1194 2005 51820 5667 36712 443 500 4500 8443 9443 16491 16492 16493" p
     if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi '^Status: active'; then
         for p in $tcp; do ufw allow "$p/tcp" >/dev/null 2>&1 || true; done
         for p in $udp; do ufw allow "$p/udp" >/dev/null 2>&1 || true; done
@@ -936,6 +955,14 @@ open_firewall_ports() {
         "$ipt" -C INPUT -p esp -j ACCEPT 2>/dev/null || "$ipt" -I INPUT 1 -p esp -j ACCEPT 2>/dev/null || true
     done
     command -v netfilter-persistent >/dev/null 2>&1 && netfilter-persistent save >/dev/null 2>&1 || true
+}
+
+# Install the same NAT repair helper used by UDP Custom's restart hook.
+configure_udp_gate() {
+    local source_dir
+    source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../tools" && pwd)"
+    install -m 755 "$source_dir/udp-gate.sh" /usr/local/sbin/autovpn-udp-gate || return 1
+    bash /usr/local/sbin/autovpn-udp-gate "$@"
 }
 
 # ---------- Go toolchain ----------
@@ -998,6 +1025,73 @@ ensure_go() {
     return 1
 }
 
+# Preserve the shared core across installer failures, including a late
+# AnyTLS gate rejection. Account databases are never rolled back here.
+singbox_install_begin() {
+    local i path
+    mkdir -p /etc/vpn || return 1
+    _SB_INSTALL_BACKUP=$(mktemp -d /etc/vpn/.singbox-install.XXXXXX) || return 1
+    _SB_INSTALL_PATHS=(/usr/local/bin/sing-box /etc/sing-box/config.json
+        /etc/systemd/system/sing-box.service /etc/vpn/anytls.conf /etc/vpn/tuic-installed)
+    _SB_WAS_ACTIVE=0; _SB_WAS_ENABLED=0
+    systemctl is-active --quiet sing-box 2>/dev/null && _SB_WAS_ACTIVE=1
+    systemctl is-enabled --quiet sing-box 2>/dev/null && _SB_WAS_ENABLED=1
+    for i in "${!_SB_INSTALL_PATHS[@]}"; do
+        path="${_SB_INSTALL_PATHS[$i]}"
+        if [[ -L "$path" || ( -e "$path" && ! -f "$path" ) ]]; then
+            err "Cannot snapshot a non-regular sing-box install file: $path"
+            rm -rf "$_SB_INSTALL_BACKUP"
+            return 1
+        fi
+        if [[ -f "$path" ]] && ! cp -p "$path" "$_SB_INSTALL_BACKUP/$i"; then
+            err "Could not back up sing-box; no installer changes were applied."
+            rm -rf "$_SB_INSTALL_BACKUP"
+            return 1
+        fi
+    done
+    trap 'singbox_install_finish $?' EXIT
+    systemctl stop sing-box >/dev/null 2>&1 || {
+        if (( _SB_WAS_ACTIVE )); then err "Could not stop sing-box for installation."; return 1; fi
+    }
+    return 0
+}
+
+singbox_install_finish() {
+    local rc="$1" i path staged failed=0
+    if (( rc != 0 )); then
+        systemctl stop sing-box >/dev/null 2>&1 || true
+        if (( ! _SB_WAS_ENABLED )) && [[ -f /etc/systemd/system/sing-box.service ]]; then
+            systemctl disable sing-box >/dev/null 2>&1 || failed=1
+        fi
+        for i in "${!_SB_INSTALL_PATHS[@]}"; do
+            path="${_SB_INSTALL_PATHS[$i]}"
+            if [[ -f "$_SB_INSTALL_BACKUP/$i" ]]; then
+                staged=$(mktemp "$path.restore.XXXXXX") || { failed=1; continue; }
+                if ! cp -p "$_SB_INSTALL_BACKUP/$i" "$staged" || ! mv -f "$staged" "$path"; then
+                    rm -f "$staged"
+                    failed=1
+                fi
+            else
+                rm -f "$path" || failed=1
+            fi
+        done
+        systemctl daemon-reload >/dev/null 2>&1 || failed=1
+        if (( _SB_WAS_ENABLED )); then
+            systemctl enable sing-box >/dev/null 2>&1 || failed=1
+        fi
+        if (( _SB_WAS_ACTIVE )); then
+            systemctl start sing-box >/dev/null 2>&1 \
+                && systemctl is-active --quiet sing-box 2>/dev/null || failed=1
+        fi
+        if (( failed )); then
+            err "Sing-box rollback incomplete; private recovery files: $_SB_INSTALL_BACKUP"
+            return 1
+        fi
+        warn "The previous sing-box files and service state were restored."
+    fi
+    rm -rf "$_SB_INSTALL_BACKUP"
+}
+
 # ---------- certificates ----------
 # install_acme — pinned acme.sh (no curl|sh). 0 when ~/.acme.sh/acme.sh exists.
 install_acme() {
@@ -1030,21 +1124,30 @@ install_acme() {
 # so a later run (or tools/cert-renew.sh) replaces it with a real one.
 make_selfsigned_cert() {
     local d="$1"
-    mkdir -p /etc/xray /etc/ssl/private /etc/vpn
-    if openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
-        -keyout /etc/xray/private.key -out /etc/xray/cert.crt \
-        -subj "/CN=$d" -addext "subjectAltName=DNS:$d" >/dev/null 2>&1 \
-       || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
-        -keyout /etc/xray/private.key -out /etc/xray/cert.crt -subj "/CN=$d" >/dev/null 2>&1; then
-        chmod 600 /etc/xray/private.key; chmod 644 /etc/xray/cert.crt
-        # cert_paths() prefers the /etc/ssl copy when it exists — keep both in sync.
-        cp -f /etc/xray/cert.crt /etc/ssl/certs/vpn.crt 2>/dev/null || true
-        cp -f /etc/xray/private.key /etc/ssl/private/vpn.key 2>/dev/null || true
-        chmod 600 /etc/ssl/private/vpn.key 2>/dev/null || true
-        touch /etc/vpn/cert-selfsigned
-        return 0
+    install_gateway_helper || return 1
+    python3 /etc/autoscriptvpn/tools/gateway.py selfsigned-certificate "$d"
+}
+
+# Install a stable hook before ACME records it (setup copies tools later).
+install_gateway_helper() {
+    local source_dir
+    source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../tools" && pwd)"
+    mkdir -p /etc/autoscriptvpn/tools /etc/vpn/tls
+    chmod 700 /etc/vpn/tls
+    if [[ "$source_dir/gateway.py" != /etc/autoscriptvpn/tools/gateway.py ]]; then
+        install -m 644 "$source_dir/gateway.py" /etc/autoscriptvpn/tools/gateway.py || return 1
     fi
-    return 1
+}
+
+# ACME writes a private staging pair. The hook validates key/SANs, promotes
+# all live copies, and reloads every active TLS consumer with rollback.
+install_certificate() {
+    local d="$1"
+    install_gateway_helper || return 1
+    ~/.acme.sh/acme.sh --install-cert -d "$d" --ecc \
+        --key-file /etc/vpn/tls/private.key --fullchain-file /etc/vpn/tls/cert.crt \
+        --reloadcmd "python3 /etc/autoscriptvpn/tools/gateway.py deploy-certificate" || return 1
+    chmod 600 /etc/vpn/tls/private.key
 }
 
 # obtain_certificate DOMAIN — Let's Encrypt (webroot) with retries, then
@@ -1053,7 +1156,11 @@ make_selfsigned_cert() {
 # turn killed stunnel / Hysteria2 / sing-box / Juicity (no cert file).
 # Returns 0 = real certificate, 1 = self-signed fallback in place.
 obtain_certificate() {
-    local d="$1" ca attempt rc log
+    local d="$1" ca attempt rc log names
+    local -a domain_args=()
+    install_gateway_helper || return 1
+    names=$(python3 /etc/autoscriptvpn/tools/gateway.py domains "$d") || return 1
+    while IFS= read -r name; do domain_args+=(-d "$name"); done <<< "$names"
     log="$(mktemp)"
     domain_dns_check "$d" || true
     install_acme || { warn "acme.sh unavailable."; }
@@ -1067,20 +1174,12 @@ obtain_certificate() {
             ~/.acme.sh/acme.sh --register-account -m "admin@$d" --server "$ca" >/dev/null 2>&1 || true
             for attempt in 1 2 3; do
                 step "Issuing SSL certificate for $d ($ca, attempt $attempt/3)..."
-                ~/.acme.sh/acme.sh --issue -d "$d" --webroot /var/www/html --keylength ec-256 >"$log" 2>&1
+                ~/.acme.sh/acme.sh --issue "${domain_args[@]}" --webroot /var/www/html --keylength ec-256 >"$log" 2>&1
                 rc=$?
                 # rc 2 = "not due for renewal yet": the cert already exists — fine.
                 if (( rc == 0 || rc == 2 )) && [[ -f ~/.acme.sh/${d}_ecc/fullchain.cer ]]; then
-                    if ~/.acme.sh/acme.sh --install-cert -d "$d" --ecc \
-                        --key-file /etc/xray/private.key --fullchain-file /etc/xray/cert.crt \
-                        --reloadcmd "systemctl reload nginx 2>/dev/null; true" >/dev/null 2>&1; then
-                        mkdir -p /etc/ssl/private
-                        cp -f /etc/xray/cert.crt /etc/ssl/certs/vpn.crt 2>/dev/null || true
-                        cp -f /etc/xray/private.key /etc/ssl/private/vpn.key 2>/dev/null || true
-                        chmod 700 /etc/ssl/private 2>/dev/null || true
-                        chmod 600 /etc/ssl/private/vpn.key /etc/xray/private.key 2>/dev/null || true
-                        chmod 644 /etc/xray/cert.crt 2>/dev/null || true
-                        rm -f /etc/vpn/cert-selfsigned "$log"
+                    if install_certificate "$d" >>"$log" 2>&1; then
+                        rm -f "$log"
                         ok "SSL certificate issued for $d ($ca)."
                         return 0
                     fi
@@ -1096,7 +1195,9 @@ obtain_certificate() {
     rm -f "$log"
     warn "Could not get a trusted certificate for $d."
     warn "Fix the cause (DNS A record -> this server, DNS-only/grey cloud, port 80 open in the cloud firewall), then run: bash /etc/autoscriptvpn/tools/cert-renew.sh"
-    if [[ -s /etc/xray/cert.crt && -s /etc/xray/private.key ]] && openssl x509 -in /etc/xray/cert.crt -noout -checkend 86400 >/dev/null 2>&1; then
+    if [[ -s /etc/xray/cert.crt && -s /etc/xray/private.key ]] && openssl x509 -in /etc/xray/cert.crt -noout -checkend 86400 >/dev/null 2>&1 \
+        && openssl x509 -in /etc/xray/cert.crt -noout -checkhost "$d" >/dev/null 2>&1 \
+        && python3 -c 'import ssl; ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain("/etc/xray/cert.crt", "/etc/xray/private.key")' >/dev/null 2>&1; then
         warn "Keeping the existing certificate."
         return 1
     fi

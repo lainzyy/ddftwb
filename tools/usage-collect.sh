@@ -16,8 +16,8 @@
 #     statistics API. The Xray config enables stats + per-user
 #     uplink/downlink and an "api" inbound (dokodemo-door,
 #     127.0.0.1:10085). Values read:
-#     user>>><email>>>>traffic>>>uplink
-#     user>>><email>>>>traffic>>>downlink
+#     user>>><email>>>traffic>>>uplink
+#     user>>><email>>>traffic>>>downlink
 #     Reality needs NO separate collection: it is a VLESS inbound
 #     (tag "vless-reality") whose clients carry the same email as
 #     the other VLESS inbounds, so Reality traffic accrues to the
@@ -198,25 +198,26 @@ _mark_proto_users() {
 
 # ---------- V2Ray: Xray statistics API ----------
 if command -v xray >/dev/null 2>&1 && [[ -f "$XRAY_CONFIG" ]]; then
-    stats=$(xray api statsquery --server=127.0.0.1:10085 2>/dev/null || true)
-    if [[ -n "$stats" ]]; then
-        # statsquery prints lines like:
-        #   user>>>alice>>>traffic>>>uplink: 12345
-        #   user>>>alice>>>traffic>>>downlink: 67890
-        printf '%s\n' "$stats" | while IFS= read -r line; do
-            name=$(printf '%s' "$line" | sed -n 's/^user>>>\([^>]*\)>>>traffic>>>\(uplink\|downlink\):[[:space:]]*\([0-9]*\).*/\1/p')
-            [[ -n "$name" ]] || continue
+    if stats=$(xray api statsquery --server=127.0.0.1:10085 2>/dev/null) && command -v jq >/dev/null 2>&1; then
+        # Official statsquery emits {"stat":[{"name":...,"value":...}]}.
+        # Protobuf int64 values can be strings; an omitted value is zero.
+        printf '%s\n' "$stats" | jq -r '
+            .stat[]?
+            | (.name | capture("^user>>>(?<user>[A-Za-z0-9_-]{3,32})>>>traffic>>>(?<kind>uplink|downlink)$")?) as $counter
+            | ((.value // 0) | tostring) as $value
+            | select($value | test("^[0-9]+$"))
+            | [$counter.user, $counter.kind, $value] | @tsv
+        ' 2>/dev/null | while IFS=$'\t' read -r name kind value; do
             # No user record for this email (stale client left in the
             # config, or a typo): skip it instead of creating an
             # orphan usage file for a user that does not exist.
             [[ -f "$USERS_DIR/$name.json" ]] || continue
-            kind=$(printf '%s' "$line" | sed -n 's/^user>>>[^>]*>>>traffic>>>\(uplink\|downlink\):.*/\1/p')
-            value=$(printf '%s' "$line" | grep -o '[0-9]*$')
             [[ "$value" =~ ^[0-9]+$ ]] || continue
             last=$(_last_counter "$name" "xray_$kind")
             if (( value >= last )); then delta=$(( value - last )); else delta=$value; fi
             _add_bytes "$name" "$delta"
             _store_counter "$name" "xray_$kind" "$value"
+            _set_usage_available "$name" true
         done
     fi
 fi
