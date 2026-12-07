@@ -74,7 +74,7 @@ _unlock_ssh() {
 # .db line (the user record holds no password), so deleting it
 # would make unlock impossible. The user record is kept, marked
 # locked with $USERS_DIR/<user>.locked, exactly like SSH/Xray.
-# AnyTLS/TUIC/Juicity/ZiVPN have no per-user counter, so no GB
+# AnyTLS/TUIC/Juicity/ZiVPN/Hysteria1 have no per-user counter, so no GB
 # limit can be enforced for them (see usage-collect.sh header).
 _db_file() {
     case "$1" in

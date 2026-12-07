@@ -54,7 +54,7 @@ SERVICES = [
     # 2082/2096). Listing them showed "Offline" for services meant
     # to be off. The fallback files/units stay on disk for manual use.
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
-    "hysteria-server", "sing-box", "juicity-server", "mita",
+    "hysteria-server", "hysteria1-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
     "openvpn-server@server", "slowdns", "slowdns2", "dns-router", "slipstream", "haproxy",
     "autovpn-webui", "autovpn-telegram",
@@ -1124,7 +1124,7 @@ def delete_user(chat_id, message_id, username):
     # were never found ("not found in the Xray config") and nothing
     # was removed.
     proto = rec.get("protocol") or ""
-    if proto in ("zivpn", "wireguard", "hysteria", "anytls", "juicity",
+    if proto in ("zivpn", "wireguard", "hysteria", "hysteria1", "anytls", "juicity",
                  "mieru", "tuic", "ikev2", "openvpn"):
         found, ok, out = run_cli_tool("delete-user.sh", [proto, username])
         if found and ok:

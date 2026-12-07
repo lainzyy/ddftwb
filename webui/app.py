@@ -86,7 +86,7 @@ SERVICES = [
     "xray", "nginx", "ssh", "dropbear", "dropbear-ws", "stunnel-ws",
     "stunnel4",
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
-    "hysteria-server", "sing-box", "juicity-server", "mita",
+    "hysteria-server", "hysteria1-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
     "openvpn-server@server", "slowdns", "slowdns2", "dns-router", "slipstream", "haproxy",
     "autovpn-webui", "autovpn-telegram",
@@ -528,7 +528,7 @@ def usage_rows():
     hid the .db users entirely). Protocols with a real per-user
     counter (ssh, vmess, vless, trojan, ssws, reality, hysteria,
     mieru, ikev2) show measured GB; protocols without one (anytls,
-    tuic, juicity, zivpn, wireguard, openvpn) show used_gb None
+    tuic, juicity, zivpn, hysteria1, wireguard, openvpn) show used_gb None
     ("n/a") and status "n/a" instead of a false 0.00 GB."""
     usage = load_usage()
     records = load_user_records()
@@ -1035,7 +1035,7 @@ def delete_user():
     # were never found ("not found in the Xray config") and nothing
     # was removed.
     proto = protocol or (rec.get("protocol") if rec else "")
-    if proto in ("zivpn", "wireguard", "hysteria", "anytls", "juicity",
+    if proto in ("zivpn", "wireguard", "hysteria", "hysteria1", "anytls", "juicity",
                  "mieru", "tuic", "ikev2", "openvpn"):
         found, ok, out = run_cli_tool("delete-user.sh", [proto, username])
         if found and ok:

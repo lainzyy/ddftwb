@@ -286,9 +286,9 @@ fi
 chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 # Total module count for the numbered progress headers. Web UI and
 # Telegram are optional, so count only the ones actually enabled.
-# 20 base modules (the 19 below HAProxy plus Account Limits at the
+# 21 base modules (the 20 below HAProxy plus Account Limits at the
 # end) + 1 each for Web UI / Telegram when enabled.
-MODULE_TOTAL=20
+MODULE_TOTAL=21
 [[ "$INSTALL_WEBUI" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 [[ "$INSTALL_TELEGRAM" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
@@ -303,6 +303,7 @@ run_module "SlowDNS (DNSTT)"     "$SCRIPT_DIR/install/slowdns.sh"
 run_module "DNS Boost (parallel DNSTT + V2Ray)" "$SCRIPT_DIR/install/dnsboost.sh"
 run_module "Slipstream (QUIC over DNS)" "$SCRIPT_DIR/install/slipstream.sh"
 run_module "Hysteria2 (QUIC/UDP)" "$SCRIPT_DIR/install/hysteria.sh"
+run_module "Hysteria1 (QUIC/UDP, obfs)" "$SCRIPT_DIR/install/hysteria1.sh"
 run_module "AnyTLS (sing-box)"   "$SCRIPT_DIR/install/anytls.sh"
 run_module "Juicity (QUIC/UDP)"  "$SCRIPT_DIR/install/juicity.sh"
 run_module "Mieru (obfuscated)"  "$SCRIPT_DIR/install/mieru.sh"
@@ -321,7 +322,7 @@ run_module "Account Limits"      "$SCRIPT_DIR/install/limits.sh"
 # ---------- install menu, sub-menus, tools (ALWAYS, even on failures) ----------
 # (the self-healing pass runs right after, once the menu is in place)
 step "Installing the menu and tools..."
-mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,openvpn,tools,webui,hysteria,anytls,juicity,mieru,tuic,ikev2,dnsboost,reality,slipstream}
+mkdir -p /etc/autoscriptvpn/{ssh,xray,wg,udp,openvpn,tools,webui,hysteria,hysteria1,anytls,juicity,mieru,tuic,ikev2,dnsboost,reality,slipstream}
 
 cp -f "$SCRIPT_DIR/theme.sh" /etc/autoscriptvpn/theme.sh
 cp -f "$SCRIPT_DIR/lib.sh"   /etc/autoscriptvpn/lib.sh
@@ -334,6 +335,7 @@ cp -rf "$SCRIPT_DIR/wg/"*   /etc/autoscriptvpn/wg/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/udp/"*  /etc/autoscriptvpn/udp/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/openvpn/"* /etc/autoscriptvpn/openvpn/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/hysteria/"* /etc/autoscriptvpn/hysteria/ 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/hysteria1/"* /etc/autoscriptvpn/hysteria1/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/anytls/"* /etc/autoscriptvpn/anytls/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/juicity/"* /etc/autoscriptvpn/juicity/ 2>/dev/null || true
 cp -rf "$SCRIPT_DIR/mieru/"* /etc/autoscriptvpn/mieru/ 2>/dev/null || true
@@ -359,7 +361,7 @@ fi
 chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
           /etc/autoscriptvpn/openvpn/*.sh \
-          /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/anytls/*.sh \
+          /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/hysteria1/*.sh /etc/autoscriptvpn/anytls/*.sh \
           /etc/autoscriptvpn/juicity/*.sh /etc/autoscriptvpn/mieru/*.sh \
           /etc/autoscriptvpn/tuic/*.sh /etc/autoscriptvpn/ikev2/*.sh \
           /etc/autoscriptvpn/dnsboost/*.sh /etc/autoscriptvpn/reality/*.sh /etc/autoscriptvpn/slipstream/*.sh \
@@ -367,7 +369,7 @@ chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
           /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
           /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
-          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/openvpn/m-openvpn /etc/autoscriptvpn/hysteria/m-hysteria \
+          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/openvpn/m-openvpn /etc/autoscriptvpn/hysteria/m-hysteria /etc/autoscriptvpn/hysteria1/m-hysteria1 \
           /etc/autoscriptvpn/anytls/m-anytls /etc/autoscriptvpn/juicity/m-juicity \
           /etc/autoscriptvpn/mieru/m-mieru /etc/autoscriptvpn/tuic/m-tuic \
           /etc/autoscriptvpn/ikev2/m-ikev2 /etc/autoscriptvpn/dnsboost/m-dnsboost \
@@ -384,9 +386,9 @@ chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
 ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
 chmod 755 /etc/autoscriptvpn/menu.sh 2>/dev/null || true
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
     src=""
-    for d in ssh xray wg udp openvpn hysteria anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools; do
+    for d in ssh xray wg udp openvpn hysteria hysteria1 anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools; do
         [[ -f "$SCRIPT_DIR/$d/$m" ]] && src="$SCRIPT_DIR/$d/$m"
     done
     [[ -n "$src" ]] && install -m 755 "$src" "/usr/bin/$m"
@@ -489,6 +491,7 @@ print_svc slowdns2 "SlowDNS 2 (DNSTT v2dns, DNS Boost)"
 print_svc dns-router "DNS Boost router (UDP 5300)"
 print_svc slipstream "Slipstream (QUIC over DNS)"
 print_svc hysteria-server "Hysteria2 (QUIC/UDP 443)"
+print_svc hysteria1-server "Hysteria1 (QUIC/UDP 2005, obfs)"
 print_svc sing-box "AnyTLS (sing-box, TCP 443)"
 print_svc juicity-server "Juicity (QUIC/UDP 8443)"
 print_svc_mieru

@@ -12,10 +12,10 @@
 #     stunnel-ws, ws-dropbear, ws-stunnel, udp-custom, udpgw,
 #     wg-quick@wg0, zivpn, openvpn-server@server, slowdns,
 #     haproxy, autovpn-webui, autovpn-telegram, hysteria-server,
-#     sing-box, juicity-server, mita, strongswan-starter
+#     hysteria1-server, sing-box, juicity-server, mita, strongswan-starter
 #     (+ their units)
 #   - binaries: xray, dropbearws, stunnelws, ws-*.py,
-#     udp-custom, badvpn-udpgw, zivpn, dnstt-server
+#     udp-custom, badvpn-udpgw, zivpn, dnstt-server, hysteria1
 #   - configs: /etc/xray, /etc/v2ray, /etc/zivpn, /etc/wireguard,
 #     /etc/udp-custom, /etc/slowdns, /etc/vpn, /etc/autoscriptvpn,
 #     /etc/openvpn/server (our files only), /etc/haproxy config,
@@ -67,7 +67,7 @@ services=(
     udp-custom udpgw stunnel4
     wg-quick@wg0 zivpn
     openvpn-server@server slowdns slowdns2 dns-router slipstream
-    hysteria-server sing-box juicity-server mita strongswan-starter
+    hysteria-server hysteria1-server sing-box juicity-server mita strongswan-starter
 )
 for svc in "${services[@]}"; do
     if systemctl list-unit-files 2>/dev/null | grep -q "^${svc}"; then
@@ -95,6 +95,7 @@ rm -f /etc/systemd/system/slipstream.service
 rm -f /etc/systemd/system/autovpn-webui.service
 rm -f /etc/systemd/system/autovpn-telegram.service
 rm -f /etc/systemd/system/hysteria-server.service
+rm -f /etc/systemd/system/hysteria1-server.service
 rm -f /etc/systemd/system/sing-box.service
 rm -f /etc/systemd/system/juicity-server.service
 rm -f /etc/systemd/system/mita.service
@@ -112,9 +113,9 @@ rm -f /usr/local/bin/ws-dropbear.py /usr/local/bin/ws-stunnel.py
 rm -f /usr/local/bin/udp-custom /usr/local/bin/badvpn-udpgw
 rm -f /usr/local/bin/zivpn /usr/local/bin/dnstt-server
 rm -f /usr/local/bin/dns-router.py /usr/local/bin/slipstream-server
-rm -f /usr/local/bin/hysteria /usr/local/bin/sing-box /usr/local/bin/juicity-server
+rm -f /usr/local/bin/hysteria /usr/local/bin/hysteria1 /usr/local/bin/sing-box /usr/local/bin/juicity-server
 rm -f /usr/bin/mita /usr/local/bin/mita
-rm -rf /etc/hysteria /etc/sing-box /etc/juicity /etc/mieru /etc/mita /var/lib/mita
+rm -rf /etc/hysteria /etc/hysteria1 /etc/sing-box /etc/juicity /etc/mieru /etc/mita /var/lib/mita
 rm -rf /etc/ikev2 /etc/ipsec.d
 rm -f /etc/ipsec.conf /etc/ipsec.secrets /etc/strongswan.conf
 rm -f /etc/vpn/dnstt2.key /etc/vpn/dnstt2.pub /etc/vpn/dnsboost.conf /etc/vpn/reality.conf
@@ -228,7 +229,7 @@ chmod 644 /etc/issue.net
 # ---------- remove menus ----------
 info "Removing menu commands..."
 for bin in menu vpn m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn \
-           m-openvpn m-hysteria m-anytls m-juicity m-mieru m-tuic \
+           m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic \
            m-ikev2 m-dnsboost m-reality m-slipstream \
            tools-menu backup.sh speedtest.sh domain.sh running.sh \
            list-users.sh online.sh usage.sh; do

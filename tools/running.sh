@@ -13,6 +13,7 @@ services=(
   "xray" "nginx" "stunnel4" "wg-quick@wg0" "zivpn" "udp-custom" "udpgw"
   "openvpn-server@server" "slowdns" "slowdns2" "dns-router" "haproxy" "autovpn-webui" "autovpn-telegram"
   "hysteria-server" "sing-box" "juicity-server" "mita" "slipstream" "strongswan-starter"
+  "hysteria1-server"
 )
 for svc in "${services[@]}"; do
     status=$(systemctl is-active "$svc" 2>/dev/null || echo "not-installed")

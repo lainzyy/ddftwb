@@ -36,6 +36,7 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | SlowDNS     | DNSTT DNS tunnelling, UDP 53                                                                |
 | DNS Boost   | Parallel DNSTT tunnels + V2Ray (SOCKS) over DNS, UDP 53 — for SIMs with only DNS open |
 | Hysteria2   | Hysteria2 (QUIC/UDP) on UDP 443, same TLS certificate as Xray, per-user passwords, `hysteria2://` links |
+| Hysteria1   | Hysteria 1 (QUIC/UDP) on UDP 2005 with Salamander obfs, same TLS certificate as Xray, per-user passwords (password-only auth), `hysteria://` links (Hiddify / NekoBox) |
 | AnyTLS      | AnyTLS (TLS) on TCP 443 via HAProxy, dedicated subdomain SNI, sing-box server, per-user passwords, `anytls://` links |
 | Juicity     | Juicity (QUIC/UDP) on UDP 8443, same TLS certificate as Xray, per-user UUID + password, `juicity://` links (Shadowrocket / NekoBox / Stash) |
 | Mieru       | Mieru (obfuscated, looks like random data) on TCP 9443, no certificate, no SNI, per-user passwords, `mierus://` links (official Mieru app / Clash Meta) |
@@ -50,6 +51,12 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Telegram    | Interactive bot (inline buttons only): users, limits, renew, delete, UUID edit, services    |
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
+
+## v2.59 — Hysteria 1 (UDP 2005, Salamander obfs)
+
+- **New protocol: Hysteria 1 (v1.3.5) on UDP 2005, menu option 28:** a modified Hysteria 1 server with the built-in Salamander obfuscation — the same camouflage ZiVPN uses (obfs password hides the QUIC handshake, traffic looks like random UDP) — plus password auth. It is a separate protocol from the existing Hysteria2 (UDP 443); both can run side by side. Hysteria 1 v1.3.5 is the last v1 release; auth is a password list only (the server never sees usernames — the username lives in `users.db` and in the link's `#fragment`).
+- **Clients:** standard `hysteria://` links (protocol `udp`, `alpn=hysteria`, `obfs=salamander`, `obfsParam=<obfs-password>`, `peer=<domain>`, `insecure=0` — the server uses the real Let's Encrypt cert for the domain) that import directly into Hiddify / NekoBox / sing-box. Add / delete / list / trial (1 day) / renew from the menu, expiry handled by the account sweeper, panel and bot can delete/renew (same as Hysteria2). No per-user traffic counter exists in v1, so usage shows `n/a` like ZiVPN and GB limits cannot be enforced on it.
+- **All architectures:** amd64, arm64 (Oracle Ampere) and armv7 binaries pinned with verified SHA-256 in `install/checksums.sha256`. One iptables ACCEPT for UDP 2005 is added before the udp-custom catch-all DNAT (same pattern as ZiVPN). Oracle's security list already allows all UDP, so no cloud-firewall change is needed.
 
 ## v2.58 — Slipstream JSON export for the AutoVPN-Pro app (like DNS Boost)
 

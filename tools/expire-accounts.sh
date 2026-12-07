@@ -82,6 +82,11 @@ for rec in "$USERS_DIR"/*.json; do
             _REBUILD_HYSTERIA=hysteria  # v2.48: batch — one rebuild after the loop
             echo "Expired: removed Hysteria2 user $user (expired $exp)."
             ;;
+        hysteria1)
+            sed -i "/^$user /d" /etc/hysteria1/users.db 2>/dev/null || true
+            _REBUILD_HYSTERIA1=hysteria1  # v2.48: batch — one rebuild after the loop
+            echo "Expired: removed Hysteria1 user $user (expired $exp)."
+            ;;
         anytls)
             sed -i "/^$user /d" /etc/sing-box/users.db 2>/dev/null || true
             _REBUILD_ANYTLS=anytls  # v2.48: batch — one rebuild after the loop
@@ -199,12 +204,13 @@ if [[ -n "${_XRAY_REMOVE:-}" ]]; then
         echo "WARNING: expired Xray users were NOT removed from the config — their records were kept so the next sweep retries."
     fi
 fi
-for _rb in zivpn hysteria anytls juicity mieru tuic ikev2; do
+for _rb in zivpn hysteria hysteria1 anytls juicity mieru tuic ikev2; do
     _var="_REBUILD_${_rb^^}"
     [[ -n "${!_var:-}" ]] || continue
     case "$_rb" in
         zivpn)    bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || true ;;
         hysteria) bash /etc/autoscriptvpn/hysteria/rebuild-config.sh 2>/dev/null || true ;;
+        hysteria1) bash /etc/autoscriptvpn/hysteria1/rebuild-config.sh 2>/dev/null || true ;;
         anytls)   bash /etc/autoscriptvpn/anytls/rebuild-config.sh 2>/dev/null || true ;;
         juicity)  bash /etc/autoscriptvpn/juicity/rebuild-config.sh 2>/dev/null || true ;;
         mieru)    bash /etc/autoscriptvpn/mieru/rebuild-config.sh 2>/dev/null || true ;;

@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Eng. Abdelrahman Rabie. All rights reserved.
 # AutoVPN-Pro - tools/renew.sh — renew any user by days.
 # Usage: renew.sh <protocol> <username> <days>
-# Protocol: vmess|vless|trojan|ssws|reality|ssh|zivpn|wireguard|hysteria|anytls|juicity|mieru|tuic|ikev2|openvpn
+# Protocol: vmess|vless|trojan|ssws|reality|ssh|zivpn|wireguard|hysteria|hysteria1|anytls|juicity|mieru|tuic|ikev2|openvpn
 # Rule: new expiry = current expiry + days; if already expired
 # or unlimited, new expiry = today + days.
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
@@ -55,7 +55,7 @@ case "$proto" in
         fi
         : # expiry lives in the record only for OpenVPN
         ;;
-    vmess|vless|trojan|ssws|reality|wireguard|hysteria|anytls|juicity|mieru|tuic|ikev2)
+    vmess|vless|trojan|ssws|reality|wireguard|hysteria|hysteria1|anytls|juicity|mieru|tuic|ikev2)
         # Expiry lives in the record only for these protocols (v2.47).
         # For the .db protocols the users.db expiry line is updated by
         # that protocol's own renew-*.sh; this tool updates the record.
@@ -66,6 +66,7 @@ case "$proto" in
         # (it is enforced by expire-accounts.sh from the record).
         case "$proto" in
             hysteria) _rdb=/etc/hysteria/users.db ;;
+            hysteria1) _rdb=/etc/hysteria1/users.db ;;
             anytls)   _rdb=/etc/sing-box/users.db ;;
             juicity)  _rdb=/etc/juicity/users.db ;;
             mieru)    _rdb=/etc/mieru/users.db ;;

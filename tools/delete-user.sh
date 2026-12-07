@@ -38,17 +38,18 @@ case "$proto" in
         sed -i "/^$user[[:space:]]/d" /etc/zivpn/users.db 2>/dev/null || true
         bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null || bash ./udp/rebuild-config.sh 2>/dev/null || true
         ;;
-    hysteria|anytls|juicity|mieru|tuic|ikev2)
+    hysteria|hysteria1|anytls|juicity|mieru|tuic|ikev2)
         # .db protocols (v2.47): remove the user line from the
         # protocol's users.db and rebuild its config. v2.49: GB
         # limits ARE now enforced for hysteria/mieru/ikev2 (they
         # have real per-user counters — see check-limits.sh), so a
         # locked user's line is also removed from users.db.locked
-        # below; anytls/tuic/juicity still have no counter and no
-        # GB limit.
+        # below; anytls/tuic/juicity/hysteria1 still have no
+        # counter and no GB limit.
         _db=""; _rebuild=""
         case "$proto" in
             hysteria) _db=/etc/hysteria/users.db; _rebuild=hysteria/rebuild-config.sh ;;
+            hysteria1) _db=/etc/hysteria1/users.db; _rebuild=hysteria1/rebuild-config.sh ;;
             anytls)   _db=/etc/sing-box/users.db; _rebuild=anytls/rebuild-config.sh ;;
             juicity)  _db=/etc/juicity/users.db; _rebuild=juicity/rebuild-config.sh ;;
             mieru)    _db=/etc/mieru/users.db; _rebuild=mieru/rebuild-config.sh ;;

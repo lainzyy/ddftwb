@@ -25,7 +25,7 @@ NAMES=(
     "OpenVPN" "ZiVPN" "UDP Custom" "SlowDNS (DNSTT)"
     "DNS Router (DNS Boost)" "SlowDNS 2" "Slipstream"
     "Hysteria2" "sing-box (AnyTLS/TUIC)" "Juicity" "Mieru"
-    "IKEv2" "Web Panel" "Telegram Bot"
+    "Hysteria1" "IKEv2" "Web Panel" "Telegram Bot"
 )
 UNITS=(
     "ssh" "xray" "haproxy" "nginx" "stunnel4" "dropbear"
@@ -33,7 +33,7 @@ UNITS=(
     "openvpn-server@server" "zivpn" "udp-custom" "slowdns"
     "dns-router" "slowdns2" "slipstream"
     "hysteria-server" "sing-box" "juicity-server" "mita"
-    "strongswan-starter" "autovpn-webui" "autovpn-telegram"
+    "hysteria1-server" "strongswan-starter" "autovpn-webui" "autovpn-telegram"
 )
 
 # _state UNIT -> ONLINE / OFFLINE (real systemctl state)

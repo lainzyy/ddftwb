@@ -88,6 +88,7 @@ OPENVPN=$(svc_status openvpn-server@server)
 SLOWDNS=$(svc_status slowdns)
 HAPROXY=$(svc_status haproxy)
 HYSTERIA=$(svc_status hysteria-server)
+HYSTERIA1=$(svc_status hysteria1-server)
 ANYTLS=$(svc_status sing-box)
 JUICITY=$(svc_status juicity-server)
 MIERU=$(mita status 2>/dev/null | grep -qi "RUNNING" && echo ONLINE || svc_status mita)
@@ -103,6 +104,7 @@ TROJAN=$(jq '[.inbounds[] | select(.tag=="trojan-ws-tls").settings.clients[]?] |
 SSWS=$(jq '[.inbounds[] | select(.tag=="ssws-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
 ZIVPN_USER=$(grep -c . /etc/zivpn/users.db 2>/dev/null); ZIVPN_USER=${ZIVPN_USER:-0}
 HYSTERIA_USER=$(grep -c . /etc/hysteria/users.db 2>/dev/null); HYSTERIA_USER=${HYSTERIA_USER:-0}
+HYSTERIA1_USER=$(grep -c . /etc/hysteria1/users.db 2>/dev/null); HYSTERIA1_USER=${HYSTERIA1_USER:-0}
 ANYTLS_USER=$(grep -c . /etc/sing-box/users.db 2>/dev/null); ANYTLS_USER=${ANYTLS_USER:-0}
 JUICITY_USER=$(grep -c . /etc/juicity/users.db 2>/dev/null); JUICITY_USER=${JUICITY_USER:-0}
 MIERU_USER=$(grep -c . /etc/mieru/users.db 2>/dev/null); MIERU_USER=${MIERU_USER:-0}
@@ -113,7 +115,7 @@ IKEV2_USER=$(grep -c . /etc/ikev2/users.db 2>/dev/null); IKEV2_USER=${IKEV2_USER
 # any UID >= 1000 account with a login shell, so the cloud default
 # user (e.g. `ubuntu`) inflated the SSH total.
 SSH_USER=$(list_users ssh 2>/dev/null | wc -l)
-TOTAL=$(( VMESS + VLESS + TROJAN + SSWS + ZIVPN_USER + HYSTERIA_USER + ANYTLS_USER + JUICITY_USER + MIERU_USER + TUIC_USER + IKEV2_USER + SSH_USER ))
+TOTAL=$(( VMESS + VLESS + TROJAN + SSWS + ZIVPN_USER + HYSTERIA_USER + HYSTERIA1_USER + ANYTLS_USER + JUICITY_USER + MIERU_USER + TUIC_USER + IKEV2_USER + SSH_USER ))
 
 # ---------- REAL online users (see lib.sh for the method) ----------
 ONLINE_SSH=$(online_count ssh)
@@ -164,7 +166,7 @@ theme_end
 # ---------- user stats ----------
 theme_section "USER STATS"
 echo -e " ${AQUA}VMESS${NC} : $VMESS     ${AQUA}VLESS${NC} : $VLESS     ${AQUA}TROJAN${NC} : $TROJAN"
-echo -e " ${AQUA}SSWS${NC}  : $SSWS     ${AQUA}SSH${NC}   : $SSH_USER     ${AQUA}ZIVPN${NC} : $ZIVPN_USER"
+echo -e " ${AQUA}SSWS${NC}  : $SSWS     ${AQUA}SSH${NC}   : $SSH_USER     ${AQUA}ZIVPN${NC} : $ZIVPN_USER     ${AQUA}HYSTERIA1${NC} : $HYSTERIA1_USER"
 echo -e " ${AQUA}TOTAL${NC} : $TOTAL    ${AQUA}ONLINE${NC} : $ONLINE"
 theme_end
 
@@ -194,7 +196,7 @@ svc_line "HAPROXY" "$HAPROXY" "HYSTERIA" "$HYSTERIA"
 svc_line "ANYTLS" "$ANYTLS" "JUICITY" "$JUICITY"
 svc_line "MIERU" "$MIERU" "TUIC" "$TUIC"
 svc_line "IKEV2" "$IKEV2" "DNSBOOST" "$DNSBOOST"
-svc_line "SLIPSTREAM" "$SLIPSTREAM"
+svc_line "SLIPSTREAM" "$SLIPSTREAM" "HYSTERIA1" "$HYSTERIA1"
 theme_end
 
 # ---------- menu ----------
@@ -213,6 +215,7 @@ echo -e " ${MAGENTA}❮${GOLD}21${MAGENTA}❯${NC} ${WHITE}MIERU${NC}        ${M
 echo -e " ${MAGENTA}❮${GOLD}23${MAGENTA}❯${NC} ${WHITE}IKEV2${NC}        ${MAGENTA}❮${GOLD}24${MAGENTA}❯${NC} ${WHITE}DNS BOOST${NC}"
 echo -e " ${MAGENTA}❮${GOLD}25${MAGENTA}❯${NC} ${WHITE}REALITY${NC}       ${MAGENTA}❮${GOLD}26${MAGENTA}❯${NC} ${WHITE}SLIPSTREAM${NC}"
 echo -e " ${MAGENTA}❮${GOLD}27${MAGENTA}❯${NC} ${WHITE}MANAGE SERVICES${NC}    ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
+echo -e " ${MAGENTA}❮${GOLD}28${MAGENTA}❯${NC} ${WHITE}HYSTERIA1${NC}"
 theme_end
 
 theme_footer
@@ -279,6 +282,7 @@ case $menu in
 25) run_submenu m-reality ;;
 26) run_submenu m-slipstream ;;
 27) run_tool /etc/autoscriptvpn/tools/services.sh ;;
+28) run_submenu m-hysteria1 ;;
 x) exit 0 ;;
 *)
 echo -e "${RED}Invalid menu!${NC}"

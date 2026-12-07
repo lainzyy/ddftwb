@@ -83,7 +83,7 @@ cp -a /root/accounts "$BACKUP/accounts" 2>/dev/null || true
 # the old backup held scripts + 3 dirs only, so WireGuard peers, the
 # OpenVPN PKI, ZiVPN users and the nginx/haproxy/Hysteria/sing-box/
 # Mieru/IKEv2 configs had no rollback.
-for _d in wireguard openvpn zivpn hysteria sing-box mieru ikev2 haproxy; do
+for _d in wireguard openvpn zivpn hysteria hysteria1 sing-box mieru ikev2 haproxy; do
     cp -a "/etc/$_d" "$BACKUP/$_d" 2>/dev/null || true
 done
 cp -a /etc/nginx/conf.d "$BACKUP/nginx-conf.d" 2>/dev/null || true
@@ -99,7 +99,7 @@ cp -a /etc/nginx/conf.d "$BACKUP/nginx-conf.d" 2>/dev/null || true
 mkdir -p /etc/autoscriptvpn/ssh /etc/autoscriptvpn/xray \
          /etc/autoscriptvpn/wg /etc/autoscriptvpn/udp \
          /etc/autoscriptvpn/openvpn \
-         /etc/autoscriptvpn/hysteria /etc/autoscriptvpn/anytls \
+         /etc/autoscriptvpn/hysteria /etc/autoscriptvpn/hysteria1 /etc/autoscriptvpn/anytls \
          /etc/autoscriptvpn/juicity /etc/autoscriptvpn/mieru \
          /etc/autoscriptvpn/tuic /etc/autoscriptvpn/ikev2 \
          /etc/autoscriptvpn/dnsboost /etc/autoscriptvpn/reality \
@@ -116,6 +116,7 @@ cp -rf "$TMP/wg/"*   /etc/autoscriptvpn/wg/ 2>/dev/null || true
 cp -rf "$TMP/udp/"*  /etc/autoscriptvpn/udp/ 2>/dev/null || true
 cp -rf "$TMP/openvpn/"* /etc/autoscriptvpn/openvpn/ 2>/dev/null || true
 cp -rf "$TMP/hysteria/"* /etc/autoscriptvpn/hysteria/ 2>/dev/null || true
+cp -rf "$TMP/hysteria1/"* /etc/autoscriptvpn/hysteria1/ 2>/dev/null || true
 cp -rf "$TMP/anytls/"* /etc/autoscriptvpn/anytls/ 2>/dev/null || true
 cp -rf "$TMP/juicity/"* /etc/autoscriptvpn/juicity/ 2>/dev/null || true
 cp -rf "$TMP/mieru/"* /etc/autoscriptvpn/mieru/ 2>/dev/null || true
@@ -148,14 +149,14 @@ done
 chmod 755 /etc/autoscriptvpn/ssh/*.sh /etc/autoscriptvpn/xray/*.sh \
           /etc/autoscriptvpn/wg/*.sh /etc/autoscriptvpn/udp/*.sh \
           /etc/autoscriptvpn/openvpn/*.sh \
-          /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/anytls/*.sh \
+          /etc/autoscriptvpn/hysteria/*.sh /etc/autoscriptvpn/hysteria1/*.sh /etc/autoscriptvpn/anytls/*.sh \
           /etc/autoscriptvpn/juicity/*.sh /etc/autoscriptvpn/mieru/*.sh \
           /etc/autoscriptvpn/tuic/*.sh /etc/autoscriptvpn/ikev2/*.sh \
           /etc/autoscriptvpn/dnsboost/*.sh /etc/autoscriptvpn/reality/*.sh /etc/autoscriptvpn/slipstream/*.sh /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/uninstall.sh \
           /etc/autoscriptvpn/ssh/m-ssh /etc/autoscriptvpn/xray/m-vmess \
           /etc/autoscriptvpn/xray/m-vless /etc/autoscriptvpn/xray/m-trojan \
           /etc/autoscriptvpn/xray/m-ssws /etc/autoscriptvpn/wg/m-wg \
-          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/openvpn/m-openvpn /etc/autoscriptvpn/hysteria/m-hysteria \
+          /etc/autoscriptvpn/udp/m-zivpn /etc/autoscriptvpn/openvpn/m-openvpn /etc/autoscriptvpn/hysteria/m-hysteria /etc/autoscriptvpn/hysteria1/m-hysteria1 \
           /etc/autoscriptvpn/anytls/m-anytls /etc/autoscriptvpn/juicity/m-juicity \
           /etc/autoscriptvpn/mieru/m-mieru /etc/autoscriptvpn/tuic/m-tuic \
           /etc/autoscriptvpn/ikev2/m-ikev2 /etc/autoscriptvpn/dnsboost/m-dnsboost \
@@ -166,9 +167,9 @@ chmod 644 /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh
 chmod 755 /etc/autoscriptvpn/menu.sh /etc/autoscriptvpn/install/*.sh 2>/dev/null || true
 ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu
 ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
     src=""
-    for d in ssh xray wg udp openvpn hysteria anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools; do
+    for d in ssh xray wg udp openvpn hysteria hysteria1 anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools; do
         [[ -f "/etc/autoscriptvpn/$d/$m" ]] && src="/etc/autoscriptvpn/$d/$m"
     done
     [[ -n "$src" ]] && ln -sf "$src" "/usr/bin/$m" 2>/dev/null || true

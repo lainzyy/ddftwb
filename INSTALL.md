@@ -13,7 +13,7 @@ Complete installation guide for a fresh VPS. Read it once before you start.
 | Disk | Minimum 10 GB free. |
 | Access | Root SSH access (log in as `root`, or as a sudo user and switch with `sudo -i`). |
 | Virtualization | KVM or VMware. OpenVZ is **not** supported. |
-| Network | A public IPv4 address. Ports 22, 53, 80, 443 (TCP + UDP), 1194, 51820, 5667 and 36712 must be reachable (check your provider's firewall / security group). Port 443 is shared: TCP 443 is the HAProxy front door (V2Ray WS TLS + SSH stunnel), UDP 443 is Hysteria2 (QUIC) — same number, different protocol, no conflict. On Oracle Cloud the security list must allow **all UDP** (1-65535) — the script routes UDP ports itself with iptables, so a restricted list blocks UDP Custom / ZiVPN / Hysteria2 (see Troubleshooting). |
+| Network | A public IPv4 address. Ports 22, 53, 80, 443 (TCP + UDP), 1194, 2005, 51820, 5667 and 36712 must be reachable (check your provider's firewall / security group). Port 443 is shared: TCP 443 is the HAProxy front door (V2Ray WS TLS + SSH stunnel), UDP 443 is Hysteria2 (QUIC) — same number, different protocol, no conflict. On Oracle Cloud the security list must allow **all UDP** (1-65535) — the script routes UDP ports itself with iptables, so a restricted list blocks UDP Custom / ZiVPN / Hysteria2 / Hysteria1 (see Troubleshooting). |
 
 ## 2. One-command install
 
@@ -237,6 +237,25 @@ HAProxy/nginx on TCP 443. It reuses the same Let's Encrypt
 certificate as Xray. Add users from the Hysteria2 menu; each user
 gets a `hysteria2://` link to import into Hiddify, NekoBox,
 Streisand or Shadowrocket. On the cloud firewall, UDP 443 must be
+reachable (on Oracle Cloud the all-UDP rule already covers it).
+
+### Hysteria1 (QUIC/UDP, port 2005 UDP, Salamander obfs)
+
+Hysteria1 is installed by default (menu option **28**). It is the
+original Hysteria v1 protocol (v1.3.5), a separate protocol from
+Hysteria2 — different binary (`hysteria1`), different service
+(`hysteria1-server`), different config (JSON, not YAML). It runs
+on UDP 2005 with Salamander obfuscation enabled (the same
+camouflage ZiVPN uses: every packet is scrambled into seemingly
+random bytes), so it is harder to fingerprint than plain QUIC.
+It reuses the same Let's Encrypt certificate as Xray. Add users
+from the Hysteria1 menu; each user gets a `hysteria://` link
+(the v1 scheme — `hysteria2://` is the v2 protocol) to import
+into Hiddify or NekoBox. Note: v1 authenticates by password
+only — the username is for management (menu, expiry, records)
+and is never sent to the server; there is no per-user usage
+counter, so GB limits cannot be enforced for Hysteria1 (shown
+as `n/a`, like ZiVPN). On the cloud firewall, UDP 2005 must be
 reachable (on Oracle Cloud the all-UDP rule already covers it).
 
 ### AnyTLS (TLS, port 443 TCP, dedicated subdomain)

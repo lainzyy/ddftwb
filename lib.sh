@@ -118,6 +118,16 @@ _db_user_live() {
             awk '/^  userpass:/{f=1;next} /^[^ ]/{f=0} f' /etc/hysteria/config.yaml \
                 | grep -qE "^    (\"$user\"|$user):" 2>/dev/null
             ;;
+        hysteria1)
+            [[ -f /etc/hysteria1/config.json ]] || return 1
+            # v1 authenticates by password only (no userpass mode):
+            # look the user's password up in users.db, then check
+            # it is in the live config's password list.
+            local _hp
+            _hp=$(awk -v u="$user" '$1 == u {print $2; exit}' /etc/hysteria1/users.db 2>/dev/null)
+            [[ -n "$_hp" ]] || return 1
+            jq -e --arg p "$_hp" '.auth.config | index($p) != null' /etc/hysteria1/config.json >/dev/null 2>&1
+            ;;
         juicity)
             [[ -f /etc/juicity/server.json ]] || return 1
             [[ -n "$uuid" ]] || return 1

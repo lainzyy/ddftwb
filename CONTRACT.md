@@ -95,7 +95,7 @@ Real measured usage only, never estimated. Two real sources:
   ws-dropbear, ws-stunnel, dropbear-ws, stunnel-ws, udpgw, udp-custom,
   wg-quick@wg0, zivpn, openvpn-server@server, slowdns, haproxy,
   autovpn-webui, autovpn-telegram, sing-box (AnyTLS + TUIC), hysteria-server,
-  juicity-server, mita (Mieru), strongswan-starter, dns-router, slipstream.
+  hysteria1-server, juicity-server, mita (Mieru), strongswan-starter, dns-router, slipstream.
 
 ## Rules for web UI and bot code
 
