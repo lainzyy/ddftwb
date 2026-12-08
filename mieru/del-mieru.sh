@@ -1,21 +1,31 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - mieru/del-mieru.sh — delete a Mieru user (numbered list).
 DB="/etc/mieru/users.db"
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/mieru ]] && DIR=/etc/autoscriptvpn/mieru
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 clear
 theme_banner "DELETE MIERU USER"
 echo ""
 mapfile -t users < <(awk '{print $1}' "$DB" 2>/dev/null)
-if [[ ${#users[@]} -eq 0 ]]; then theme_err "No Mieru users found."; pause; exec m-mieru; fi
+if [[ ${#users[@]} -eq 0 ]]; then
+    theme_err "No Mieru users found."
+    pause
+    exec m-mieru
+fi
 i=1
 for u in "${users[@]}"; do
     exp=$(awk -v u="$u" '$1 == u {print $3}' "$DB")
@@ -24,12 +34,22 @@ for u in "${users[@]}"; do
 done
 echo ""
 read -rp "Number (0 to cancel): " num
-[[ "$num" =~ ^[0-9]+$ ]] || { theme_err "Invalid number."; exit 1; }
+[[ "$num" =~ ^[0-9]+$ ]] || {
+    theme_err "Invalid number."
+    exit 1
+}
 [[ "$num" == "0" ]] && exec m-mieru
-[[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || { theme_err "Number out of range."; exit 1; }
-user="${users[$((num-1))]}"
+[[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || {
+    theme_err "Number out of range."
+    exit 1
+}
+user="${users[$((num - 1))]}"
 read -rp "Delete Mieru user: $user ? Type YES to confirm: " confirm
-[[ "$confirm" == "YES" ]] || { echo "Cancelled."; pause; exec m-mieru; }
+[[ "$confirm" == "YES" ]] || {
+    echo "Cancelled."
+    pause
+    exec m-mieru
+}
 db_remove_users "mieru" "$user" || exit 1
 user_delete_record "$user" || exit 1
 rm -f "/etc/vpn/usage/$user.json" "$USERS_DIR/$user.locked"

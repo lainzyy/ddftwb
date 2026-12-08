@@ -36,12 +36,13 @@ installer_begin "juicity-server" \
     /etc/juicity/server.json \
     /etc/systemd/system/juicity-server.service || exit 1
 
-
-[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    err "Run as root."
+    exit 1
+}
 
 step "Installing Juicity..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
-
 
 step "Downloading Juicity binary..."
 ARCH="$(detect_arch)"
@@ -55,15 +56,30 @@ else
 fi
 JU_URL="https://github.com/juicity/juicity/releases/download/v${JU_VER}/${JU_ZIP}"
 TMPD="$(mktemp -d)"
-download "$JU_URL" "$TMPD/juicity.zip" \
-    || { err "Failed to download the Juicity binary."; rm -rf "$TMPD"; exit 1; }
-verify_sha256 "$TMPD/juicity.zip" "juicity-$ARCH" \
-    || { err "Juicity binary failed SHA-256 verification."; rm -rf "$TMPD"; exit 1; }
-( cd "$TMPD" && unzip -o -q juicity.zip juicity-server ) \
-    || { err "Failed to extract the Juicity binary."; rm -rf "$TMPD"; exit 1; }
+download "$JU_URL" "$TMPD/juicity.zip" ||
+    {
+        err "Failed to download the Juicity binary."
+        rm -rf "$TMPD"
+        exit 1
+    }
+verify_sha256 "$TMPD/juicity.zip" "juicity-$ARCH" ||
+    {
+        err "Juicity binary failed SHA-256 verification."
+        rm -rf "$TMPD"
+        exit 1
+    }
+(cd "$TMPD" && unzip -o -q juicity.zip juicity-server) ||
+    {
+        err "Failed to extract the Juicity binary."
+        rm -rf "$TMPD"
+        exit 1
+    }
 install_binary "$TMPD/juicity-server" /usr/local/bin/juicity-server || exit 1
 rm -rf "$TMPD"
-[[ -f /usr/local/bin/juicity-server ]] || { err "Juicity binary missing after download."; exit 1; }
+[[ -f /usr/local/bin/juicity-server ]] || {
+    err "Juicity binary missing after download."
+    exit 1
+}
 JU_VER_OUT=$(/usr/local/bin/juicity-server --version 2>/dev/null | head -n1 || echo "unknown")
 
 if ss -ulnp 2>/dev/null | grep -q ":8443 "; then
@@ -73,30 +89,33 @@ fi
 mkdir -p /etc/juicity || exit 1
 systemctl stop juicity-server >/dev/null 2>&1 || { systemctl is-active --quiet juicity-server && exit 1; }
 touch /etc/juicity/users.db || exit 1
-chmod 600 /etc/juicity/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
+chmod 600 /etc/juicity/users.db 2>/dev/null || true # v2.48: user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty.
 
 # UDP buffer tuning (QUIC needs large buffers; same as Hysteria2).
 sysctl -w net.core.rmem_max=16777216 >/dev/null 2>&1 || true
 sysctl -w net.core.wmem_max=16777216 >/dev/null 2>&1 || true
-grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.core.rmem_max=16777216" >> /etc/sysctl.conf
-grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.core.wmem_max=16777216" >> /etc/sysctl.conf
+grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.core.rmem_max=16777216" >>/etc/sysctl.conf
+grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.core.wmem_max=16777216" >>/etc/sysctl.conf
 sysctl -p >/dev/null 2>&1 || true
 
 # Write the base config (users are filled in by rebuild-config.sh).
 # v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
 if [[ -f "$SCRIPT_DIR/juicity/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/juicity/rebuild-config.sh" --no-restart \
-        || { err "juicity config rebuild failed; previous installation will be restored."; exit 1; }
+    bash "$SCRIPT_DIR/juicity/rebuild-config.sh" --no-restart ||
+        {
+            err "juicity config rebuild failed; previous installation will be restored."
+            exit 1
+        }
 fi
 # Fallback: if the config is still missing (rebuild script absent or
 # failed), write a minimal one directly so the service can start.
 # Juicity starts and listens with an empty users map (nobody can
 # authenticate until a user is added), so an empty map is valid.
 if [[ ! -f /etc/juicity/server.json ]]; then
-    cat > /etc/juicity/server.json <<'EOF' || exit 1
+    cat >/etc/juicity/server.json <<'EOF' || exit 1
 {
   "listen": ":8443",
   "users": {},
@@ -109,7 +128,7 @@ EOF
     chmod 600 /etc/juicity/server.json || exit 1
 fi
 
-cat > /etc/systemd/system/juicity-server.service <<'EOF' || exit 1
+cat >/etc/systemd/system/juicity-server.service <<'EOF' || exit 1
 # 2026//ddftwb
 [Unit]
 Description=juicity-server Service
@@ -136,8 +155,8 @@ chmod 644 /etc/systemd/system/juicity-server.service || exit 1
 # packet goes to juicity untouched. (Same pattern as v2.21 for
 # 5667/51820/1194 and v2.25 for Hysteria2 443.)
 iptables -t nat -D PREROUTING -p udp --dport 8443 -j ACCEPT 2>/dev/null || true
-iptables -t nat -C PREROUTING -p udp --dport 8443 -j ACCEPT 2>/dev/null || \
-iptables -t nat -I PREROUTING 1 -p udp --dport 8443 -j ACCEPT 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 8443 -j ACCEPT 2>/dev/null ||
+    iptables -t nat -I PREROUTING 1 -p udp --dport 8443 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 # Juicity needs the Let's Encrypt cert (the config references
@@ -149,14 +168,20 @@ if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
     warn "Let's Encrypt cert (/etc/xray/cert.crt) is missing — Juicity cannot start without it. Fix the cert (tools/cert-renew.sh), then re-run this installer."
     exit 1
 fi
-enable_service juicity-server || { err "Juicity service failed to start."; exit 1; }
+enable_service juicity-server || {
+    err "Juicity service failed to start."
+    exit 1
+}
 _JU_OK=0
 for _i in 1 2 3; do
-    if ss -uln 2>/dev/null | grep -q ':8443 '; then _JU_OK=1; break; fi
+    if ss -uln 2>/dev/null | grep -q ':8443 '; then
+        _JU_OK=1
+        break
+    fi
     sleep 2
     systemctl restart juicity-server >/dev/null 2>&1 || true
 done
-if (( _JU_OK == 0 )); then
+if ((_JU_OK == 0)); then
     err "Juicity is not listening on UDP 8443 after 3 attempts — check 'systemctl status juicity-server'."
     exit 1
 fi

@@ -1,14 +1,21 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - anytls/del-anytls.sh — delete an AnyTLS user (numbered list).
-DB="/etc/sing-box/users.db"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -d /etc/autoscriptvpn/anytls ]] && DIR=/etc/autoscriptvpn/anytls
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 # Both interactive menus and the bot use the same locked account operations.

@@ -1,13 +1,21 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - DNS Boost menu (parallel DNSTT + V2Ray over DNS).
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 # lib.sh defines pause() (theme.sh does not) — source it like m-ssh
 # and m-wg do, so the pauses below actually wait for a keypress.
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -d /etc/autoscriptvpn/dnsboost ]] && DIR=/etc/autoscriptvpn/dnsboost
@@ -26,7 +34,7 @@ PUBKEY2=""
 if [[ -s /etc/vpn/dnsboost.conf ]]; then
     NS2_DOMAIN=$(grep -oP '^DNSBOOST_NS_DOMAIN="\K[^"]+' /etc/vpn/dnsboost.conf 2>/dev/null || true)
 fi
-[[ -s /etc/vpn/dnstt2.pub ]] && PUBKEY2=$(tr -d '[:space:]' < /etc/vpn/dnstt2.pub)
+[[ -s /etc/vpn/dnstt2.pub ]] && PUBKEY2=$(tr -d '[:space:]' </etc/vpn/dnstt2.pub)
 MAIN_DOMAIN="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
 Q_OLD=$(python3 -c "import json;print(json.load(open('/run/dns-router-stats.json')).get('old',0))" 2>/dev/null || echo 0)
 Q_NEW=$(python3 -c "import json;print(json.load(open('/run/dns-router-stats.json')).get('new',0))" 2>/dev/null || echo 0)
@@ -49,78 +57,89 @@ echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Router Stats        ${MAGENTA}
 theme_end
 
 echo ""
-read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt || exit 0
 case $opt in
-1)
-    clear
-    line='\033[1;38;5;135m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m'
-    echo -e "$line"
-    echo -e "\E[48;5;54;1;38;5;231m        DNS BOOST ACCOUNT        \E[0m"
-    echo -e "$line"
-    echo -e "NS Domain      : ${NS2_DOMAIN:-not installed}"
-    echo -e "Public Key     : ${PUBKEY2:-not generated}"
-    echo -e "SOCKS (server) : 127.0.0.1:10808 (inside the tunnel, via Xray)"
-    echo -e "Resolvers      : auto (finds the SIM DNS) + 8.8.8.8, 1.1.1.1, 9.9.9.9"
-    echo -e "$line"
-    echo -e "Required DNS record (add it at your DNS provider):"
-    echo -e "  ${NS2_DOMAIN:-v2dns.<base-domain>}  NS  ${MAIN_DOMAIN:-<your main domain>}"
-    echo -e "$line"
-    echo -e "Hiddify Config (copy everything between the lines):"
-    echo -e "$line"
-    if [[ -z "$NS2_DOMAIN" || -z "$PUBKEY2" ]]; then
-        echo -e "DNS Boost is not installed yet. Run the DNS Boost installer first."
-    else
-        HIDDIFY_JSON=$(printf '{"outbounds":[{"type":"dnstt","tag":"dnstt-out","domain":"%s","pubkey":"%s","resolvers":["auto","8.8.8.8:53","8.8.4.4:53","1.1.1.1:53","1.0.0.1:53","9.9.9.9:53","208.67.222.222:53","208.67.220.220:53"],"dnstt-compat":true,"smart_pool":true,"udp-workers":300,"udp-timeout":"800ms"},{"type":"socks","tag":"proxy","server":"127.0.0.1","server_port":1080,"detour":"dnstt-out"}]}' "$NS2_DOMAIN" "$PUBKEY2")
-        echo -e "$HIDDIFY_JSON"
-        mkdir -p /root/accounts
-        printf '%s\n' "$HIDDIFY_JSON" > /root/accounts/dnsboost-hiddify.json
-    fi
-    echo -e "$line"
-    echo -e "How to use it:"
-    echo -e "  1. Copy the JSON above (Hiddify: + > Clipboard, paste it)."
-    echo -e "  2. Or save it as a .json file and import it (Hiddify: + > File)."
-    echo -e "  3. Tap to connect. Hiddify finds the working resolvers itself."
-    echo -e "  A single-tunnel client (SlowDNS / SSH Custom) will NOT go faster."
-    echo -e "$line"
-    echo -e "Saved on the server: /root/accounts/dnsboost-hiddify.json"
-    echo -e "$line"
-    echo ""
-    pause
-    exec "$0" ;;
-2)
-    # Only the DNS daemons changed — restarting Xray here dropped
-    # every live VPN session for no reason.
-    systemctl restart slowdns slowdns2 dns-router 2>/dev/null
-    echo ""
-    echo "DNS Boost services restarted."
-    sleep 2
-    exec "$0" ;;
-3)
-    echo ""
-    echo " Router counters (/run/dns-router-stats.json):"
-    cat /run/dns-router-stats.json 2>/dev/null || echo "  No stats yet — the router has not served a query."
-    echo ""
-    echo " Listening sockets:"
-    ss -uln 2>/dev/null | grep -E ":53(00|01|02) " || echo "  Nothing on 5300/5301/5302."
-    ss -tln 2>/dev/null | grep ":10808 " || echo "  Nothing on 10808."
-    echo ""
-    pause
-    exec "$0" ;;
-4)
-    journalctl -u dns-router -u slowdns -u slowdns2 --no-pager -n 50
-    echo ""
-    pause
-    exec "$0" ;;
-5)
-    echo ""
-    echo "This stops the DNS Boost tunnel + router and puts the old"
-    echo "SlowDNS tunnel back on UDP 5300, exactly as before v2.34."
-    read -rp "Rollback? Type YES to confirm: " confirm
-    [[ "$confirm" == "YES" ]] || { echo "Cancelled."; sleep 1; exec "$0"; }
-    bash "$DIR/rollback.sh"
-    echo ""
-    pause
-    exec "$0" ;;
-x) exec menu ;;
-*) echo "Invalid option!"; sleep 1; exec "$0" ;;
+    1)
+        clear
+        line='\033[1;38;5;135m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m'
+        echo -e "$line"
+        echo -e "\E[48;5;54;1;38;5;231m        DNS BOOST ACCOUNT        \E[0m"
+        echo -e "$line"
+        echo -e "NS Domain      : ${NS2_DOMAIN:-not installed}"
+        echo -e "Public Key     : ${PUBKEY2:-not generated}"
+        echo -e "SOCKS (server) : 127.0.0.1:10808 (inside the tunnel, via Xray)"
+        echo -e "Resolvers      : auto (finds the SIM DNS) + 8.8.8.8, 1.1.1.1, 9.9.9.9"
+        echo -e "$line"
+        echo -e "Required DNS record (add it at your DNS provider):"
+        echo -e "  ${NS2_DOMAIN:-v2dns.<base-domain>}  NS  ${MAIN_DOMAIN:-<your main domain>}"
+        echo -e "$line"
+        echo -e "Hiddify Config (copy everything between the lines):"
+        echo -e "$line"
+        if [[ -z "$NS2_DOMAIN" || -z "$PUBKEY2" ]]; then
+            echo -e "DNS Boost is not installed yet. Run the DNS Boost installer first."
+        else
+            HIDDIFY_JSON=$(printf '{"outbounds":[{"type":"dnstt","tag":"dnstt-out","domain":"%s","pubkey":"%s","resolvers":["auto","8.8.8.8:53","8.8.4.4:53","1.1.1.1:53","1.0.0.1:53","9.9.9.9:53","208.67.222.222:53","208.67.220.220:53"],"dnstt-compat":true,"smart_pool":true,"udp-workers":300,"udp-timeout":"800ms"},{"type":"socks","tag":"proxy","server":"127.0.0.1","server_port":1080,"detour":"dnstt-out"}]}' "$NS2_DOMAIN" "$PUBKEY2")
+            echo -e "$HIDDIFY_JSON"
+            mkdir -p /root/accounts
+            printf '%s\n' "$HIDDIFY_JSON" >/root/accounts/dnsboost-hiddify.json
+        fi
+        echo -e "$line"
+        echo -e "How to use it:"
+        echo -e "  1. Copy the JSON above (Hiddify: + > Clipboard, paste it)."
+        echo -e "  2. Or save it as a .json file and import it (Hiddify: + > File)."
+        echo -e "  3. Tap to connect. Hiddify finds the working resolvers itself."
+        echo -e "  A single-tunnel client (SlowDNS / SSH Custom) will NOT go faster."
+        echo -e "$line"
+        echo -e "Saved on the server: /root/accounts/dnsboost-hiddify.json"
+        echo -e "$line"
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    2)
+        # Only the DNS daemons changed — restarting Xray here dropped
+        # every live VPN session for no reason.
+        menu_restart_services slowdns slowdns2 dns-router
+        sleep 2
+        exec bash "$0"
+        ;;
+    3)
+        echo ""
+        echo " Router counters (/run/dns-router-stats.json):"
+        cat /run/dns-router-stats.json 2>/dev/null || echo "  No stats yet — the router has not served a query."
+        echo ""
+        echo " Listening sockets:"
+        ss -uln 2>/dev/null | grep -E ":53(00|01|02) " || echo "  Nothing on 5300/5301/5302."
+        ss -tln 2>/dev/null | grep ":10808 " || echo "  Nothing on 10808."
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    4)
+        journalctl -u dns-router -u slowdns -u slowdns2 --no-pager -n 50
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    5)
+        echo ""
+        echo "This stops the DNS Boost tunnel + router and puts the old"
+        echo "SlowDNS tunnel back on UDP 5300, exactly as before v2.34."
+        read -rp "Rollback? Type YES to confirm: " confirm
+        [[ "$confirm" == "YES" ]] || {
+            echo "Cancelled."
+            sleep 1
+            exec bash "$0"
+        }
+        bash "$DIR/rollback.sh"
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    x) exec menu ;;
+    *)
+        echo "Invalid option!"
+        sleep 1
+        exec bash "$0"
+        ;;
 esac

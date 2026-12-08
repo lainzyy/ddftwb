@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - tools/check-limits.sh
 #  Enforces data + connection limits every 10 minutes (cron).
@@ -39,13 +41,19 @@ USERS_DIR="/etc/vpn/users"
 USAGE_DIR="/etc/vpn/usage"
 XRAY_CONFIG="/etc/xray/config.json"
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 # _gb_used USER -> GB used (float, 2 decimals) from the usage file
 _gb_used() {
     local file="$USAGE_DIR/$1.json" bytes=0
-    [[ -f "$file" ]] || { echo "0"; return; }
+    [[ -f "$file" ]] || {
+        echo "0"
+        return
+    }
     bytes=$(grep -o '"used_bytes"[[:space:]]*:[[:space:]]*[0-9]*' "$file" | grep -o '[0-9]*$' || echo 0)
     [[ -z "$bytes" ]] && bytes=0
     awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1073741824 }'
@@ -79,9 +87,9 @@ _unlock_ssh() {
 _db_file() {
     case "$1" in
         hysteria) echo /etc/hysteria/users.db ;;
-        mieru)    echo /etc/mieru/users.db ;;
-        ikev2)    echo /etc/ikev2/users.db ;;
-        *)        echo "" ;;
+        mieru) echo /etc/mieru/users.db ;;
+        ikev2) echo /etc/ikev2/users.db ;;
+        *) echo "" ;;
     esac
 }
 # _lock_db PROTO USER -> 0 when the line was moved to users.db.locked.
@@ -104,7 +112,7 @@ _lock_db() {
         # Re-check inside the lock: another run may have moved it
         # already, and the line above was read before locking.
         grep -q "^${user}[[:space:]]" "$db" 2>/dev/null || exit 1
-        grep -q "^${user}[[:space:]]" "$locked" 2>/dev/null || printf '%s\n' "$line" >> "$locked"
+        grep -q "^${user}[[:space:]]" "$locked" 2>/dev/null || printf '%s\n' "$line" >>"$locked"
         sed -i "/^${user}[[:space:]]/d" "$db"
     ) 9>"${db}.flock"
 }
@@ -126,7 +134,7 @@ _unlock_db() {
             sed -i "/^${user}[[:space:]]/d" "$locked"
             exit 0
         fi
-        printf '%s\n' "$line" >> "$db"
+        printf '%s\n' "$line" >>"$db"
         sed -i "/^${user}[[:space:]]/d" "$locked"
     ) 9>"${db}.flock"
 }
@@ -136,12 +144,12 @@ _db_rebuild() {
     local script=""
     case "$1" in
         hysteria) script="hysteria/rebuild-config.sh" ;;
-        mieru)    script="mieru/rebuild-config.sh" ;;
-        ikev2)    script="ikev2/rebuild-config.sh" ;;
+        mieru) script="mieru/rebuild-config.sh" ;;
+        ikev2) script="ikev2/rebuild-config.sh" ;;
         *) return 0 ;;
     esac
-    bash "/etc/autoscriptvpn/$script" 2>/dev/null \
-        || bash "/root/AutoVPN-Pro/$script" 2>/dev/null || true
+    bash "/etc/autoscriptvpn/$script" 2>/dev/null ||
+        bash "/root/AutoVPN-Pro/$script" 2>/dev/null || true
 }
 # _ikev2_terminate USER — drop the user's live IKE_SAs so a lock
 # bites immediately. Removing the secret alone only stops the next
@@ -182,7 +190,10 @@ _ikev2_terminate() {
 # unset variable aborts the whole script the first time a limit is
 # hit — the pre-v2.49 code had exactly this latent bug for the Xray
 # batches (it only ever fired when an Xray user went over limit).
-_XRAY_LOCK=""; _XRAY_UNLOCK=""; _DB_LOCK=""; _DB_UNLOCK=""
+_XRAY_LOCK=""
+_XRAY_UNLOCK=""
+_DB_LOCK=""
+_DB_UNLOCK=""
 
 for rec in "$USERS_DIR"/*.json; do
     [[ -f "$rec" ]] || continue
@@ -201,7 +212,7 @@ for rec in "$USERS_DIR"/*.json; do
     [[ -z "$conn_limit" ]] && conn_limit=0
 
     # ---------- data limit ----------
-    if [[ "$gb_limit" != "0" ]] && (( gb_limit > 0 )); then
+    if [[ "$gb_limit" != "0" ]] && ((gb_limit > 0)); then
         used=$(_gb_used "$user")
         over=$(awk -v u="$used" -v l="$gb_limit" 'BEGIN { print (u >= l) ? 1 : 0 }')
         if [[ "$over" == "1" ]]; then
@@ -209,7 +220,7 @@ for rec in "$USERS_DIR"/*.json; do
                 ssh)
                     [[ -f "$USERS_DIR/$user.locked" ]] || _lock_ssh "$user"
                     ;;
-                vmess|vless|trojan|ssws|reality)
+                vmess | vless | trojan | ssws | reality)
                     # v2.48: batch — collect, remove once after the
                     # loop (one validate + one Xray restart, not one
                     # per locked user). Record kept, marked locked.
@@ -217,7 +228,7 @@ for rec in "$USERS_DIR"/*.json; do
                         _XRAY_LOCK="${_XRAY_LOCK} $user|$proto"
                     fi
                     ;;
-                hysteria|mieru|ikev2)
+                hysteria | mieru | ikev2)
                     # v2.49: batch — move the .db line to
                     # users.db.locked + rebuild once after the loop.
                     # Only when the user is actually in the database:
@@ -234,7 +245,7 @@ for rec in "$USERS_DIR"/*.json; do
             if [[ -f "$USERS_DIR/$user.locked" ]]; then
                 case "$proto" in
                     ssh) _unlock_ssh "$user" ;;
-                    vmess|vless|trojan|ssws|reality)
+                    vmess | vless | trojan | ssws | reality)
                         # v2.48: batch — collect, re-add once after
                         # the loop (one validate + one Xray restart).
                         uuid=$(user_field "$user" uuid)
@@ -242,7 +253,7 @@ for rec in "$USERS_DIR"/*.json; do
                             _XRAY_UNLOCK="${_XRAY_UNLOCK} $user|$proto|$uuid"
                         fi
                         ;;
-                    hysteria|mieru|ikev2)
+                    hysteria | mieru | ikev2)
                         # v2.49: batch — move the .db line back from
                         # users.db.locked + rebuild once after the loop.
                         _DB_UNLOCK="${_DB_UNLOCK} $user|$proto"
@@ -253,12 +264,12 @@ for rec in "$USERS_DIR"/*.json; do
     fi
 
     # ---------- connection limit (SSH only — Xray has no session table) ----------
-    if [[ "$proto" == "ssh" && "$conn_limit" != "0" ]] && (( conn_limit > 0 )); then
+    if [[ "$proto" == "ssh" && "$conn_limit" != "0" ]] && ((conn_limit > 0)); then
         count=$(ssh_session_count "$user")
-        if (( count > conn_limit )); then
+        if ((count > conn_limit)); then
             # Kill the newest sessions first, keep the oldest ones.
-            who 2>/dev/null | awk -v u="$user" '$1 == u {print $2}' | tail -n +"$((conn_limit + 1))" \
-                | while read -r tty; do
+            who 2>/dev/null | awk -v u="$user" '$1 == u {print $2}' | tail -n +"$((conn_limit + 1))" |
+                while read -r tty; do
                     pkill -t "$tty" 2>/dev/null || true
                 done
             echo "SSH user $user had $count sessions (limit $conn_limit) — excess sessions ended."
@@ -272,24 +283,31 @@ if [[ -n "${_XRAY_LOCK:-}" || -n "${_XRAY_UNLOCK:-}" ]]; then
     tmp=$(mktemp --suffix=.json)
     _jq_prog="."
     for _e in $_XRAY_LOCK; do
-        _u="${_e%%|*}"; _p="${_e##*|}"
+        _u="${_e%%|*}"
+        _p="${_e##*|}"
         _tags=$(printf '%s' "$(xray_tags_for "$_p")" | jq -R 'split(" ")')
         _jq_prog="$_jq_prog | (.inbounds[] | select(.tag as \$t | $_tags | index(\$t)) | .settings.clients) |= map(select(.email != \"$_u\"))"
     done
     for _e in $_XRAY_UNLOCK; do
-        _u="${_e%%|*}"; _rest="${_e#*|}"; _p="${_rest%%|*}"; _uuid="${_rest##*|}"
+        _u="${_e%%|*}"
+        _rest="${_e#*|}"
+        _p="${_rest%%|*}"
+        _uuid="${_rest##*|}"
         _field=$(xray_client_field "$_p")
         _tags=$(printf '%s' "$(xray_tags_for "$_p")" | jq -R 'split(" ")')
         _jq_prog="$_jq_prog | (.inbounds[] | select(.tag as \$t | $_tags | index(\$t)) | .settings.clients) += [ if \"$_field\" == \"id\" then {\"id\": \"$_uuid\", \"email\": \"$_u\"} elif \"$_p\" == \"ssws\" then {\"password\": \"$_uuid\", \"email\": \"$_u\", \"method\": (.settings.method // \"aes-128-gcm\")} else {\"password\": \"$_uuid\", \"email\": \"$_u\"} end ]"
     done
-    if jq "$_jq_prog" "$XRAY_CONFIG" > "$tmp" 2>/dev/null && xray_apply "$tmp"; then
+    if jq "$_jq_prog" "$XRAY_CONFIG" >"$tmp" 2>/dev/null && xray_apply "$tmp"; then
         for _e in $_XRAY_LOCK; do
-            _u="${_e%%|*}"; _p="${_e##*|}"
+            _u="${_e%%|*}"
+            _p="${_e##*|}"
             touch "$USERS_DIR/$_u.locked" 2>/dev/null || true
             echo "Locked $_p user $_u (data limit reached)."
         done
         for _e in $_XRAY_UNLOCK; do
-            _u="${_e%%|*}"; _p="${_e#*|}"; _p="${_p%%|*}"
+            _u="${_e%%|*}"
+            _p="${_e#*|}"
+            _p="${_p%%|*}"
             rm -f "$USERS_DIR/$_u.locked"
             echo "Unlocked $_p user $_u (limit raised above usage)."
         done
@@ -302,12 +320,13 @@ fi
 # ---------- batch apply (v2.49): one .db rebuild per protocol ----------
 if [[ -n "${_DB_LOCK:-}" || -n "${_DB_UNLOCK:-}" ]]; then
     for _e in ${_DB_LOCK:-}; do
-        _u="${_e%%|*}"; _p="${_e##*|}"
+        _u="${_e%%|*}"
+        _p="${_e##*|}"
         if _lock_db "$_p" "$_u"; then
             case "$_p" in
                 hysteria) _REBUILD_HYSTERIA=1 ;;
-                mieru)    _REBUILD_MIERU=1 ;;
-                ikev2)    _REBUILD_IKEV2=1 ;;
+                mieru) _REBUILD_MIERU=1 ;;
+                ikev2) _REBUILD_IKEV2=1 ;;
             esac
             touch "$USERS_DIR/$_u.locked" 2>/dev/null || true
             echo "Locked $_p user $_u (data limit reached)."
@@ -316,12 +335,13 @@ if [[ -n "${_DB_LOCK:-}" || -n "${_DB_UNLOCK:-}" ]]; then
         fi
     done
     for _e in ${_DB_UNLOCK:-}; do
-        _u="${_e%%|*}"; _p="${_e##*|}"
+        _u="${_e%%|*}"
+        _p="${_e##*|}"
         if _unlock_db "$_p" "$_u"; then
             case "$_p" in
                 hysteria) _REBUILD_HYSTERIA=1 ;;
-                mieru)    _REBUILD_MIERU=1 ;;
-                ikev2)    _REBUILD_IKEV2=1 ;;
+                mieru) _REBUILD_MIERU=1 ;;
+                ikev2) _REBUILD_IKEV2=1 ;;
             esac
             rm -f "$USERS_DIR/$_u.locked"
             echo "Unlocked $_p user $_u (limit raised above usage)."
@@ -339,7 +359,8 @@ if [[ -n "${_DB_LOCK:-}" || -n "${_DB_UNLOCK:-}" ]]; then
         # Terminate live SAs AFTER the secrets reload, so a locked
         # user cannot re-authenticate on the same SA.
         for _e in ${_DB_LOCK:-}; do
-            _u="${_e%%|*}"; _p="${_e##*|}"
+            _u="${_e%%|*}"
+            _p="${_e##*|}"
             [[ "$_p" == "ikev2" ]] && _ikev2_terminate "$_u"
         done
     fi

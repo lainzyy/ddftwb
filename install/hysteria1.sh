@@ -59,12 +59,13 @@ installer_begin "hysteria1-server" \
     /etc/hysteria1/obfs.secret \
     /etc/systemd/system/hysteria1-server.service || exit 1
 
-
-[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    err "Run as root."
+    exit 1
+}
 
 step "Installing Hysteria1 (obfs)..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
-
 
 step "Downloading Hysteria1 binary..."
 ARCH="$(detect_arch)"
@@ -82,10 +83,16 @@ elif [[ "$ARCH" == "arm64" ]]; then
 else
     HY1_URL="$HY1_BASE/hysteria-linux-arm"
 fi
-download_verified_binary "$HY1_URL" /usr/local/bin/hysteria1 "hysteria1-$ARCH" \
-    || { err "Could not download and verify hysteria1; the previous binary is retained."; exit 1; }
+download_verified_binary "$HY1_URL" /usr/local/bin/hysteria1 "hysteria1-$ARCH" ||
+    {
+        err "Could not download and verify hysteria1; the previous binary is retained."
+        exit 1
+    }
 chmod +x /usr/local/bin/hysteria1 || exit 1
-[[ -f /usr/local/bin/hysteria1 ]] || { err "Hysteria1 binary missing after download."; exit 1; }
+[[ -f /usr/local/bin/hysteria1 ]] || {
+    err "Hysteria1 binary missing after download."
+    exit 1
+}
 # v1 has no "version" subcommand — the version is in the --help banner.
 HY1_VER_OUT=$(/usr/local/bin/hysteria1 --help 2>/dev/null | grep -m1 "Version:" | awk '{print $2}' || echo "unknown")
 
@@ -96,7 +103,7 @@ fi
 mkdir -p /etc/hysteria1 || exit 1
 systemctl stop hysteria1-server >/dev/null 2>&1 || { systemctl is-active --quiet hysteria1-server && exit 1; }
 touch /etc/hysteria1/users.db || exit 1
-chmod 600 /etc/hysteria1/users.db 2>/dev/null || true  # user DB holds passwords — root-only
+chmod 600 /etc/hysteria1/users.db 2>/dev/null || true # user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty (v1 runs
 # fine with an empty password list — see the header note).
 
@@ -107,25 +114,31 @@ chmod 600 /etc/hysteria1/users.db 2>/dev/null || true  # user DB holds passwords
 # account display / link, never in the menu or logs.
 OBFS_FILE="/etc/hysteria1/obfs.secret"
 if [[ ! -s "$OBFS_FILE" ]]; then
-    tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32 > "$OBFS_FILE" 2>/dev/null || true
+    tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32 >"$OBFS_FILE" 2>/dev/null || true
     chmod 600 "$OBFS_FILE" 2>/dev/null || true
 fi
 
 # UDP buffer tuning (QUIC needs large buffers; same as Hysteria2/ZiVPN).
 sysctl -w net.core.rmem_max=16777216 >/dev/null 2>&1 || true
 sysctl -w net.core.wmem_max=16777216 >/dev/null 2>&1 || true
-grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.core.rmem_max=16777216" >> /etc/sysctl.conf
-grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.core.wmem_max=16777216" >> /etc/sysctl.conf
+grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.core.rmem_max=16777216" >>/etc/sysctl.conf
+grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.core.wmem_max=16777216" >>/etc/sysctl.conf
 sysctl -p >/dev/null 2>&1 || true
 
 # Write the base config (users are filled in by rebuild-config.sh).
 # v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
-[[ -f "$SCRIPT_DIR/hysteria1/rebuild-config.sh" ]] || { err "Config builder is missing."; exit 1; }
+[[ -f "$SCRIPT_DIR/hysteria1/rebuild-config.sh" ]] || {
+    err "Config builder is missing."
+    exit 1
+}
 if [[ -f "$SCRIPT_DIR/hysteria1/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/hysteria1/rebuild-config.sh" --no-restart \
-        || { err "hysteria1 config rebuild failed; previous installation will be restored."; exit 1; }
+    bash "$SCRIPT_DIR/hysteria1/rebuild-config.sh" --no-restart ||
+        {
+            err "hysteria1 config rebuild failed; previous installation will be restored."
+            exit 1
+        }
 fi
 # Fallback: if the config is still missing (rebuild script absent or
 # failed), write a minimal one directly so the service can start.
@@ -135,7 +148,7 @@ fi
 # comes from the secret file above.
 if [[ ! -f /etc/hysteria1/config.json ]]; then
     _obfs=$(cat "$OBFS_FILE" 2>/dev/null | tr -d '[:space:]')
-    [[ -n "$_obfs" ]] || _obfs=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
+    [[ -n "$_obfs" ]] || _obfs=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)
     {
         echo "{"
         echo "  \"listen\": \":2005\","
@@ -148,11 +161,11 @@ if [[ ! -f /etc/hysteria1/config.json ]]; then
         echo "  \"obfs\": \"$_obfs\","
         echo "  \"auth\": { \"mode\": \"passwords\", \"config\": [] }"
         echo "}"
-    } > /etc/hysteria1/config.json
+    } >/etc/hysteria1/config.json
     chmod 600 /etc/hysteria1/config.json || exit 1
 fi
 
-cat > /etc/systemd/system/hysteria1-server.service <<'EOF' || exit 1
+cat >/etc/systemd/system/hysteria1-server.service <<'EOF' || exit 1
 # 2026//ddftwb
 [Unit]
 Description=Hysteria1 VPN Server (obfs)
@@ -177,8 +190,8 @@ chmod 644 /etc/systemd/system/hysteria1-server.service || exit 1
 # never reach hysteria1. ACCEPT stops PREROUTING here, so the packet
 # goes to hysteria1 untouched. (Same pattern as v2.21 for 5667/51820/1194/443.)
 iptables -t nat -D PREROUTING -p udp --dport 2005 -j ACCEPT 2>/dev/null || true
-iptables -t nat -C PREROUTING -p udp --dport 2005 -j ACCEPT 2>/dev/null || \
-iptables -t nat -I PREROUTING 1 -p udp --dport 2005 -j ACCEPT 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 2005 -j ACCEPT 2>/dev/null ||
+    iptables -t nat -I PREROUTING 1 -p udp --dport 2005 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 # Hysteria1 needs the Let's Encrypt cert (the config references

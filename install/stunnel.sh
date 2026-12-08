@@ -24,10 +24,12 @@ installer_begin "stunnel4" \
     /etc/stunnel/stunnel.conf \
     /etc/default/stunnel4 || exit 1
 
-
 step "Installing stunnel (raw SSH over TLS)..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
-run_with_progress "Installing stunnel4" apt install -y stunnel4 || { warn "stunnel4 install failed."; exit 1; }
+run_with_progress "Installing stunnel4" apt install -y stunnel4 || {
+    warn "stunnel4 install failed."
+    exit 1
+}
 
 # ---------- front domains (INERT since v2.33) ----------
 # /etc/vpn/front-domains.conf is no longer created and no longer
@@ -40,7 +42,7 @@ mkdir -p /etc/vpn || exit 1
 # startup, so after a cert renewal it needs a restart — the renewal
 # hook in install/xray.sh restarts it alongside nginx.
 mkdir -p /etc/stunnel || exit 1
-cat > /etc/stunnel/stunnel.conf <<EOF || exit 1
+cat >/etc/stunnel/stunnel.conf <<EOF || exit 1
 # 2026//ddftwb
 # AutoVPN-Pro stunnel: raw SSH over TLS (Direct SNI / SSL+SSH apps).
 # Listens on loopback only; HAProxy owns the public port 443.
@@ -61,7 +63,7 @@ mkdir -p /run/stunnel4 || exit 1
 # stunnel4 on Ubuntu is disabled by default; enable it.
 if [[ -f /etc/default/stunnel4 ]]; then
     sed -i 's/^ENABLED=.*/ENABLED=1/' /etc/default/stunnel4 2>/dev/null || true
-    grep -q '^ENABLED=1' /etc/default/stunnel4 2>/dev/null || printf 'ENABLED=1\n' >> /etc/default/stunnel4
+    grep -q '^ENABLED=1' /etc/default/stunnel4 2>/dev/null || printf 'ENABLED=1\n' >>/etc/default/stunnel4
 fi
 
 # ---------- wait for the certificate, then start stunnel ----------
@@ -78,12 +80,12 @@ fi
 # listener are used — no provider or architecture assumptions.
 CERT_WAIT=0
 while [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; do
-    if (( CERT_WAIT >= 60 )); then
+    if ((CERT_WAIT >= 60)); then
         warn "Let's Encrypt cert (/etc/xray/cert.crt) did not appear after 60s — stunnel cannot start without it. Fix the cert (tools/cert-renew.sh), then run 'systemctl restart stunnel4'."
         exit 1
     fi
     sleep 2
-    CERT_WAIT=$(( CERT_WAIT + 2 ))
+    CERT_WAIT=$((CERT_WAIT + 2))
 done
 
 enable_service stunnel4 || exit 1
@@ -101,7 +103,7 @@ for _i in 1 2 3; do
     sleep 2
     systemctl restart stunnel4 >/dev/null 2>&1 || true
 done
-if (( _ST_OK == 0 )); then
+if ((_ST_OK == 0)); then
     warn "stunnel4 is not listening on 127.0.0.1:10444 after 3 attempts — SSH over TLS will not work. Check 'systemctl status stunnel4' and 'journalctl -u stunnel4'."
     exit 1
 fi

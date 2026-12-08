@@ -23,12 +23,20 @@ AutoscriptXRAY). Focused Go/Python transport tests; no CI or lint config.
 
 ## Verification
 
+The shell inventory is 177 files and includes the extensionless menus
+(`m-*`, `tools-menu`) — a bare `-name '*.sh'` misses them. Keep a
+newline-delimited list and feed it with `xargs -a`; this shell does not
+word-split unquoted variables, so `shfmt -d $flags` silently reports zero
+diffs if the list ends up as one word.
+
 ```bash
-# syntax — must pass on every script
-find . -name '*.sh' -not -path './.git/*' -not -path './deps/*' -print0 \
+# 2026//ddftwb
+find . \( -name '*.sh' -o -name 'm-*' -o -name tools-menu \) \
+  -not -path './.git/*' -not -path './deps/*' -print0 \
   | xargs -0 -n1 bash -n
 
-shellcheck -S error <changed files>   # see caveat
+xargs -a shell-files.txt shellcheck -S error     # must be 0
+xargs -a shell-files.txt shfmt -d -i 4 -ci       # must be 0 diffs
 python3 -m py_compile webui/app.py webui/telegram_bot.py
 
 # bundled SSH HTTP-upgrade transports
@@ -36,10 +44,17 @@ python3 -m py_compile webui/app.py webui/telegram_bot.py
 python3 -m unittest discover -s sshws -p 'test_*.py' -v
 ```
 
-`shellcheck -S error` over the whole tree must stay at **zero** findings.
-Write `$var[[:space:]]` as `${var}[[:space:]]` (SC1087) — shellcheck reads
-the former as array indexing. That pattern is common in the `users.db`
-grep/sed lines, so check it when touching those files.
+`shellcheck` over the whole tree must stay at **zero findings at every
+severity**, not just `-S error`. Write `$var[[:space:]]` as
+`${var}[[:space:]]` (SC1087) — shellcheck reads the former as array
+indexing. That pattern is common in the `users.db` grep/sed lines, so
+check it when touching those files.
+
+shfmt runs with `-i 4 -ci` only: four-space indent, nested `case` arms.
+Do not add `-bn` (rewrites 54 more files) and do not use the default tab
+indent. Note that shfmt canonicalises redirections — `cat > /path` becomes
+`cat >/path` — so any test that regex-matches shell source must allow
+both forms.
 
 This workspace is Termux/Android: the installer needs root + systemd on a
 real VPS, so nothing here can be executed end-to-end. Real verification is

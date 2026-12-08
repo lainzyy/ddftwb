@@ -1,11 +1,19 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - VLESS Reality menu (same layout as the TUIC menu).
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -d /etc/autoscriptvpn/reality ]] && DIR=/etc/autoscriptvpn/reality
@@ -36,15 +44,28 @@ echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Delete User     ${MAGENTA}❮$
 theme_end
 
 echo ""
-read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt || exit 0
 case $opt in
-1) bash "$DIR/add-reality.sh" ;;
-2) bash "$DIR/trial-reality.sh" ;;
-3) bash "$DIR/renew-reality.sh" ;;
-4) bash "$DIR/del-reality.sh" ;;
-5) bash "$DIR/list-reality.sh" ;;
-6) systemctl restart xray; echo ""; echo "Xray service restarted."; sleep 2; exec "$0" ;;
-7) journalctl -u xray --no-pager -n 50; echo ""; pause; exec "$0" ;;
-x) exec menu ;;
-*) echo "Invalid option!"; sleep 1; exec "$0" ;;
+    1) bash "$DIR/add-reality.sh" ;;
+    2) bash "$DIR/trial-reality.sh" ;;
+    3) bash "$DIR/renew-reality.sh" ;;
+    4) bash "$DIR/del-reality.sh" ;;
+    5) bash "$DIR/list-reality.sh" ;;
+    6)
+        menu_restart_services xray
+        sleep 2
+        exec bash "$0"
+        ;;
+    7)
+        journalctl -u xray --no-pager -n 50
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    x) exec menu ;;
+    *)
+        echo "Invalid option!"
+        sleep 1
+        exec bash "$0"
+        ;;
 esac

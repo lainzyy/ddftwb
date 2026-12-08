@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - xray/xray-users.sh
 #  Shared user operations for VMess / VLESS / Trojan /
@@ -14,10 +16,16 @@
 # ==========================================================
 
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 xray_domain() { cat /etc/xray/domain 2>/dev/null | tr -d '[:space:]'; }
@@ -44,8 +52,9 @@ _jq_add() {
                 ]
             else . end
         )
-    ' "$XRAY_CONFIG" > "$tmp"; then
-        rm -f "$tmp"; return 1
+    ' "$XRAY_CONFIG" >"$tmp"; then
+        rm -f "$tmp"
+        return 1
     fi
     xray_apply "$tmp"
 }
@@ -58,8 +67,9 @@ _jq_remove() {
         --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
         (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) |=
         map(select(.email != $user))
-    ' "$XRAY_CONFIG" > "$tmp"; then
-        rm -f "$tmp"; return 1
+    ' "$XRAY_CONFIG" >"$tmp"; then
+        rm -f "$tmp"
+        return 1
     fi
     xray_apply "$tmp"
 }
@@ -72,8 +82,9 @@ _jq_set_uuid() {
         --argjson tags "$(printf '%s' "$(xray_tags_for "$proto")" | jq -R 'split(" ")')" '
         (.inbounds[] | select(.tag as $t | $tags | index($t)) | .settings.clients) |=
         map(if .email == $user then .[$field] = $uuid else . end)
-    ' "$XRAY_CONFIG" > "$tmp"; then
-        rm -f "$tmp"; return 1
+    ' "$XRAY_CONFIG" >"$tmp"; then
+        rm -f "$tmp"
+        return 1
     fi
     xray_apply "$tmp"
 }
@@ -90,16 +101,23 @@ _pick_user() {
     local i=1
     for u in "${_users[@]}"; do
         local exp uuid
-        exp=$(user_field "$u" expiry); uuid=$(user_field "$u" uuid)
+        exp=$(user_field "$u" expiry)
+        uuid=$(user_field "$u" uuid)
         printf '  %s) %s — expires %s — UUID %s\n' "$i" "$u" "${exp:-unlimited}" "${uuid:-?}" >&2
         ((i++))
     done
     echo "" >&2
     read -rp "Number (0 to cancel): " _num
-    [[ "$_num" =~ ^[0-9]+$ ]] || { theme_err "Invalid number." >&2; return 1; }
+    [[ "$_num" =~ ^[0-9]+$ ]] || {
+        theme_err "Invalid number." >&2
+        return 1
+    }
     [[ "$_num" == "0" ]] && return 1
-    [[ "$_num" -ge 1 && "$_num" -le ${#_users[@]} ]] || { theme_err "Number out of range." >&2; return 1; }
-    printf '%s' "${_users[$((_num-1))]}"
+    [[ "$_num" -ge 1 && "$_num" -le ${#_users[@]} ]] || {
+        theme_err "Number out of range." >&2
+        return 1
+    }
+    printf '%s' "${_users[$((_num - 1))]}"
 }
 
 # ---------- public operations ----------
@@ -107,9 +125,15 @@ _pick_user() {
 xray_add_user() {
     local proto="$1" domain uuid exp days user field _rp
     domain=$(xray_domain)
-    [[ -n "$domain" ]] || { theme_err "Domain is not set."; return 1; }
+    [[ -n "$domain" ]] || {
+        theme_err "Domain is not set."
+        return 1
+    }
     read -rp "Username : " user
-    valid_username "$user" || { theme_err "Invalid username (3-32 letters, digits, _ or -)."; return 1; }
+    valid_username "$user" || {
+        theme_err "Invalid username (3-32 letters, digits, _ or -)."
+        return 1
+    }
     # One username, one protocol (v2.47): refuse a name already used
     # by another protocol's record, not just this protocol's clients.
     if [[ -f "$USERS_DIR/$user.json" ]]; then
@@ -124,7 +148,10 @@ xray_add_user() {
         return 1
     fi
     read -rp "Expiry (days, 0 = unlimited): " days
-    [[ "$days" =~ ^[0-9]{1,4}$ ]] && (( 10#$days <= 3650 )) || { theme_err "Expiry days must be between 0 and 3650."; return 1; }
+    if ! [[ "$days" =~ ^[0-9]{1,4}$ ]] || ((10#$days > 3650)); then
+        theme_err "Expiry days must be between 0 and 3650."
+        return 1
+    fi
     days=$((10#$days))
     if [[ "$days" == "0" ]]; then exp="unlimited"; else exp=$(date -d "$days days" +%Y-%m-%d) || return 1; fi
     uuid=$(new_uuid)
@@ -148,11 +175,14 @@ xray_add_user() {
 xray_trial_user() {
     local proto="$1" domain uuid exp user field
     domain=$(xray_domain)
-    [[ -n "$domain" ]] || { theme_err "Domain is not set."; return 1; }
-    user="trial$(tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
+    [[ -n "$domain" ]] || {
+        theme_err "Domain is not set."
+        return 1
+    }
+    user="trial$(tr -dc 'a-z0-9' </dev/urandom | head -c 6)"
     # v2.48: loop until the generated trial name is absent.
     while [[ -f "$USERS_DIR/$user.json" ]]; do
-        user="trial$(tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
+        user="trial$(tr -dc 'a-z0-9' </dev/urandom | head -c 6)"
     done
     exp=$(date -d "1 days" +%Y-%m-%d)
     uuid=$(new_uuid)
@@ -177,7 +207,10 @@ xray_del_user() {
     user=$(_pick_user "$proto") || return 1
     echo ""
     read -rp "Delete $proto user: $user ? Type YES to confirm: " confirm
-    [[ "$confirm" == "YES" ]] || { echo "Cancelled."; return 1; }
+    [[ "$confirm" == "YES" ]] || {
+        echo "Cancelled."
+        return 1
+    }
     xray_backup
     if ! _jq_remove "$proto" "$user"; then
         theme_err "Failed to remove the user from the Xray config."
@@ -205,14 +238,20 @@ xray_renew_user() {
     case "$choice" in
         1) days=7 ;; 2) days=30 ;; 3) days=90 ;; 4) days=180 ;;
         5) read -rp "Custom days: " days ;;
-        *) theme_err "Invalid choice."; return 1 ;;
+        *)
+            theme_err "Invalid choice."
+            return 1
+            ;;
     esac
-    [[ "$days" =~ ^[0-9]{1,4}$ ]] && (( 10#$days > 0 && 10#$days <= 3650 )) || { theme_err "Days must be between 1 and 3650."; return 1; }
+    if ! [[ "$days" =~ ^[0-9]{1,4}$ ]] || ((10#$days < 1 || 10#$days > 3650)); then
+        theme_err "Days must be between 1 and 3650."
+        return 1
+    fi
     days=$((10#$days))
     old_exp=$(user_field "$user" expiry)
     if [[ -z "$old_exp" || "$old_exp" == "unlimited" ]]; then
         base=$(date +%F)
-    elif date -d "$old_exp" +%s >/dev/null 2>&1 && (( $(date -d "$old_exp" +%s) > $(date +%s) )); then
+    elif date -d "$old_exp" +%s >/dev/null 2>&1 && (($(date -d "$old_exp" +%s) > $(date +%s))); then
         base="$old_exp"
     else
         base=$(date +%F)
@@ -221,13 +260,19 @@ xray_renew_user() {
     echo ""
     echo "Renew $user: $old_exp -> $new_exp (+$days days)?"
     read -rp "Type YES to confirm: " confirm
-    [[ "$confirm" == "YES" ]] || { echo "Cancelled."; return 1; }
+    [[ "$confirm" == "YES" ]] || {
+        echo "Cancelled."
+        return 1
+    }
     local uuid gb conn keep_proto
-    uuid=$(user_field "$user" uuid); gb=$(user_field "$user" data_limit_gb); conn=$(user_field "$user" conn_limit)
+    uuid=$(user_field "$user" uuid)
+    gb=$(user_field "$user" data_limit_gb)
+    conn=$(user_field "$user" conn_limit)
     # Keep the protocol the record already has (a VLESS user renewed
     # from the Reality menu stays "vless" — the record is metadata,
     # the user keeps every inbound either way).
-    keep_proto=$(user_field "$user" protocol); [[ -n "$keep_proto" ]] || keep_proto="$proto"
+    keep_proto=$(user_field "$user" protocol)
+    [[ -n "$keep_proto" ]] || keep_proto="$proto"
     user_record "$user" "$keep_proto" "$uuid" "$new_exp" "${gb:-0}" "${conn:-0}" || return 1
     theme_ok "Renewed: $user now expires $new_exp."
 }
@@ -255,7 +300,7 @@ xray_edit_uuid() {
     # (user_record writes it via an unescaped heredoc).
     if [[ "$proto" == "trojan" || "$proto" == "ssws" ]]; then
         case "$new_uuid" in
-            *[[:space:]]*|*\"*|*\'*|*\\*|*\$*|*\`*)
+            *[[:space:]]* | *\"* | *\'* | *\\* | *\$* | *\`*)
                 theme_err "Invalid password: spaces, quotes, backslash, dollar and backtick are not allowed."
                 return 1
                 ;;
@@ -271,7 +316,10 @@ xray_edit_uuid() {
     echo "  Old: $old_uuid"
     echo "  New: $new_uuid"
     read -rp "Type YES to confirm: " confirm
-    [[ "$confirm" == "YES" ]] || { echo "Cancelled."; return 1; }
+    [[ "$confirm" == "YES" ]] || {
+        echo "Cancelled."
+        return 1
+    }
     field=$(xray_client_field "$proto")
     xray_backup
     if ! _jq_set_uuid "$proto" "$user" "$new_uuid" "$field"; then
@@ -279,8 +327,11 @@ xray_edit_uuid() {
         return 1
     fi
     local exp gb conn keep_proto
-    exp=$(user_field "$user" expiry); gb=$(user_field "$user" data_limit_gb); conn=$(user_field "$user" conn_limit)
-    keep_proto=$(user_field "$user" protocol); [[ -n "$keep_proto" ]] || keep_proto="$proto"
+    exp=$(user_field "$user" expiry)
+    gb=$(user_field "$user" data_limit_gb)
+    conn=$(user_field "$user" conn_limit)
+    keep_proto=$(user_field "$user" protocol)
+    [[ -n "$keep_proto" ]] || keep_proto="$proto"
     if ! user_record "$user" "$keep_proto" "$new_uuid" "${exp:-unlimited}" "${gb:-0}" "${conn:-0}"; then
         _jq_set_uuid "$proto" "$user" "$old_uuid" "$field" || theme_err "Could not restore the previous credential; check the live config."
         theme_err "Failed to update the user record."
@@ -360,11 +411,11 @@ xray_show_links() {
     local line title
     line='\033[1;38;5;135m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m'
     case "$proto" in
-        vmess)  title='        XRAY VMESS ACCOUNT       ' ;;
-        vless)  title='        XRAY VLESS ACCOUNT       ' ;;
+        vmess) title='        XRAY VMESS ACCOUNT       ' ;;
+        vless) title='        XRAY VLESS ACCOUNT       ' ;;
         reality) title='    XRAY VLESS REALITY ACCOUNT    ' ;;
         trojan) title='       XRAY Trojan ACCOUNT       ' ;;
-        ssws)   title='      Shadowsocks ACCOUNT        ' ;;
+        ssws) title='      Shadowsocks ACCOUNT        ' ;;
     esac
     clear
     echo -e "$line"

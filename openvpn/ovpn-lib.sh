@@ -43,8 +43,8 @@ OVPN_ACCOUNTS_DIR="/root/accounts"
 
 # ovpn_installed -> 0 when OpenVPN + its PKI exist on this server.
 ovpn_installed() {
-    [[ -x "$OVPN_EASYRSA_DIR/easyrsa" && -f "$OVPN_PKI/ca.crt" \
-        && -f "$OVPN_SERVER_DIR/server.conf" ]]
+    [[ -x "$OVPN_EASYRSA_DIR/easyrsa" && -f "$OVPN_PKI/ca.crt" &&
+        -f "$OVPN_SERVER_DIR/server.conf" ]]
 }
 
 # ovpn_pki_status -> 0 when every piece account creation needs is
@@ -56,14 +56,26 @@ ovpn_installed() {
 # account can be created" state.
 ovpn_pki_status() {
     local missing=0
-    [[ -x "$OVPN_EASYRSA_DIR/easyrsa" ]] \
-        || { echo "  [missing] easy-rsa script: $OVPN_EASYRSA_DIR/easyrsa"; missing=1; }
-    [[ -f "$OVPN_PKI/ca.crt" ]] \
-        || { echo "  [missing] CA certificate: $OVPN_PKI/ca.crt (the PKI was never built, or it was deleted)"; missing=1; }
-    [[ -f "$OVPN_SERVER_DIR/server.conf" ]] \
-        || { echo "  [missing] server config: $OVPN_SERVER_DIR/server.conf"; missing=1; }
-    [[ -f "$OVPN_SERVER_DIR/ta.key" ]] \
-        || { echo "  [missing] tls-auth key: $OVPN_SERVER_DIR/ta.key"; missing=1; }
+    [[ -x "$OVPN_EASYRSA_DIR/easyrsa" ]] ||
+        {
+            echo "  [missing] easy-rsa script: $OVPN_EASYRSA_DIR/easyrsa"
+            missing=1
+        }
+    [[ -f "$OVPN_PKI/ca.crt" ]] ||
+        {
+            echo "  [missing] CA certificate: $OVPN_PKI/ca.crt (the PKI was never built, or it was deleted)"
+            missing=1
+        }
+    [[ -f "$OVPN_SERVER_DIR/server.conf" ]] ||
+        {
+            echo "  [missing] server config: $OVPN_SERVER_DIR/server.conf"
+            missing=1
+        }
+    [[ -f "$OVPN_SERVER_DIR/ta.key" ]] ||
+        {
+            echo "  [missing] tls-auth key: $OVPN_SERVER_DIR/ta.key"
+            missing=1
+        }
     if [[ ! -f "$OVPN_TEMPLATE" ]]; then
         echo "  [notice] client template missing: $OVPN_TEMPLATE (a built-in minimal config is used instead)"
     fi
@@ -98,8 +110,8 @@ ovpn_cert_exists() {
 # the restart: a single restart can lose a race with a process
 # still releasing :1194 (same class as the HAProxy start race).
 ovpn_restart() {
-    local i
-    for i in 1 2 3; do
+    local _attempt
+    for _attempt in 1 2 3; do
         systemctl restart openvpn-server@server 2>/dev/null || true
         sleep 2
         if systemctl is-active --quiet openvpn-server@server 2>/dev/null; then
@@ -117,26 +129,58 @@ ovpn_restart() {
 # parseable client config, 1 otherwise (prints the reason).
 ovpn_verify_bundle() {
     local file="$1" tmpdir="" cert="" key="" ca="" _b
-    [[ -s "$file" ]] || { echo "Bundle is missing or empty: $file" >&2; return 1; }
+    [[ -s "$file" ]] || {
+        echo "Bundle is missing or empty: $file" >&2
+        return 1
+    }
     for _b in ca cert key tls-auth; do
-        grep -q "^<$_b>$" "$file" || { echo "Bundle is missing the <$_b> block." >&2; return 1; }
-        grep -q "^</$_b>$" "$file" || { echo "Bundle has an unclosed <$_b> block." >&2; return 1; }
+        grep -q "^<$_b>$" "$file" || {
+            echo "Bundle is missing the <$_b> block." >&2
+            return 1
+        }
+        grep -q "^</$_b>$" "$file" || {
+            echo "Bundle has an unclosed <$_b> block." >&2
+            return 1
+        }
     done
-    grep -q '^remote [^ ]* 1194$' "$file" || { echo "Bundle has no usable 'remote ... 1194' line." >&2; return 1; }
+    grep -q '^remote [^ ]* 1194$' "$file" || {
+        echo "Bundle has no usable 'remote ... 1194' line." >&2
+        return 1
+    }
     # Fail closed: without openssl the embedded cert/key cannot be
     # verified, so the bundle must not be accepted unchecked.
-    command -v openssl >/dev/null 2>&1 || { echo "openssl is not installed — cannot verify the bundle." >&2; return 1; }
-    tmpdir=$(mktemp -d 2>/dev/null) || { echo "Cannot create a temporary directory — cannot verify the bundle." >&2; return 1; }
-    cert="$tmpdir/cert.pem"; key="$tmpdir/key.pem"; ca="$tmpdir/ca.pem"
-    awk '/^<cert>$/{f=1;next}/^<\/cert>$/{f=0}f' "$file" > "$cert"
-    awk '/^<key>$/{f=1;next}/^<\/key>$/{f=0}f' "$file" > "$key"
-    awk '/^<ca>$/{f=1;next}/^<\/ca>$/{f=0}f' "$file" > "$ca"
-    openssl x509 -in "$cert" -noout -subject </dev/null >/dev/null 2>&1 \
-        || { echo "Bundle: the embedded client certificate does not parse." >&2; rm -rf "$tmpdir"; return 1; }
-    openssl x509 -in "$ca" -noout -subject </dev/null >/dev/null 2>&1 \
-        || { echo "Bundle: the embedded CA certificate does not parse." >&2; rm -rf "$tmpdir"; return 1; }
-    openssl pkey -in "$key" -noout </dev/null >/dev/null 2>&1 \
-        || { echo "Bundle: the embedded client key does not parse." >&2; rm -rf "$tmpdir"; return 1; }
+    command -v openssl >/dev/null 2>&1 || {
+        echo "openssl is not installed — cannot verify the bundle." >&2
+        return 1
+    }
+    tmpdir=$(mktemp -d 2>/dev/null) || {
+        echo "Cannot create a temporary directory — cannot verify the bundle." >&2
+        return 1
+    }
+    cert="$tmpdir/cert.pem"
+    key="$tmpdir/key.pem"
+    ca="$tmpdir/ca.pem"
+    awk '/^<cert>$/{f=1;next}/^<\/cert>$/{f=0}f' "$file" >"$cert"
+    awk '/^<key>$/{f=1;next}/^<\/key>$/{f=0}f' "$file" >"$key"
+    awk '/^<ca>$/{f=1;next}/^<\/ca>$/{f=0}f' "$file" >"$ca"
+    openssl x509 -in "$cert" -noout -subject </dev/null >/dev/null 2>&1 ||
+        {
+            echo "Bundle: the embedded client certificate does not parse." >&2
+            rm -rf "$tmpdir"
+            return 1
+        }
+    openssl x509 -in "$ca" -noout -subject </dev/null >/dev/null 2>&1 ||
+        {
+            echo "Bundle: the embedded CA certificate does not parse." >&2
+            rm -rf "$tmpdir"
+            return 1
+        }
+    openssl pkey -in "$key" -noout </dev/null >/dev/null 2>&1 ||
+        {
+            echo "Bundle: the embedded client key does not parse." >&2
+            rm -rf "$tmpdir"
+            return 1
+        }
     rm -rf "$tmpdir"
     return 0
 }
@@ -155,15 +199,33 @@ ovpn_build_bundle() {
     local ta_key="$OVPN_SERVER_DIR/ta.key"
     local tmpdir="" ca_pem="" cert_pem=""
 
-    [[ -f "$client_cert" ]] || { echo "Client certificate not found: $client_cert" >&2; return 1; }
-    [[ -f "$client_key" ]]   || { echo "Client key not found: $client_key" >&2; return 1; }
-    [[ -f "$ca_cert" ]]      || ca_cert="$OVPN_PKI/ca.crt"
-    [[ -f "$ca_cert" ]]      || { echo "CA certificate not found." >&2; return 1; }
-    [[ -f "$ta_key" ]]       || ta_key="$OVPN_EASYRSA_DIR/ta.key"
-    [[ -f "$ta_key" ]]       || { echo "TLS-auth key not found." >&2; return 1; }
-    [[ -n "$domain" ]]       || domain=$(ovpn_domain)
-    [[ -n "$domain" ]]       || { echo "No domain or public IP found for the remote line." >&2; return 1; }
-    [[ "$domain" == "N/A" ]] && { echo "No domain or public IP found for the remote line." >&2; return 1; }
+    [[ -f "$client_cert" ]] || {
+        echo "Client certificate not found: $client_cert" >&2
+        return 1
+    }
+    [[ -f "$client_key" ]] || {
+        echo "Client key not found: $client_key" >&2
+        return 1
+    }
+    [[ -f "$ca_cert" ]] || ca_cert="$OVPN_PKI/ca.crt"
+    [[ -f "$ca_cert" ]] || {
+        echo "CA certificate not found." >&2
+        return 1
+    }
+    [[ -f "$ta_key" ]] || ta_key="$OVPN_EASYRSA_DIR/ta.key"
+    [[ -f "$ta_key" ]] || {
+        echo "TLS-auth key not found." >&2
+        return 1
+    }
+    [[ -n "$domain" ]] || domain=$(ovpn_domain)
+    [[ -n "$domain" ]] || {
+        echo "No domain or public IP found for the remote line." >&2
+        return 1
+    }
+    [[ "$domain" == "N/A" ]] && {
+        echo "No domain or public IP found for the remote line." >&2
+        return 1
+    }
 
     mkdir -p "$OVPN_ACCOUNTS_DIR"
 
@@ -175,7 +237,8 @@ ovpn_build_bundle() {
     # always present when easy-rsa works; if the strip fails, fall
     # back to the file as-is and let the verification below decide.
     tmpdir=$(mktemp -d 2>/dev/null) || tmpdir=""
-    ca_pem="$ca_cert"; cert_pem="$client_cert"
+    ca_pem="$ca_cert"
+    cert_pem="$client_cert"
     if [[ -n "$tmpdir" ]] && command -v openssl >/dev/null 2>&1; then
         if openssl x509 -in "$ca_cert" -out "$tmpdir/ca.pem" 2>/dev/null; then ca_pem="$tmpdir/ca.pem"; fi
         if openssl x509 -in "$client_cert" -out "$tmpdir/cert.pem" 2>/dev/null; then cert_pem="$tmpdir/cert.pem"; fi
@@ -193,16 +256,24 @@ ovpn_build_bundle() {
         printf '# 3. Tap Connect. Server: %s (UDP port 1194).\n' "$domain"
         printf '# 4. Keep this file private — it is your personal login. Do not share it.\n'
         printf '#\n'
-    } > "$out" || { echo "Failed to write $out." >&2; [[ -n "$tmpdir" ]] && rm -rf "$tmpdir"; return 1; }
+    } >"$out" || {
+        echo "Failed to write $out." >&2
+        [[ -n "$tmpdir" ]] && rm -rf "$tmpdir"
+        return 1
+    }
 
     # Base config: the template when present, otherwise a minimal
     # client config matching server.conf (UDP 1194, AES-256-GCM,
     # SHA256, tls-auth key-direction 1).
     if [[ -f "$OVPN_TEMPLATE" ]]; then
-        grep -v '^[[:space:]]*remote[[:space:]]' "$OVPN_TEMPLATE" >> "$out" \
-            || { echo "Failed to write $out." >&2; [[ -n "$tmpdir" ]] && rm -rf "$tmpdir"; return 1; }
+        grep -v '^[[:space:]]*remote[[:space:]]' "$OVPN_TEMPLATE" >>"$out" ||
+            {
+                echo "Failed to write $out." >&2
+                [[ -n "$tmpdir" ]] && rm -rf "$tmpdir"
+                return 1
+            }
     else
-        cat >> "$out" <<EOF
+        cat >>"$out" <<EOF
 client
 dev tun
 proto udp
@@ -217,7 +288,7 @@ key-direction 1
 verb 3
 EOF
     fi
-    printf 'remote %s 1194\n' "$domain" >> "$out"
+    printf 'remote %s 1194\n' "$domain" >>"$out"
 
     {
         printf '<ca>\n'
@@ -232,7 +303,11 @@ EOF
         printf '<tls-auth>\n'
         cat "$ta_key"
         printf '</tls-auth>\n'
-    } >> "$out" || { echo "Failed to write $out." >&2; [[ -n "$tmpdir" ]] && rm -rf "$tmpdir"; return 1; }
+    } >>"$out" || {
+        echo "Failed to write $out." >&2
+        [[ -n "$tmpdir" ]] && rm -rf "$tmpdir"
+        return 1
+    }
     chmod 600 "$out"
 
     # Verify the finished bundle before anyone reports success: it
@@ -253,12 +328,18 @@ EOF
 ovpn_revoke_certificate() {
     local user="$1" state
     valid_username "$user" || return 1
-    [[ -r "$OVPN_PKI/index.txt" ]] || { echo "OpenVPN PKI index is missing." >&2; return 1; }
+    [[ -r "$OVPN_PKI/index.txt" ]] || {
+        echo "OpenVPN PKI index is missing." >&2
+        return 1
+    }
     state=$(awk -F '\t' -v subject="/CN=$user" '$6 == subject {print $1}' "$OVPN_PKI/index.txt") || return 1
     [[ "$state" != R ]] || return 0
     if [[ "$state" == V || "$state" == E ]] || ovpn_cert_exists "$user"; then
-        (cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch revoke "$user" >/dev/null 2>&1) \
-            || { echo "Failed to revoke $user; account metadata was retained." >&2; return 1; }
+        (cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch revoke "$user" >/dev/null 2>&1) ||
+            {
+                echo "Failed to revoke $user; account metadata was retained." >&2
+                return 1
+            }
     fi
 }
 
@@ -279,15 +360,24 @@ ovpn_revoke() {
     # option set both via environment and --batch as an "Option
     # conflict" (same rule as install/openvpn.sh).
     ovpn_revoke_certificate "$user" || return 1
-    ./easyrsa --batch gen-crl >/dev/null 2>&1 \
-        || { echo "Failed to regenerate the CRL." >&2; return 1; }
-    [[ -f "$OVPN_PKI/crl.pem" ]] || { echo "CRL not found after gen-crl." >&2; return 1; }
-    cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" \
-        || { echo "Failed to install the CRL." >&2; return 1; }
+    ./easyrsa --batch gen-crl >/dev/null 2>&1 ||
+        {
+            echo "Failed to regenerate the CRL." >&2
+            return 1
+        }
+    [[ -f "$OVPN_PKI/crl.pem" ]] || {
+        echo "CRL not found after gen-crl." >&2
+        return 1
+    }
+    cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" ||
+        {
+            echo "Failed to install the CRL." >&2
+            return 1
+        }
     chmod 644 "$OVPN_SERVER_DIR/crl.pem" || return 1
     # Revocation only bites when the server checks the CRL.
     if ! grep -q '^crl-verify' "$OVPN_SERVER_DIR/server.conf" 2>/dev/null; then
-        printf 'crl-verify crl.pem\n' >> "$OVPN_SERVER_DIR/server.conf" || return 1
+        printf 'crl-verify crl.pem\n' >>"$OVPN_SERVER_DIR/server.conf" || return 1
     fi
     ovpn_restart || {
         echo "OpenVPN failed to restart after revocation — check 'systemctl status openvpn-server@server'." >&2
@@ -303,19 +393,28 @@ ovpn_revoke() {
 # A retry still rebuilds/publishes the CRL after a previous partial failure.
 ovpn_revoke_batch() {
     local user=""
-    (( $# > 0 )) || return 0
+    (($# > 0)) || return 0
     for user in "$@"; do
         ovpn_revoke_certificate "$user" || return 1
     done
     # Retry CRL publication even after a previous attempt revoked every cert.
-    ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch gen-crl >/dev/null 2>&1 ) \
-        || { echo "Failed to regenerate the CRL." >&2; return 1; }
-    [[ -f "$OVPN_PKI/crl.pem" ]] || { echo "CRL not found after gen-crl." >&2; return 1; }
-    cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" \
-        || { echo "Failed to install the CRL." >&2; return 1; }
+    (cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch gen-crl >/dev/null 2>&1) ||
+        {
+            echo "Failed to regenerate the CRL." >&2
+            return 1
+        }
+    [[ -f "$OVPN_PKI/crl.pem" ]] || {
+        echo "CRL not found after gen-crl." >&2
+        return 1
+    }
+    cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" ||
+        {
+            echo "Failed to install the CRL." >&2
+            return 1
+        }
     chmod 644 "$OVPN_SERVER_DIR/crl.pem" || return 1
     if ! grep -q '^crl-verify' "$OVPN_SERVER_DIR/server.conf" 2>/dev/null; then
-        printf 'crl-verify crl.pem\n' >> "$OVPN_SERVER_DIR/server.conf" || return 1
+        printf 'crl-verify crl.pem\n' >>"$OVPN_SERVER_DIR/server.conf" || return 1
     fi
     ovpn_restart || {
         echo "OpenVPN failed to restart after revocation — check 'systemctl status openvpn-server@server'." >&2
@@ -353,7 +452,10 @@ ovpn_repair_pki() {
         echo "Install the OpenVPN module first (setup.sh) or run: apt install openvpn easy-rsa" >&2
         return 1
     }
-    command -v openssl >/dev/null 2>&1 || { echo "openssl is not installed — cannot build a PKI." >&2; return 1; }
+    command -v openssl >/dev/null 2>&1 || {
+        echo "openssl is not installed — cannot build a PKI." >&2
+        return 1
+    }
 
     if [[ -f "$OVPN_SERVER_DIR/ca.crt" ]] || [[ -n "$(ls "$_users_dir"/*.json 2>/dev/null)" ]]; then
         echo "WARNING: rebuilding the PKI creates a NEW certificate authority." >&2
@@ -363,42 +465,63 @@ ovpn_repair_pki() {
     fi
 
     mkdir -p "$OVPN_SERVER_DIR"
-    cd "$OVPN_EASYRSA_DIR" || { echo "Cannot enter $OVPN_EASYRSA_DIR." >&2; return 1; }
+    cd "$OVPN_EASYRSA_DIR" || {
+        echo "Cannot enter $OVPN_EASYRSA_DIR." >&2
+        return 1
+    }
     [[ -f vars ]] || cp vars.example vars 2>/dev/null || true
     # NOTE: do NOT export EASYRSA_BATCH — easy-rsa 3.1.7 treats an
     # option set both via environment and --batch as an "Option
     # conflict" (same rule as install/openvpn.sh). --batch on
     # init-pki: a bare init-pki PROMPTS when a pki/ dir already
     # exists and hangs waiting for 'yes'; --batch wipes it.
-    ./easyrsa --batch init-pki >/dev/null 2>&1 || { echo "Failed to initialise the PKI." >&2; return 1; }
-    ./easyrsa --batch build-ca nopass >/dev/null 2>&1 \
-        || { echo "Failed to build the OpenVPN CA." >&2; return 1; }
-    ./easyrsa --batch build-server-full server nopass >/dev/null 2>&1 \
-        || { echo "Failed to build the OpenVPN server certificate." >&2; return 1; }
+    ./easyrsa --batch init-pki >/dev/null 2>&1 || {
+        echo "Failed to initialise the PKI." >&2
+        return 1
+    }
+    ./easyrsa --batch build-ca nopass >/dev/null 2>&1 ||
+        {
+            echo "Failed to build the OpenVPN CA." >&2
+            return 1
+        }
+    ./easyrsa --batch build-server-full server nopass >/dev/null 2>&1 ||
+        {
+            echo "Failed to build the OpenVPN server certificate." >&2
+            return 1
+        }
     chmod 700 pki/private 2>/dev/null || true
     if [[ -f "$OVPN_SERVER_DIR/dh.pem" ]]; then
         cp -f "$OVPN_SERVER_DIR/dh.pem" pki/dh.pem 2>/dev/null || true
     fi
     if [[ ! -f pki/dh.pem ]]; then
         echo "Generating DH parameters (this takes a few minutes)..."
-        ./easyrsa --batch gen-dh >/dev/null 2>&1 \
-            || { echo "DH parameters generation failed." >&2; return 1; }
+        ./easyrsa --batch gen-dh >/dev/null 2>&1 ||
+            {
+                echo "DH parameters generation failed." >&2
+                return 1
+            }
     fi
     if [[ -f "$OVPN_SERVER_DIR/ta.key" ]]; then
         cp -f "$OVPN_SERVER_DIR/ta.key" ta.key 2>/dev/null || true
     fi
     if [[ ! -f ta.key ]]; then
         if command -v openvpn >/dev/null 2>&1; then
-            openvpn --genkey secret ta.key >/dev/null 2>&1 \
-                || { echo "TLS-auth key generation failed." >&2; return 1; }
+            openvpn --genkey secret ta.key >/dev/null 2>&1 ||
+                {
+                    echo "TLS-auth key generation failed." >&2
+                    return 1
+                }
         else
             echo "openvpn is not installed — cannot generate the tls-auth key." >&2
             return 1
         fi
     fi
     cp pki/ca.crt pki/issued/server.crt pki/private/server.key \
-       pki/dh.pem ta.key "$OVPN_SERVER_DIR/" 2>/dev/null \
-        || { echo "Failed to copy OpenVPN certificates." >&2; return 1; }
+        pki/dh.pem ta.key "$OVPN_SERVER_DIR/" 2>/dev/null ||
+        {
+            echo "Failed to copy OpenVPN certificates." >&2
+            return 1
+        }
     chmod 644 "$OVPN_SERVER_DIR/ca.crt" "$OVPN_SERVER_DIR/server.crt" "$OVPN_SERVER_DIR/dh.pem"
     chmod 600 "$OVPN_SERVER_DIR/server.key" "$OVPN_SERVER_DIR/ta.key"
     # v2.52: the old CA's CRL is still in the server dir and
@@ -406,18 +529,28 @@ ovpn_repair_pki() {
     # verification against the old CA's CRL, so the restart succeeds
     # while every client connection is rejected. Generate a fresh
     # (empty) CRL for the NEW CA and install it, like ovpn_revoke.
-    ( cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch gen-crl >/dev/null 2>&1 ) \
-        || { echo "Failed to generate a CRL for the new CA." >&2; return 1; }
-    [[ -f "$OVPN_PKI/crl.pem" ]] || { echo "CRL not found after gen-crl." >&2; return 1; }
-    cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" \
-        || { echo "Failed to install the CRL." >&2; return 1; }
+    (cd "$OVPN_EASYRSA_DIR" && ./easyrsa --batch gen-crl >/dev/null 2>&1) ||
+        {
+            echo "Failed to generate a CRL for the new CA." >&2
+            return 1
+        }
+    [[ -f "$OVPN_PKI/crl.pem" ]] || {
+        echo "CRL not found after gen-crl." >&2
+        return 1
+    }
+    cp -f "$OVPN_PKI/crl.pem" "$OVPN_SERVER_DIR/crl.pem" ||
+        {
+            echo "Failed to install the CRL." >&2
+            return 1
+        }
     chmod 644 "$OVPN_SERVER_DIR/crl.pem" || return 1
     # The client template may be gone too — recreate it from the
     # current domain so new accounts get a working remote line.
     if [[ ! -f "$OVPN_TEMPLATE" ]]; then
         mkdir -p "$(dirname "$OVPN_TEMPLATE")"
-        _d=$(ovpn_domain); [[ -n "$_d" ]] || _d="autovpn-pro"
-        cat > "$OVPN_TEMPLATE" <<EOF
+        _d=$(ovpn_domain)
+        [[ -n "$_d" ]] || _d="autovpn-pro"
+        cat >"$OVPN_TEMPLATE" <<EOF
 client
 dev tun
 proto udp

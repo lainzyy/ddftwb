@@ -158,7 +158,8 @@ class NativeGatewayTests(unittest.TestCase):
         stconf = cls.work / "stunnel.conf"
         # Extract the installer's real config, then change only paths and ports.
         source = (ROOT / "install/stunnel.sh").read_text()
-        config = re.search(r"cat > /etc/stunnel/stunnel\.conf <<EOF[^\n]*\n(.*?)\nEOF", source, re.S).group(1)
+        # shfmt canonicalises "cat > /path" to "cat >/path", so allow no space.
+        config = re.search(r"cat >+\s*/etc/stunnel/stunnel\.conf <<EOF[^\n]*\n(.*?)\nEOF", source, re.S).group(1)
         config = config.replace("/etc/xray/", str(cls.root / "etc/xray") + "/")
         config = re.sub(r"(?m)^pid =.*$", "pid = " + str(cls.work / "stunnel.pid"), config)
         stconf.write_text("foreground = yes\n" + cls.remap(config) + "\n")
@@ -438,7 +439,9 @@ class NativeGatewayTests(unittest.TestCase):
     def test_tunnel_survives_more_than_sixty_seconds_idle(self):
         with self.tls() as client:
             client.sendall(b"GET /vmess HTTP/1.1\r\nHost: gate.invalid\r\nUpgrade: websocket\r\n\r\n")
-            self.assertIn(b"101 Switching Protocols", client.recv(65536))
+            response = client.recv(65536)
+            if b"101 Switching Protocols" not in response:
+                self.fail(repr(response) + "\n" + (self.work / "nginx-error.log").read_text(errors="replace")[-2500:])
             time.sleep(65)
             client.sendall(b"after-sixty-seconds")
             self.assertEqual(client.recv(65536), b"after-sixty-seconds")

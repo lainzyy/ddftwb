@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - openvpn/list-openvpn.sh
 #  Lists OpenVPN users from their records in
@@ -9,10 +11,16 @@
 #  Telegram: @PacketBreaker
 # ==========================================================
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,7 +50,7 @@ else
             status="$status / ONLINE"
         fi
         printf '  %-24s %-12s %s\n' "$u" "${exp:-unlimited}" "$status"
-    done <<< "$(printf '%s\n' "${users[@]}")"
+    done <<<"$(printf '%s\n' "${users[@]}")"
 fi
 echo "----------------------------------------"
 echo ""
@@ -57,7 +65,8 @@ if [[ -d "$OVPN_PKI/issued" ]]; then
         [[ "$crt" == "server" ]] && continue
         [[ -f "$USERS_DIR/$crt.json" ]] && continue
         orphans+=("$crt")
-    done < <(ls "$OVPN_PKI/issued" 2>/dev/null | sed 's/\.crt$//' | sort -u)
+    done < <(find "$OVPN_PKI/issued" -maxdepth 1 -type f -name '*.crt' -printf '%f\n' 2>/dev/null |
+        sed 's/\.crt$//' | sort -u)
 fi
 if [[ ${#orphans[@]} -gt 0 ]]; then
     echo "Certificates in the PKI with NO user record (orphaned — can still connect):"

@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - dnsboost/rollback.sh
 #  One-command rollback: DNS Boost off, old SlowDNS tunnel back
@@ -16,7 +18,10 @@
 # ==========================================================
 set -u
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 
 echo "Rolling back DNS Boost — old SlowDNS tunnel only..."
@@ -40,8 +45,8 @@ fi
 
 # The REDIRECT must still be there (it was never removed), but
 # re-assert it so a half-done uninstall cannot leave port 53 dead.
-iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || \
-iptables -t nat -I PREROUTING 1 -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null ||
+    iptables -t nat -I PREROUTING 1 -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 systemctl daemon-reload 2>/dev/null || true
@@ -50,8 +55,8 @@ systemctl restart slowdns 2>/dev/null || true
 echo ""
 # Verify the actual end state, not just the unit: slowdns must be
 # listening on UDP 5300, or the old path is not restored.
-if systemctl is-active --quiet slowdns 2>/dev/null \
-    && ss -uln 2>/dev/null | grep -q ':5300 '; then
+if systemctl is-active --quiet slowdns 2>/dev/null &&
+    ss -uln 2>/dev/null | grep -q ':5300 '; then
     echo "Rollback done: slowdns is ACTIVE on UDP 5300 (old path restored)."
 else
     echo "WARNING: slowdns is not active on UDP 5300 — check 'systemctl status slowdns' and 'ss -uln'."

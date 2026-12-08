@@ -1,11 +1,19 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - SSH menu (same layout as AutoscriptXRAY, all items working).
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,54 +34,68 @@ theme_item "10" "Edit SSH Account"
 theme_item "x" "Back to main menu"
 theme_footer
 
-read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" x
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" x || exit 0
 
 case $x in
-1) clear; bash "$DIR/addssh.sh" ;;
-2) clear; bash "$DIR/trialssh.sh" ;;
-3) clear; bash "$DIR/renewssh.sh" ;;
-4) clear; bash "$DIR/delssh.sh" ;;
-5) clear; bash "$DIR/checkssh.sh" ;;
-6) clear; bash "$DIR/listssh.sh" ;;
-7) clear; bash "$DIR/del-expired.sh" ;;
-8)
-clear
-systemctl status ssh --no-pager
-echo ""
-systemctl status dropbear --no-pager
-echo ""
-systemctl status dropbear-ws --no-pager
-echo ""
-systemctl status stunnel-ws --no-pager
-echo ""
-systemctl status udp-custom --no-pager
-echo ""
-systemctl status udpgw --no-pager
-pause
-exec m-ssh
-;;
-9)
-clear
-systemctl restart ssh dropbear dropbear-ws stunnel-ws udp-custom udpgw 2>/dev/null
-echo ""
-_failed=""
-for _s in ssh dropbear dropbear-ws stunnel-ws udp-custom udpgw; do
-    systemctl is-active --quiet "$_s" 2>/dev/null || _failed="$_failed $_s"
-done
-if [[ -n "$_failed" ]]; then
-    theme_err "These SSH services are not active after restart:${_failed} — check 'systemctl status <service>'."
-else
-    theme_ok "All SSH services restarted."
-fi
-echo ""
-pause
-exec m-ssh
-;;
-10) clear; bash "$DIR/editssh.sh" ;;
-x) exec menu ;;
-*)
-echo "Invalid option!"
-sleep 1
-exec m-ssh
-;;
+    1)
+        clear
+        bash "$DIR/addssh.sh"
+        ;;
+    2)
+        clear
+        bash "$DIR/trialssh.sh"
+        ;;
+    3)
+        clear
+        bash "$DIR/renewssh.sh"
+        ;;
+    4)
+        clear
+        bash "$DIR/delssh.sh"
+        ;;
+    5)
+        clear
+        bash "$DIR/checkssh.sh"
+        ;;
+    6)
+        clear
+        bash "$DIR/listssh.sh"
+        ;;
+    7)
+        clear
+        bash "$DIR/del-expired.sh"
+        ;;
+    8)
+        clear
+        systemctl status ssh --no-pager
+        echo ""
+        systemctl status dropbear --no-pager
+        echo ""
+        systemctl status dropbear-ws --no-pager
+        echo ""
+        systemctl status stunnel-ws --no-pager
+        echo ""
+        systemctl status udp-custom --no-pager
+        echo ""
+        systemctl status udpgw --no-pager
+        pause
+        exec bash "$0"
+        ;;
+    9)
+        clear
+        menu_restart_services ssh dropbear dropbear-ws stunnel-ws udp-custom udpgw
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    10)
+        clear
+        bash "$DIR/editssh.sh"
+        ;;
+    x) exec menu ;;
+    *)
+        echo "Invalid option!"
+        sleep 1
+        exec bash "$0"
+        ;;
 esac

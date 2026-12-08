@@ -5,7 +5,10 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/tools/config-rebuild.sh"
 DB=/etc/mieru/users.db
-command -v mita >/dev/null 2>&1 || { echo "ERROR: mita is not installed." >&2; exit 1; }
+command -v mita >/dev/null 2>&1 || {
+    echo "ERROR: mita is not installed." >&2
+    exit 1
+}
 mkdir -p /etc/mieru || exit 1
 touch "$DB" || exit 1
 config_rebuild_begin "${MITA_CONFIG_FILE:-${MITA_CONFIG_JSON_FILE:-/etc/mita/server.conf.pb}}" mita tcp 9443 || exit 1
@@ -19,13 +22,16 @@ if [[ "$USERS_JSON" == '[]' ]]; then
 fi
 BASE="$_REBUILD_STAGE/base.json"
 if [[ -s "$_REBUILD_LIVE" ]]; then
-    mita describe config > "$BASE" || exit 1
+    mita describe config >"$BASE" || exit 1
     jq -e 'type == "object" and (.portBindings | type == "array")' "$BASE" >/dev/null || exit 1
 else
-    printf '%s\n' '{"portBindings":[{"port":9443,"protocol":"TCP"}],"loggingLevel":"INFO"}' > "$BASE" || exit 1
+    printf '%s\n' '{"portBindings":[{"port":9443,"protocol":"TCP"}],"loggingLevel":"INFO"}' >"$BASE" || exit 1
 fi
-jq --argjson users "$USERS_JSON" '.users = $users' "$BASE" > "$_REBUILD_STAGE/candidate" || exit 1
-[[ $# == 0 || ( $# == 1 && "$1" == --no-restart ) ]] || { echo "ERROR: unsupported rebuild arguments." >&2; exit 1; }
+jq --argjson users "$USERS_JSON" '.users = $users' "$BASE" >"$_REBUILD_STAGE/candidate" || exit 1
+[[ $# == 0 || ($# == 1 && "$1" == --no-restart) ]] || {
+    echo "ERROR: unsupported rebuild arguments." >&2
+    exit 1
+}
 _REBUILD_PROMOTED=1
 mita replace config "$_REBUILD_STAGE/candidate" || exit 1
 chown mita:mita "$_REBUILD_LIVE" && chmod 640 "$_REBUILD_LIVE" || exit 1

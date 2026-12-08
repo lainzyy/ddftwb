@@ -27,23 +27,26 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 
-[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    err "Run as root."
+    exit 1
+}
 
 step "Opening mKCP + XHTTP-H3 ports (UDP 16491/16492/16493)..."
 for _p in 16491 16492 16493; do
     iptables -t nat -D PREROUTING -p udp --dport "$_p" -j ACCEPT 2>/dev/null || true
-    iptables -t nat -C PREROUTING -p udp --dport "$_p" -j ACCEPT 2>/dev/null || \
-    iptables -t nat -I PREROUTING 1 -p udp --dport "$_p" -j ACCEPT 2>/dev/null || true
+    iptables -t nat -C PREROUTING -p udp --dport "$_p" -j ACCEPT 2>/dev/null ||
+        iptables -t nat -I PREROUTING 1 -p udp --dport "$_p" -j ACCEPT 2>/dev/null || true
 done
 netfilter-persistent save >/dev/null 2>&1 || true
 
 # UDP buffer tuning (mKCP benefits from large buffers; same as Hysteria2).
 sysctl -w net.core.rmem_max=16777216 >/dev/null 2>&1 || true
 sysctl -w net.core.wmem_max=16777216 >/dev/null 2>&1 || true
-grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.core.rmem_max=16777216" >> /etc/sysctl.conf
-grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.core.wmem_max=16777216" >> /etc/sysctl.conf
+grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.core.rmem_max=16777216" >>/etc/sysctl.conf
+grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.core.wmem_max=16777216" >>/etc/sysctl.conf
 sysctl -p >/dev/null 2>&1 || true
 
 # Verify the inbounds are actually listening — the ACCEPT rules above

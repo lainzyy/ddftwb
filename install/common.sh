@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - install/common.sh
 #  Shared helpers for every installer module.
@@ -10,7 +12,9 @@ COPYRIGHT_LINE="2026//ddftwb"
 # Ubuntu 22.04+ ships needrestart, which opens a TUI dialog after apt and hangs an
 # unattended install. Make it automatic / silent.
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1 UCF_FORCE_CONFFOLD=1
+# shellcheck disable=SC2034  # read by setup.sh after sourcing this file.
 REPO_URL="https://github.com/PacketBreaker/AutoVPN-Pro"
+# shellcheck disable=SC2034
 REPO_DIR="/root/AutoVPN-Pro"
 
 # ---------- logging (all installer chatter goes to stderr) ----------
@@ -20,9 +24,9 @@ REPO_DIR="/root/AutoVPN-Pro"
 # helper below logs to stderr only, and setup_domain prints the domain
 # as its ONLY stdout output.
 step() { printf '\033[1;38;5;99m[STEP]\033[0m %s\n' "$*" >&2; }
-ok()   { printf '\033[1;38;5;48m[ OK ]\033[0m %s\n' "$*" >&2; }
+ok() { printf '\033[1;38;5;48m[ OK ]\033[0m %s\n' "$*" >&2; }
 warn() { printf '\033[1;38;5;220m[WARN]\033[0m %s\n' "$*" >&2; }
-err()  { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
+err() { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 
 # ---------- live progress UI ----------
 # run_with_progress LABEL CMD... — runs a long command (apt, git clone,
@@ -56,7 +60,8 @@ err()  { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 INSTALL_LOG="${INSTALL_LOG:-/root/log-install.txt}"
 AUTOVPN_APT_TIMEOUT="${AUTOVPN_APT_TIMEOUT:-900}"
 _run_with_progress_once() {
-    local label="$1"; shift
+    local label="$1"
+    shift
     local tmp start rc cmd_timeout=0
     tmp="$(mktemp)"
     start=$(date +%s)
@@ -67,12 +72,12 @@ _run_with_progress_once() {
         # v2.48: dpkg gets the same bound as apt — a direct dpkg -i
         # (Mieru, SSH) could stall forever on a broken package the
         # same way apt used to.
-        case "${1:-}" in apt|apt-get|dpkg) cmd_timeout="$AUTOVPN_APT_TIMEOUT" ;; esac
+        case "${1:-}" in apt | apt-get | dpkg) cmd_timeout="$AUTOVPN_APT_TIMEOUT" ;; esac
     fi
     # Never let a package prompt hang the install: iptables-persistent
     # (and others) ask via debconf, and with the output hidden the
     # user could neither see nor answer the question.
-    case "${1:-}" in apt|apt-get|dpkg) export DEBIAN_FRONTEND=noninteractive ;; esac
+    case "${1:-}" in apt | apt-get | dpkg) export DEBIAN_FRONTEND=noninteractive ;; esac
     step "$label..."
     if [[ -t 2 ]]; then
         # Interactive: stream the command's real output live and tee
@@ -80,26 +85,26 @@ _run_with_progress_once() {
         # code (tee's is PIPESTATUS[1]). stdin is /dev/null (see the
         # v2.42 note in the header comment): a background process
         # that reads from the terminal gets SIGTTIN and stops.
-        if (( cmd_timeout > 0 )); then
-            timeout "$cmd_timeout" "$@" < /dev/null 2>&1 | tee "$tmp" >&2
+        if ((cmd_timeout > 0)); then
+            timeout "$cmd_timeout" "$@" </dev/null 2>&1 | tee "$tmp" >&2
             rc=${PIPESTATUS[0]}
         else
-            "$@" < /dev/null 2>&1 | tee "$tmp" >&2
+            "$@" </dev/null 2>&1 | tee "$tmp" >&2
             rc=${PIPESTATUS[0]}
         fi
     else
         # Non-tty (piped / nohup): run quietly to the temp log.
-        if (( cmd_timeout > 0 )); then
-            timeout "$cmd_timeout" "$@" < /dev/null >"$tmp" 2>&1
+        if ((cmd_timeout > 0)); then
+            timeout "$cmd_timeout" "$@" </dev/null >"$tmp" 2>&1
         else
-            "$@" < /dev/null >"$tmp" 2>&1
+            "$@" </dev/null >"$tmp" 2>&1
         fi
         rc=$?
     fi
-    local elapsed=$(( $(date +%s) - start ))
-    if (( rc == 0 )); then
+    local elapsed=$(($(date +%s) - start))
+    if ((rc == 0)); then
         printf '\033[1;38;5;48m✔ %s (%ss)\033[0m\n' "$label" "$elapsed" >&2
-    elif (( rc == 124 )); then
+    elif ((rc == 124)); then
         # 124 is `timeout`'s exit code: the command was still running
         # when the limit hit, so it was stopped. Say so plainly —
         # without this the line below just reads "failed" and the
@@ -109,7 +114,10 @@ _run_with_progress_once() {
     else
         printf '\033[1;38;5;203m✗ %s failed after %ss (see %s)\033[0m\n' "$label" "$elapsed" "$INSTALL_LOG" >&2
     fi
-    { printf '\n===== %s =====\n' "$label"; cat "$tmp"; } >> "$INSTALL_LOG" 2>/dev/null || true
+    {
+        printf '\n===== %s =====\n' "$label"
+        cat "$tmp"
+    } >>"$INSTALL_LOG" 2>/dev/null || true
     rm -f "$tmp"
     return "$rc"
 }
@@ -124,42 +132,50 @@ _run_with_progress_once() {
 #     abort the whole transaction, e.g. resolvconf / libtomcrypt1 on newer
 #     releases, and with it every package in the same command).
 run_with_progress() {
-    local label="$1"; shift
+    local label="$1"
+    shift
     local is_apt=0 rc a
     local -a pkgs=() failed=() skipped=()
-    case "${1:-}" in apt|apt-get|dpkg) is_apt=1 ;; esac
-    if (( is_apt == 0 )); then
+    case "${1:-}" in apt | apt-get | dpkg) is_apt=1 ;; esac
+    if ((is_apt == 0)); then
         _run_with_progress_once "$label" "$@"
         return $?
     fi
     apt_wait_lock || true
-    _run_with_progress_once "$label" "$@"; rc=$?
-    (( rc == 0 )) && return 0
+    _run_with_progress_once "$label" "$@"
+    rc=$?
+    ((rc == 0)) && return 0
     if [[ "${1:-}" != dpkg && "${2:-}" == update ]]; then
         if fix_apt_sources; then
-            _run_with_progress_once "$label (archive mirror)" "$@"; rc=$?
+            _run_with_progress_once "$label (archive mirror)" "$@"
+            rc=$?
         fi
-        if (( rc != 0 )); then
+        if ((rc != 0)); then
             sleep 5
-            _run_with_progress_once "$label (retry)" "$@"; rc=$?
+            _run_with_progress_once "$label (retry)" "$@"
+            rc=$?
         fi
         return $rc
     fi
     warn "$label failed — repairing dpkg/apt and retrying..."
     repair_environment
-    _run_with_progress_once "$label (retry)" "$@"; rc=$?
-    (( rc == 0 )) && return 0
+    _run_with_progress_once "$label (retry)" "$@"
+    rc=$?
+    ((rc == 0)) && return 0
     if [[ "${1:-}" != dpkg && "${2:-}" == install ]]; then
         for a in "${@:3}"; do [[ "$a" == -* ]] || pkgs+=("$a"); done
-        if (( ${#pkgs[@]} > 1 )); then
+        if ((${#pkgs[@]} > 1)); then
             warn "Installing the packages one by one to isolate the failure..."
             for a in "${pkgs[@]}"; do
-                if ! pkg_has_candidate "$a"; then skipped+=("$a"); continue; fi
+                if ! pkg_has_candidate "$a"; then
+                    skipped+=("$a")
+                    continue
+                fi
                 apt_wait_lock || true
                 _run_with_progress_once "  $a" "$1" install -y "$a" || failed+=("$a")
             done
-            (( ${#skipped[@]} )) && warn "Not available on this OS release (skipped): ${skipped[*]}"
-            if (( ${#failed[@]} == 0 )); then return 0; fi
+            ((${#skipped[@]})) && warn "Not available on this OS release (skipped): ${skipped[*]}"
+            if ((${#failed[@]} == 0)); then return 0; fi
             warn "Could not install: ${failed[*]}"
         fi
     fi
@@ -175,8 +191,11 @@ verify_copyright() {
     [[ -f "$f" ]] || return 0
     if ! grep -qF "$COPYRIGHT_LINE" "$f" 2>/dev/null; then
         warn "Copyright notice missing or altered in $f — restoring it."
-        { printf '# %s\n' "$COPYRIGHT_LINE"; cat "$f"; } > "$f.tmp" \
-            && mv "$f.tmp" "$f"
+        {
+            printf '# %s\n' "$COPYRIGHT_LINE"
+            cat "$f"
+        } >"$f.tmp" &&
+            mv "$f.tmp" "$f"
     fi
 }
 
@@ -196,7 +215,7 @@ xray_merge_clients() {
                 )
             else . end
         )
-    ' "$1" > "$3"
+    ' "$1" >"$3"
 }
 
 # ---------- architecture ----------
@@ -209,16 +228,29 @@ detect_arch() {
     local deb="" m
     command -v dpkg >/dev/null 2>&1 && deb="$(dpkg --print-architecture 2>/dev/null)"
     case "$deb" in
-        amd64) echo "amd64"; return 0 ;;
-        arm64) echo "arm64"; return 0 ;;
-        armhf) echo "armv7"; return 0 ;;
+        amd64)
+            echo "amd64"
+            return 0
+            ;;
+        arm64)
+            echo "arm64"
+            return 0
+            ;;
+        armhf)
+            echo "armv7"
+            return 0
+            ;;
     esac
     m="$(uname -m)"
     case "$m" in
-        x86_64|amd64)            echo "amd64" ;;
-        aarch64|arm64)           echo "arm64" ;;
-        armv7*|armv8l|armhf)     echo "armv7" ;;
-        *) err "Unsupported architecture: $m (supported: x86_64, aarch64, armv7)."; echo "unknown"; return 1 ;;
+        x86_64 | amd64) echo "amd64" ;;
+        aarch64 | arm64) echo "arm64" ;;
+        armv7* | armv8l | armhf) echo "armv7" ;;
+        *)
+            err "Unsupported architecture: $m (supported: x86_64, aarch64, armv7)."
+            echo "unknown"
+            return 1
+            ;;
     esac
 }
 
@@ -267,14 +299,14 @@ print_ports_warning() {
 # valid_domain DOMAIN -> 0 when it is a plausible FQDN (same shape as
 # the Web UI regex in webui/app.py edit_domain()). v2.48.
 valid_domain() {
-    (( ${#1} <= 253 )) && [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]]
+    ((${#1} <= 253)) && [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]]
 }
 
 # normalize_domain STR -> lower-case host: trims outer spaces, http(s)://, paths, ports
 # and a trailing dot (users paste URLs and mixed-case names; valid_domain is
 # strictly lower-case).
 normalize_domain() {
-    printf '%s' "$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | tr 'A-Z' 'a-z' | sed -E 's#^https?://##; s#/.*$##; s#:[0-9]+$##; s#\.$##'
+    printf '%s' "$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | tr '[:upper:]' '[:lower:]' | sed -E 's#^https?://##; s#/.*$##; s#:[0-9]+$##; s#\.$##'
 }
 
 save_main_domain() (
@@ -285,9 +317,12 @@ save_main_domain() (
     # transaction and restores earlier aliases if a later write fails.
     installer_begin "" /root/domain /etc/xray/domain /etc/v2ray/domain /root/scdomain || return 1
     for path in /root/domain /etc/xray/domain /etc/v2ray/domain; do
-        printf '%s\n' "$domain" > "$path" || { err "Could not save the domain to $path."; return 1; }
+        printf '%s\n' "$domain" >"$path" || {
+            err "Could not save the domain to $path."
+            return 1
+        }
     done
-    [[ -s /root/scdomain ]] || printf '%s\n' "$domain" > /root/scdomain
+    [[ -s /root/scdomain ]] || printf '%s\n' "$domain" >/root/scdomain
 )
 
 # setup_domain -> prints ONLY the domain on stdout; all logs to stderr.
@@ -296,8 +331,12 @@ setup_domain() {
     local domain=""
     if [[ -s /root/domain ]]; then
         domain=$(normalize_domain "$(cat /root/domain)")
-        if valid_domain "$domain"; then step "Using saved domain: $domain";
-        else warn "Ignoring an invalid saved main domain."; domain=""; fi
+        if valid_domain "$domain"; then
+            step "Using saved domain: $domain"
+        else
+            warn "Ignoring an invalid saved main domain."
+            domain=""
+        fi
     fi
     while ! valid_domain "$domain"; do
         # read fails (non-zero) on EOF — with no terminal that means
@@ -344,7 +383,10 @@ setup_slowdns_domain() {
         while ! valid_domain "$ns"; do
             input=""
             if ! read -rp "SlowDNS NS domain${def:+ [$def]}: " input >&2; then
-                [[ -n "$def" ]] || { err "No valid SlowDNS domain and stdin is closed."; return 1; }
+                [[ -n "$def" ]] || {
+                    err "No valid SlowDNS domain and stdin is closed."
+                    return 1
+                }
                 ns="$def"
             else
                 ns=$(normalize_domain "${input:-$def}")
@@ -358,9 +400,10 @@ setup_slowdns_domain() {
         printf '# %s\n' "$COPYRIGHT_LINE"
         [[ ! -f /etc/vpn/slowdns.conf ]] || grep -vE '^(NS_DOMAIN=|# 2026//ddftwb$)' /etc/vpn/slowdns.conf
         printf 'NS_DOMAIN="%s"\n' "$ns"
-    } > "$candidate"
+    } >"$candidate"
     if ! chmod 600 "$candidate" || ! mv -f "$candidate" /etc/vpn/slowdns.conf; then
-        rm -f "$candidate"; return 1
+        rm -f "$candidate"
+        return 1
     fi
     printf '%s\n' "$ns"
 }
@@ -373,8 +416,14 @@ ask_yes_no() {
         read -rp "$prompt " answer >&2 || answer="$default"
         answer="${answer,,}"
         case "${answer:-$default}" in
-            y|yes) printf 'y\n'; return 0 ;;
-            n|no) printf 'n\n'; return 0 ;;
+            y | yes)
+                printf 'y\n'
+                return 0
+                ;;
+            n | no)
+                printf 'n\n'
+                return 0
+                ;;
             *) err "Please answer yes or no." ;;
         esac
     done
@@ -386,9 +435,15 @@ gateway_lock() {
     local lock_file=/run/lock/autovpn-gateway.lock
     if [[ "${AUTOVPN_GATEWAY_LOCK_HELD:-0}" == 1 && -e /proc/$$/fd/8 && "$lock_file" -ef /proc/$$/fd/8 ]]; then return 0; fi
     mkdir -p "$(dirname "$lock_file")" || return 1
-    (umask 077; touch "$lock_file") || return 1
+    (
+        umask 077
+        touch "$lock_file"
+    ) || return 1
     exec 8>>"$lock_file" || return 1
-    flock -w 15 8 || { err "Another gateway/certificate update is running."; return 1; }
+    flock -w 15 8 || {
+        err "Another gateway/certificate update is running."
+        return 1
+    }
     export AUTOVPN_GATEWAY_LOCK_HELD=1
 }
 
@@ -411,24 +466,37 @@ configure_telegram() {
             input=""
             if ! read -rsp "Telegram bot token (empty to skip/cancel): " input; then
                 echo "" >&2
-                [[ -z "$input" ]] || { err "Token input was interrupted."; return 1; }
+                [[ -z "$input" ]] || {
+                    err "Token input was interrupted."
+                    return 1
+                }
             fi
             echo "" >&2
             if [[ -z "$input" ]]; then
                 if [[ "${AUTOVPN_TELEGRAM_RECONFIGURE:-0}" == 1 ]]; then
-                    err "Telegram settings cancelled; existing settings were retained."; return 1
+                    err "Telegram settings cancelled; existing settings were retained."
+                    return 1
                 fi
                 warn "Telegram is not configured. Set it later in Tools > Telegram Settings."
                 return 2
             fi
-            valid_telegram_token "$input" && { token="$input"; break; }
+            valid_telegram_token "$input" && {
+                token="$input"
+                break
+            }
             err "Invalid bot token format."
         done
         while true; do
             input=""
-            read -rp "Telegram chat ID${chat:+ (Enter to keep current)}: " input || { err "Chat ID input is closed; settings were not saved."; return 1; }
+            read -rp "Telegram chat ID${chat:+ (Enter to keep current)}: " input || {
+                err "Chat ID input is closed; settings were not saved."
+                return 1
+            }
             input="${input:-$chat}"
-            valid_telegram_chat "$input" && { chat="$input"; break; }
+            valid_telegram_chat "$input" && {
+                chat="$input"
+                break
+            }
             err "Chat ID must be a signed or unsigned integer."
         done
     fi
@@ -441,13 +509,15 @@ try:
 except Exception:
     valid = False
 sys.exit(0 if valid else 1)'; then
-        err "Telegram authentication failed; settings were not replaced."; return 1
+        err "Telegram authentication failed; settings were not replaced."
+        return 1
     fi
     mkdir -p /etc/vpn || return 1
     candidate=$(mktemp /etc/vpn/.telegram.XXXXXX) || return 1
-    if ! printf '# %s\nBOT_TOKEN=%s\nCHAT_ID=%s\n' "$COPYRIGHT_LINE" "$token" "$chat" > "$candidate" \
-        || ! chmod 600 "$candidate" || ! mv -f "$candidate" /etc/vpn/telegram.conf; then
-        rm -f "$candidate"; return 1
+    if ! printf '# %s\nBOT_TOKEN=%s\nCHAT_ID=%s\n' "$COPYRIGHT_LINE" "$token" "$chat" >"$candidate" ||
+        ! chmod 600 "$candidate" || ! mv -f "$candidate" /etc/vpn/telegram.conf; then
+        rm -f "$candidate"
+        return 1
     fi
 }
 
@@ -480,30 +550,30 @@ INSTALL_STATE_FILE="${INSTALL_STATE_FILE:-/etc/vpn/install-state}"
 # Set to 1 by setup.sh (unless --force). update.sh never calls
 # run_module(), so it never reads or writes this file.
 INSTALL_RESUME="${INSTALL_RESUME:-0}"
-install_state_get() {  # install_state_get KEY -> DONE|FAILED or empty
+install_state_get() { # install_state_get KEY -> DONE|FAILED or empty
     awk -v k="$1" '$1 == k { s = $2 } END { if (s != "") print s }' \
         "$INSTALL_STATE_FILE" 2>/dev/null || true
 }
-install_state_is_done() {  # install_state_is_done KEY -> 0 if DONE
+install_state_is_done() { # install_state_is_done KEY -> 0 if DONE
     [[ "$(install_state_get "$1")" == "DONE" ]]
 }
-install_state_count_done() {  # -> number of DONE steps (0 if no file)
+install_state_count_done() { # -> number of DONE steps (0 if no file)
     awk '$2 == "DONE" { n++ } END { print n + 0 }' \
         "$INSTALL_STATE_FILE" 2>/dev/null || echo 0
 }
-install_state_set() {  # install_state_set KEY DONE|FAILED — atomic
+install_state_set() { # install_state_set KEY DONE|FAILED — atomic
     local key="$1" status="$2" dir tmp
     dir="$(dirname "$INSTALL_STATE_FILE")"
     mkdir -p "$dir" 2>/dev/null || return 0
     tmp="$(mktemp "$dir/.install-state.XXXXXX" 2>/dev/null)" || return 0
     {
-        [[ -f "$INSTALL_STATE_FILE" ]] \
-            || printf '# AutoVPN-Pro install state — KEY STATUS UNIX-TIME\n'
+        [[ -f "$INSTALL_STATE_FILE" ]] ||
+            printf '# AutoVPN-Pro install state — KEY STATUS UNIX-TIME\n'
         # Drop only the exact key (first field), never a substring of
         # another key.
         awk -v k="$key" '$1 != k' "$INSTALL_STATE_FILE" 2>/dev/null || true
         printf '%s %s %s\n' "$key" "$status" "$(date +%s)"
-    } > "$tmp"
+    } >"$tmp"
     mv -f "$tmp" "$INSTALL_STATE_FILE" 2>/dev/null || rm -f "$tmp"
 }
 
@@ -526,10 +596,10 @@ MODULE_DONE=0
 MODULE_TOTAL=0
 run_module() {
     local name="$1" script="$2"
-    MODULE_DONE=$(( MODULE_DONE + 1 ))
+    MODULE_DONE=$((MODULE_DONE + 1))
     local total="${MODULE_TOTAL:-0}"
     local head
-    if (( total > 0 )); then
+    if ((total > 0)); then
         head="[$MODULE_DONE/$total]"
     else
         head="[$MODULE_DONE]"
@@ -555,25 +625,30 @@ run_module() {
         # module FAILED. Exit code 3 = "not supported on this server" (e.g.
         # Mieru on armv7): recorded SKIPPED, not retried, not counted as failed.
         local attempt=1 max_attempts="${AUTOVPN_MODULE_ATTEMPTS:-3}" rc=0 prompt_state
-        prompt_state=$(mktemp) || { FAILED_MODULES+=("$name"); install_state_set "$key" FAILED; return 1; }
+        prompt_state=$(mktemp) || {
+            FAILED_MODULES+=("$name")
+            install_state_set "$key" FAILED
+            return 1
+        }
         export AUTOVPN_PROMPT_STATE_FILE="$prompt_state"
         while :; do
-            bash "$script"; rc=$?
-            (( rc == 0 || rc == 3 )) && break
-            if (( attempt >= max_attempts )); then break; fi
+            bash "$script"
+            rc=$?
+            ((rc == 0 || rc == 3)) && break
+            if ((attempt >= max_attempts)); then break; fi
             warn "$name failed (attempt $attempt/$max_attempts) — repairing the environment and retrying in 10s..."
             repair_environment
             sleep 10
-            attempt=$(( attempt + 1 ))
+            attempt=$((attempt + 1))
             export AUTOVPN_RETRY=1
         done
         unset AUTOVPN_RETRY
         rm -f "$prompt_state"
         unset AUTOVPN_PROMPT_STATE_FILE
-        if (( rc == 0 )); then
+        if ((rc == 0)); then
             printf '\033[1;38;5;48m✔ %s installed.\033[0m\n' "$name" >&2
             install_state_set "$key" DONE
-        elif (( rc == 3 )); then
+        elif ((rc == 3)); then
             warn "$name is not supported on this server (see the message above) — skipped."
             SKIPPED_MODULES+=("$name")
             install_state_set "$key" SKIPPED
@@ -616,8 +691,8 @@ install_binary() {
 download_verified_binary() {
     local url="$1" dest="$2" key="$3" soft="${4:-}" staged rc=0
     staged=$(mktemp "$dest.download.XXXXXX") || return 1
-    download "$url" "$staged" && verify_sha256 "$staged" "$key" "$soft" \
-        && chmod 755 "$staged" && mv -f -- "$staged" "$dest" || rc=$?
+    download "$url" "$staged" && verify_sha256 "$staged" "$key" "$soft" &&
+        chmod 755 "$staged" && mv -f -- "$staged" "$dest" || rc=$?
     rm -f -- "$staged"
     return "$rc"
 }
@@ -636,7 +711,10 @@ download_verified_binary() {
 # release. Callers must check the return code and exit 1 on failure.
 CHECKSUMS_FILE=""
 for _cf in "${SCRIPT_DIR:-}/install/checksums.sha256" "/etc/autoscriptvpn/install/checksums.sha256" "/root/AutoVPN-Pro/install/checksums.sha256"; do
-    [[ -f "$_cf" ]] && { CHECKSUMS_FILE="$_cf"; break; }
+    [[ -f "$_cf" ]] && {
+        CHECKSUMS_FILE="$_cf"
+        break
+    }
 done
 # verify_sha256 FILE KEY [soft] — "soft" is for binaries downloaded from a FLOATING
 # url (releases/latest, a git branch): upstream may legitimately publish a new
@@ -645,7 +723,10 @@ done
 # AUTOVPN_STRICT_CHECKSUMS=1 to make soft checks fatal again.
 verify_sha256() {
     local file="$1" key="$2" soft="${3:-}" want="" got=""
-    [[ -f "$file" ]] || { err "Cannot verify $key: file $file is missing."; return 1; }
+    [[ -f "$file" ]] || {
+        err "Cannot verify $key: file $file is missing."
+        return 1
+    }
     if [[ -n "$CHECKSUMS_FILE" ]]; then
         if grep -qE "^TODO[[:space:]]+$key([[:space:]]|$)" "$CHECKSUMS_FILE" 2>/dev/null; then
             warn "No verified SHA-256 pinned for $key yet (TODO in install/checksums.sha256) — installing unverified. Pin the hash before the next release."
@@ -754,8 +835,9 @@ if changed:
     with open(path, "w") as f:
         f.write("".join(out))
 PYEOF
-    nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null \
-        || warn "Nginx reload failed after adding /panel/."
+    if ! nginx -t >/dev/null 2>&1 || ! systemctl reload nginx 2>/dev/null; then
+        warn "Nginx reload failed after adding /panel/."
+    fi
 }
 
 # ---------- service helper ----------
@@ -772,9 +854,12 @@ PYEOF
 # services (Xray, sing-box) report inactive for a second or two
 # while they are still coming up, and a single immediate check
 # printed a false ✗ OFFLINE right after a successful install.
-enable_service() {  # enable_service NAME
+enable_service() { # enable_service NAME
     systemctl daemon-reload 2>/dev/null || true
-    systemctl enable "$1" >/dev/null 2>&1 || { err "Could not enable $1; installation would not survive reboot."; return 1; }
+    systemctl enable "$1" >/dev/null 2>&1 || {
+        err "Could not enable $1; installation would not survive reboot."
+        return 1
+    }
     printf '  activating %-24s ' "$1" >&2
     if command -v timeout >/dev/null 2>&1; then
         timeout 60 systemctl restart "$1" >/dev/null 2>&1 || true
@@ -809,12 +894,12 @@ verify_listener() {
     local proto="${1:-tcp}" addr="$2" port="$3" timeout="${4:-30}"
     local flag="-t" waited=0
     [[ "$proto" == "udp" ]] && flag="-u"
-    while (( waited < timeout )); do
+    while ((waited < timeout)); do
         if ss "${flag}ln" 2>/dev/null | grep -q "$addr:$port "; then
             return 0
         fi
         sleep 1
-        waited=$(( waited + 1 ))
+        waited=$((waited + 1))
     done
     return 1
 }
@@ -829,14 +914,34 @@ verify_listener() {
 # ==========================================================
 
 # ---------- OS detection ----------
-OS_ID=""; OS_VER=""; OS_CODENAME=""; OS_MAJOR=0; OS_LIKE=""
+OS_ID=""
+OS_VER=""
+OS_CODENAME=""
+OS_MAJOR=0
+OS_LIKE=""
 detect_os() {
-    OS_ID=""; OS_VER=""; OS_CODENAME=""; OS_MAJOR=0; OS_LIKE=""
+    OS_ID=""
+    OS_VER=""
+    OS_CODENAME=""
+    OS_MAJOR=0
+    OS_LIKE=""
     if [[ -r /etc/os-release ]]; then
-        OS_ID="$(. /etc/os-release 2>/dev/null; printf '%s' "${ID:-}")"
-        OS_VER="$(. /etc/os-release 2>/dev/null; printf '%s' "${VERSION_ID:-}")"
-        OS_CODENAME="$(. /etc/os-release 2>/dev/null; printf '%s' "${VERSION_CODENAME:-}")"
-        OS_LIKE="$(. /etc/os-release 2>/dev/null; printf '%s' "${ID_LIKE:-}")"
+        OS_ID="$(
+            . /etc/os-release 2>/dev/null
+            printf '%s' "${ID:-}"
+        )"
+        OS_VER="$(
+            . /etc/os-release 2>/dev/null
+            printf '%s' "${VERSION_ID:-}"
+        )"
+        OS_CODENAME="$(
+            . /etc/os-release 2>/dev/null
+            printf '%s' "${VERSION_CODENAME:-}"
+        )"
+        OS_LIKE="$(
+            . /etc/os-release 2>/dev/null
+            printf '%s' "${ID_LIKE:-}"
+        )"
     fi
     OS_MAJOR="${OS_VER%%.*}"
     [[ "$OS_MAJOR" =~ ^[0-9]+$ ]] || OS_MAJOR=0
@@ -848,23 +953,31 @@ detect_os() {
 # turns a refusal into a warning.
 check_os_supported() {
     detect_os
-    command -v apt-get >/dev/null 2>&1 || { err "apt-get not found — AutoVPN-Pro supports Ubuntu 20.04-26.04 and Debian 10+ only."; return 1; }
+    command -v apt-get >/dev/null 2>&1 || {
+        err "apt-get not found — AutoVPN-Pro supports Ubuntu 20.04-26.04 and Debian 10+ only."
+        return 1
+    }
     local bad=0
     case "$OS_ID" in
         ubuntu)
-            if (( OS_MAJOR < 20 )); then bad=1
-            elif (( OS_MAJOR > 26 )); then warn "Ubuntu $OS_VER is newer than the tested range (20.04-26.04) — continuing."
-            fi ;;
+            if ((OS_MAJOR < 20)); then
+                bad=1
+            elif ((OS_MAJOR > 26)); then
+                warn "Ubuntu $OS_VER is newer than the tested range (20.04-26.04) — continuing."
+            fi
+            ;;
         debian)
-            if (( OS_MAJOR > 0 && OS_MAJOR < 10 )); then bad=1; fi ;;
+            if ((OS_MAJOR > 0 && OS_MAJOR < 10)); then bad=1; fi
+            ;;
         *)
             if [[ "$OS_LIKE" == *debian* || "$OS_LIKE" == *ubuntu* ]]; then
                 warn "$OS_ID is a Debian/Ubuntu derivative — continuing (not officially tested)."
             else
                 bad=1
-            fi ;;
+            fi
+            ;;
     esac
-    if (( bad )); then
+    if ((bad)); then
         if [[ "${AUTOVPN_ALLOW_UNSUPPORTED:-0}" == "1" ]]; then
             warn "Unsupported OS ($OS_ID $OS_VER) — continuing because AUTOVPN_ALLOW_UNSUPPORTED=1."
             return 0
@@ -893,16 +1006,17 @@ apt_wait_lock() {
         # the full 600 s. Filter its command line out; a real upgrade run
         # (unattended-upgrade, no "shutdown") still sets busy.
         pgrep -af unattended-upgrade 2>/dev/null | grep -v shutdown | grep -q . && busy=1
-        if (( busy == 0 )) && command -v fuser >/dev/null 2>&1; then
+        if ((busy == 0)) && command -v fuser >/dev/null 2>&1; then
             fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1 && busy=1
         fi
-        (( busy == 0 )) && return 0
-        (( waited == 0 )) && warn "Another package manager (unattended-upgrades / cloud-init) is running — waiting for it to finish..."
-        if (( waited >= max )); then
+        ((busy == 0)) && return 0
+        ((waited == 0)) && warn "Another package manager (unattended-upgrades / cloud-init) is running — waiting for it to finish..."
+        if ((waited >= max)); then
             warn "Still locked after ${max}s — continuing anyway."
             return 1
         fi
-        sleep 5; waited=$(( waited + 5 ))
+        sleep 5
+        waited=$((waited + 5))
     done
 }
 
@@ -913,7 +1027,7 @@ apt_wait_lock() {
 fix_apt_sources() {
     detect_os
     [[ "$OS_ID" == "debian" ]] || return 1
-    case "$OS_CODENAME" in buster|stretch|jessie|bullseye) ;; *) return 1 ;; esac
+    case "$OS_CODENAME" in buster | stretch | jessie | bullseye) ;; *) return 1 ;; esac
     local changed=0 f
     for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
         [[ -f "$f" ]] || continue
@@ -926,9 +1040,9 @@ fix_apt_sources() {
             changed=1
         fi
     done
-    if (( changed )); then
+    if ((changed)); then
         mkdir -p /etc/apt/apt.conf.d
-        printf 'Acquire::Check-Valid-Until "false";\n' > /etc/apt/apt.conf.d/98-autovpn-eol
+        printf 'Acquire::Check-Valid-Until "false";\n' >/etc/apt/apt.conf.d/98-autovpn-eol
         warn "Debian $OS_VER ($OS_CODENAME) is end-of-life — apt sources switched to archive.debian.org."
         return 0
     fi
@@ -944,7 +1058,7 @@ repair_environment() {
     systemctl daemon-reload >/dev/null 2>&1 || true
     local avail_mb
     avail_mb=$(df -Pm / 2>/dev/null | awk 'NR==2{print $4}')
-    if [[ "$avail_mb" =~ ^[0-9]+$ ]] && (( avail_mb < 300 )); then
+    if [[ "$avail_mb" =~ ^[0-9]+$ ]] && ((avail_mb < 300)); then
         warn "Only ${avail_mb}MB free on / — installs may fail. Free some space (apt-get clean; journalctl --vacuum-size=50M)."
         apt-get clean >/dev/null 2>&1 || true
     fi
@@ -969,7 +1083,10 @@ public_ip() {
     local u ip
     for u in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com https://ipv4.icanhazip.com; do
         ip="$(curl -4 -fsS --max-time 8 "$u" 2>/dev/null | tr -d '[:space:]')"
-        [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && { printf '%s' "$ip"; return 0; }
+        [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && {
+            printf '%s' "$ip"
+            return 0
+        }
     done
     return 1
 }
@@ -996,10 +1113,13 @@ domain_dns_check() {
 
 ipv6_available() { [[ -r /proc/net/if_inet6 ]] && [[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 0)" != "1" ]]; }
 
-nginx_version_num() {  # -> e.g. 1018001 for 1.18.1 (0 when unknown)
+nginx_version_num() { # -> e.g. 1018001 for 1.18.1 (0 when unknown)
     local v
     v="$(nginx -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
-    [[ -n "$v" ]] || { echo 0; return; }
+    [[ -n "$v" ]] || {
+        echo 0
+        return
+    }
     awk -F. '{printf "%d", $1*1000000 + $2*1000 + $3}' <<<"$v"
 }
 
@@ -1014,7 +1134,7 @@ nginx_site_compat() {
     local f="${1:-/etc/nginx/conf.d/xray.conf}" ver
     [[ -f "$f" ]] || return 0
     ver="$(nginx_version_num)"
-    if (( ver > 0 && ver < 1025001 )); then
+    if ((ver > 0 && ver < 1025001)); then
         sed -i -E '/^[[:space:]]*http2[[:space:]]+on;[[:space:]]*$/d' "$f"
         sed -i -E '/listen[^;]*443[^;]*ssl/{/http2/!s/ssl;/ssl http2;/}' "$f"
     else
@@ -1048,12 +1168,17 @@ free_web_ports() {
 # ensure_swap — Go builds / BadVPN builds get OOM-killed on 512MB-1GB VPSes.
 ensure_swap() {
     local mem_kb swap_kb f=/swapfile-autovpn
-    mem_kb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null); swap_kb=$(awk '/^SwapTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+    mem_kb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+    swap_kb=$(awk '/^SwapTotal:/{print $2}' /proc/meminfo 2>/dev/null)
     [[ "$mem_kb" =~ ^[0-9]+$ && "$swap_kb" =~ ^[0-9]+$ ]] || return 0
-    (( mem_kb < 1500000 && swap_kb < 500000 )) || return 0
+    ((mem_kb < 1500000 && swap_kb < 500000)) || return 0
     if [[ ! -f "$f" ]]; then
         fallocate -l 1G "$f" 2>/dev/null || dd if=/dev/zero of="$f" bs=1M count=1024 status=none 2>/dev/null || return 0
-        chmod 600 "$f"; mkswap "$f" >/dev/null 2>&1 || { rm -f "$f"; return 0; }
+        chmod 600 "$f"
+        mkswap "$f" >/dev/null 2>&1 || {
+            rm -f "$f"
+            return 0
+        }
     fi
     swapon "$f" >/dev/null 2>&1 && step "Low memory (${mem_kb}kB): temporary 1GB swap enabled for builds." || true
 }
@@ -1106,17 +1231,24 @@ _go_ok() {
     local g="$1" version major minor patch min_major min_minor min_patch
     [[ -x "$g" ]] || return 1
     version="$("$g" version 2>/dev/null)" || return 1
-    version="$(awk '{print $3}' <<< "$version")"
+    version="$(awk '{print $3}' <<<"$version")"
     [[ "$version" =~ ^go([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
-    major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"
-    IFS=. read -r min_major min_minor min_patch <<< "$GO_MIN_VERSION"
-    (( major > min_major || (major == min_major && minor > min_minor) ||
-       (major == min_major && minor == min_minor && patch >= min_patch) ))
+    major="${BASH_REMATCH[1]}"
+    minor="${BASH_REMATCH[2]}"
+    patch="${BASH_REMATCH[3]}"
+    IFS=. read -r min_major min_minor min_patch <<<"$GO_MIN_VERSION"
+    ((major > min_major || (major == min_major && minor > min_minor) || (\
+    major == min_major && minor == min_minor && patch >= min_patch)))
 }
 ensure_go() {
     local g arch garch ver tgz staging want
     for g in /usr/local/go/bin/go "$(command -v go 2>/dev/null)" /usr/bin/go; do
-        [[ -n "$g" ]] && _go_ok "$g" && { export PATH="$(dirname "$g"):$PATH"; export HOME="${HOME:-/root}"; return 0; }
+        if [[ -n "$g" ]] && _go_ok "$g"; then
+            PATH="$(dirname "$g"):$PATH"
+            HOME="${HOME:-/root}"
+            export PATH HOME
+            return 0
+        fi
     done
     arch="$(detect_arch)" || return 1
     case "$arch" in amd64) garch=amd64 ;; arm64) garch=arm64 ;; armv7) garch=armv6l ;; *) garch="" ;; esac
@@ -1130,8 +1262,8 @@ ensure_go() {
             # Both sources must match the same pin. Keep downloads private,
             # and validate the new tree before moving a working installation.
             if { { download "https://go.dev/dl/${ver}.linux-${garch}.tar.gz" "$tgz" && verify_sha256 "$tgz" "go-$arch"; } ||
-                 { download "https://dl.google.com/go/${ver}.linux-${garch}.tar.gz" "$tgz" && verify_sha256 "$tgz" "go-$arch"; }; } &&
-               tar -C "$staging" -xzf "$tgz" && _go_ok "$staging/go/bin/go"; then
+                { download "https://dl.google.com/go/${ver}.linux-${garch}.tar.gz" "$tgz" && verify_sha256 "$tgz" "go-$arch"; }; } &&
+                tar -C "$staging" -xzf "$tgz" && _go_ok "$staging/go/bin/go"; then
                 if [[ -e /usr/local/go || -L /usr/local/go ]] && ! mv /usr/local/go "$staging/previous-go"; then
                     warn "Could not move the previous Go toolchain."
                 elif mv "$staging/go" /usr/local/go; then
@@ -1141,7 +1273,7 @@ ensure_go() {
                     export PATH="/usr/local/go/bin:$PATH" HOME="${HOME:-/root}"
                     return 0
                 elif [[ -e "$staging/previous-go" || -L "$staging/previous-go" ]] &&
-                     ! mv "$staging/previous-go" /usr/local/go; then
+                    ! mv "$staging/previous-go" /usr/local/go; then
                     err "Go installation and rollback failed; the previous toolchain is preserved at $staging/previous-go."
                     return 1
                 fi
@@ -1152,7 +1284,12 @@ ensure_go() {
     fi
     run_with_progress "Installing Go (distro package)" apt-get install -y golang-go || true
     for g in /usr/local/go/bin/go "$(command -v go 2>/dev/null)" /usr/bin/go; do
-        [[ -n "$g" ]] && _go_ok "$g" && { export PATH="$(dirname "$g"):$PATH"; export HOME="${HOME:-/root}"; return 0; }
+        if [[ -n "$g" ]] && _go_ok "$g"; then
+            PATH="$(dirname "$g"):$PATH"
+            HOME="${HOME:-/root}"
+            export PATH HOME
+            return 0
+        fi
     done
     warn "No supported Go toolchain found (need >= $GO_MIN_VERSION) — use the Python fallback."
     return 1
@@ -1167,12 +1304,13 @@ singbox_install_begin() {
     _SB_INSTALL_BACKUP=$(mktemp -d /etc/vpn/.singbox-install.XXXXXX) || return 1
     _SB_INSTALL_PATHS=(/usr/local/bin/sing-box /etc/sing-box/config.json
         /etc/systemd/system/sing-box.service /etc/vpn/anytls.conf /etc/vpn/tuic-installed)
-    _SB_WAS_ACTIVE=0; _SB_WAS_ENABLED=0
+    _SB_WAS_ACTIVE=0
+    _SB_WAS_ENABLED=0
     systemctl is-active --quiet sing-box 2>/dev/null && _SB_WAS_ACTIVE=1
     systemctl is-enabled --quiet sing-box 2>/dev/null && _SB_WAS_ENABLED=1
     for i in "${!_SB_INSTALL_PATHS[@]}"; do
         path="${_SB_INSTALL_PATHS[$i]}"
-        if [[ -L "$path" || ( -e "$path" && ! -f "$path" ) ]]; then
+        if [[ -L "$path" || (-e "$path" && ! -f "$path") ]]; then
             err "Cannot snapshot a non-regular sing-box install file: $path"
             rm -rf "$_SB_INSTALL_BACKUP"
             return 1
@@ -1185,39 +1323,49 @@ singbox_install_begin() {
     done
     trap 'singbox_install_finish $?' EXIT
     systemctl stop sing-box >/dev/null 2>&1 || {
-        if (( _SB_WAS_ACTIVE )); then err "Could not stop sing-box for installation."; return 1; fi
+        if ((_SB_WAS_ACTIVE)); then
+            err "Could not stop sing-box for installation."
+            return 1
+        fi
     }
     return 0
 }
 
 singbox_install_finish() {
-    local rc="$1" i path staged failed=0
-    if (( rc != 0 )); then
+    # _sb_failed is deliberately not named "failed": another helper in
+    # this file already declares an array by that name.
+    local rc="$1" i path staged _sb_failed=0
+    if ((rc != 0)); then
         systemctl stop sing-box >/dev/null 2>&1 || true
-        if (( ! _SB_WAS_ENABLED )) && [[ -f /etc/systemd/system/sing-box.service ]]; then
-            systemctl disable sing-box >/dev/null 2>&1 || failed=1
+        if ((! _SB_WAS_ENABLED)) && [[ -f /etc/systemd/system/sing-box.service ]]; then
+            systemctl disable sing-box >/dev/null 2>&1 || _sb_failed=1
         fi
         for i in "${!_SB_INSTALL_PATHS[@]}"; do
             path="${_SB_INSTALL_PATHS[$i]}"
             if [[ -f "$_SB_INSTALL_BACKUP/$i" ]]; then
-                staged=$(mktemp "$path.restore.XXXXXX") || { failed=1; continue; }
+                staged=$(mktemp "$path.restore.XXXXXX") || {
+                    _sb_failed=1
+                    continue
+                }
                 if ! cp -p "$_SB_INSTALL_BACKUP/$i" "$staged" || ! mv -f "$staged" "$path"; then
                     rm -f "$staged"
-                    failed=1
+                    _sb_failed=1
                 fi
             else
-                rm -f "$path" || failed=1
+                rm -f "$path" || _sb_failed=1
             fi
         done
-        systemctl daemon-reload >/dev/null 2>&1 || failed=1
-        if (( _SB_WAS_ENABLED )); then
-            systemctl enable sing-box >/dev/null 2>&1 || failed=1
+        systemctl daemon-reload >/dev/null 2>&1 || _sb_failed=1
+        if ((_SB_WAS_ENABLED)); then
+            systemctl enable sing-box >/dev/null 2>&1 || _sb_failed=1
         fi
-        if (( _SB_WAS_ACTIVE )); then
-            systemctl start sing-box >/dev/null 2>&1 \
-                && systemctl is-active --quiet sing-box 2>/dev/null || failed=1
+        if ((_SB_WAS_ACTIVE)); then
+            if ! systemctl start sing-box >/dev/null 2>&1 ||
+                ! systemctl is-active --quiet sing-box 2>/dev/null; then
+                _sb_failed=1
+            fi
         fi
-        if (( failed )); then
+        if ((_sb_failed)); then
             err "Sing-box rollback incomplete; private recovery files: $_SB_INSTALL_BACKUP"
             return 1
         fi
@@ -1228,26 +1376,32 @@ singbox_install_finish() {
 
 # Check expiry, exact hostname and the keypair; file presence is insufficient.
 certificate_usable() {
-    openssl x509 -in "$2" -noout -checkend 0 >/dev/null 2>&1 \
-        && openssl x509 -in "$2" -noout -checkhost "$1" >/dev/null 2>&1 \
-        && python3 -c 'import ssl, sys; ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(sys.argv[1], sys.argv[2])' "$2" "$3" >/dev/null 2>&1
+    openssl x509 -in "$2" -noout -checkend 0 >/dev/null 2>&1 &&
+        openssl x509 -in "$2" -noout -checkhost "$1" >/dev/null 2>&1 &&
+        python3 -c 'import ssl, sys; ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(sys.argv[1], sys.argv[2])' "$2" "$3" >/dev/null 2>&1
 }
 
 # ---------- certificates ----------
 # install_acme — pinned acme.sh (no curl|sh). 0 when ~/.acme.sh/acme.sh exists.
 install_acme() {
-    [[ -f ~/.acme.sh/acme.sh ]] && { chmod +x ~/.acme.sh/acme.sh 2>/dev/null || true; return 0; }
+    [[ -f ~/.acme.sh/acme.sh ]] && {
+        chmod +x ~/.acme.sh/acme.sh 2>/dev/null || true
+        return 0
+    }
     local ACME_VER="3.1.1" tgz
     tgz="/tmp/acme.sh-${ACME_VER}.tar.gz"
     step "Installing acme.sh (pinned v$ACME_VER)..."
     command -v crontab >/dev/null 2>&1 || apt-get install -y cron >/dev/null 2>&1 || true
     systemctl enable --now cron >/dev/null 2>&1 || true
-    if download "https://github.com/acmesh-official/acme.sh/archive/refs/tags/${ACME_VER}.tar.gz" "$tgz" \
-        && [[ -s "$tgz" ]] && tar -tzf "$tgz" 2>/dev/null | grep -q "acme.sh-${ACME_VER}/acme.sh"; then
+    if download "https://github.com/acmesh-official/acme.sh/archive/refs/tags/${ACME_VER}.tar.gz" "$tgz" &&
+        [[ -s "$tgz" ]] && tar -tzf "$tgz" 2>/dev/null | grep -q "acme.sh-${ACME_VER}/acme.sh"; then
         rm -rf "/tmp/acme.sh-${ACME_VER}"
-        tar -xzf "$tgz" -C /tmp 2>/dev/null || { err "Failed to extract the acme.sh archive."; return 1; }
+        tar -xzf "$tgz" -C /tmp 2>/dev/null || {
+            err "Failed to extract the acme.sh archive."
+            return 1
+        }
         if grep -q 'PROJECT_NAME="acme.sh"' "/tmp/acme.sh-${ACME_VER}/acme.sh" 2>/dev/null; then
-            ( cd "/tmp/acme.sh-${ACME_VER}" && sh acme.sh --install >/dev/null 2>&1 ) || warn "acme.sh install reported an error."
+            (cd "/tmp/acme.sh-${ACME_VER}" && sh acme.sh --install >/dev/null 2>&1) || warn "acme.sh install reported an error."
             [[ -f ~/.acme.sh/acme.sh ]] && touch /etc/vpn/acme-project-installed 2>/dev/null || true
         else
             err "Downloaded acme.sh archive failed the marker check — refusing to run it."
@@ -1256,7 +1410,10 @@ install_acme() {
     else
         err "Failed to download the pinned acme.sh ${ACME_VER} archive."
     fi
-    [[ -f ~/.acme.sh/acme.sh ]] && { chmod +x ~/.acme.sh/acme.sh; return 0; }
+    [[ -f ~/.acme.sh/acme.sh ]] && {
+        chmod +x ~/.acme.sh/acme.sh
+        return 0
+    }
     return 1
 }
 
@@ -1301,7 +1458,7 @@ obtain_certificate() {
     local -a domain_args=()
     install_gateway_helper || return 1
     names=$(python3 /etc/autoscriptvpn/tools/gateway.py domains "$d") || return 1
-    while IFS= read -r name; do domain_args+=(-d "$name"); done <<< "$names"
+    while IFS= read -r name; do domain_args+=(-d "$name"); done <<<"$names"
     log="$(mktemp)"
     domain_dns_check "$d" || true
     install_acme || { warn "acme.sh unavailable."; }
@@ -1318,7 +1475,7 @@ obtain_certificate() {
                 ~/.acme.sh/acme.sh --issue "${domain_args[@]}" --webroot /var/www/html --keylength ec-256 >"$log" 2>&1
                 rc=$?
                 # rc 2 = "not due for renewal yet": the cert already exists — fine.
-                if (( rc == 0 || rc == 2 )) && [[ -f ~/.acme.sh/${d}_ecc/fullchain.cer ]]; then
+                if ((rc == 0 || rc == 2)) && [[ -f ~/.acme.sh/${d}_ecc/fullchain.cer ]]; then
                     if install_certificate "$d" >>"$log" 2>&1; then
                         rm -f "$log"
                         ok "SSL certificate issued for $d ($ca)."
@@ -1328,17 +1485,17 @@ obtain_certificate() {
                 warn "Certificate attempt failed. Last ACME output:"
                 tail -n 8 "$log" 2>/dev/null | sed 's/^/    /' >&2
                 # Rate-limited / unauthorized won't fix itself in 20s — go to the next CA.
-                grep -qiE 'rateLimited|too many|unauthorized|NXDOMAIN|no valid IP' "$log" 2>/dev/null && (( attempt >= 2 )) && break
-                (( attempt < 3 )) && sleep 20
+                grep -qiE 'rateLimited|too many|unauthorized|NXDOMAIN|no valid IP' "$log" 2>/dev/null && ((attempt >= 2)) && break
+                ((attempt < 3)) && sleep 20
             done
         done
     fi
     rm -f "$log"
     warn "Could not get a trusted certificate for $d."
     warn "Fix the cause (DNS A record -> this server, DNS-only/grey cloud, port 80 open in the cloud firewall), then run: bash /etc/autoscriptvpn/tools/cert-renew.sh"
-    if [[ -s /etc/xray/cert.crt && -s /etc/xray/private.key ]] && openssl x509 -in /etc/xray/cert.crt -noout -checkend 86400 >/dev/null 2>&1 \
-        && openssl x509 -in /etc/xray/cert.crt -noout -checkhost "$d" >/dev/null 2>&1 \
-        && python3 -c 'import ssl; ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain("/etc/xray/cert.crt", "/etc/xray/private.key")' >/dev/null 2>&1; then
+    if [[ -s /etc/xray/cert.crt && -s /etc/xray/private.key ]] && openssl x509 -in /etc/xray/cert.crt -noout -checkend 86400 >/dev/null 2>&1 &&
+        openssl x509 -in /etc/xray/cert.crt -noout -checkhost "$d" >/dev/null 2>&1 &&
+        python3 -c 'import ssl; ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain("/etc/xray/cert.crt", "/etc/xray/private.key")' >/dev/null 2>&1; then
         warn "Keeping the existing certificate."
         return 1
     fi
@@ -1371,12 +1528,14 @@ heal_services() {
     step "Self-check: verifying every service..."
     # A broken cert chain is the most common root cause — fix it first.
     if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
-        local d; d="$(tr -d '[:space:]' < /etc/xray/domain 2>/dev/null)"
+        local d
+        d="$(tr -d '[:space:]' </etc/xray/domain 2>/dev/null)"
         [[ -n "$d" ]] && obtain_certificate "$d" || true
     fi
     open_firewall_ports
     for pair in "${HEAL_MAP[@]}"; do
-        unit="${pair%%:*}"; mod="${pair##*:}"
+        unit="${pair%%:*}"
+        mod="${pair##*:}"
         # Optional addons are never provisioned by the default setup heal pass.
         if [[ "$mod" == openvpn && ! -f /etc/openvpn/server/server.conf ]]; then continue; fi
         if [[ "$mod" == ikev2 ]] && { [[ ! -f /etc/ipsec.conf || ! -f /etc/ikev2/users.db ]]; }; then continue; fi
@@ -1385,23 +1544,28 @@ heal_services() {
         # Do not start disabled alternatives (especially Go/Python WS pairs)
         # or services deliberately stopped by the operator. Failed starts are
         # enabled by enable_service before the installer returns failure.
-        systemctl is-enabled "$unit" >/dev/null 2>&1 || continue;
+        systemctl is-enabled "$unit" >/dev/null 2>&1 || continue
         [[ "$unit" == "haproxy" && ! -f /etc/haproxy/haproxy.cfg ]] && continue
         warn "Service '$unit' is not running — trying to recover it..."
         systemctl reset-failed "$unit" >/dev/null 2>&1 || true
         timeout 60 systemctl restart "$unit" >/dev/null 2>&1 || true
-        for i in 1 2 3 4 5 6; do systemctl is-active --quiet "$unit" 2>/dev/null && break; sleep 2; done
+        for i in 1 2 3 4 5 6; do
+            systemctl is-active --quiet "$unit" 2>/dev/null && break
+            sleep 2
+        done
         if [[ "$unit" == "mita" ]]; then mita start >/dev/null 2>&1 || true; fi
         if systemctl is-active --quiet "$unit" 2>/dev/null; then
-            ok "'$unit' recovered after restart."; HEALED_REPORT+=("$unit: recovered by restart"); continue
+            ok "'$unit' recovered after restart."
+            HEALED_REPORT+=("$unit: recovered by restart")
+            continue
         fi
         journalctl -u "$unit" -n 6 --no-pager 2>/dev/null | sed 's/^/    /' >&2 || true
         if [[ "$rerun" != *" $mod "* && -f "$SCRIPT_DIR/install/$mod.sh" ]]; then
             rerun+="$mod "
             warn "Re-running the '$mod' installer to repair '$unit'..."
             repair_environment
-            if AUTOVPN_RETRY=1 bash "$SCRIPT_DIR/install/$mod.sh" >/dev/null 2>&1 </dev/null \
-               || AUTOVPN_RETRY=1 bash "$SCRIPT_DIR/install/$mod.sh" </dev/null; then
+            if AUTOVPN_RETRY=1 bash "$SCRIPT_DIR/install/$mod.sh" >/dev/null 2>&1 </dev/null ||
+                AUTOVPN_RETRY=1 bash "$SCRIPT_DIR/install/$mod.sh" </dev/null; then
                 install_state_set "$mod" DONE
             fi
         fi
@@ -1409,9 +1573,11 @@ heal_services() {
         timeout 60 systemctl restart "$unit" >/dev/null 2>&1 || true
         sleep 3
         if systemctl is-active --quiet "$unit" 2>/dev/null; then
-            ok "'$unit' repaired by re-running '$mod'."; HEALED_REPORT+=("$unit: repaired by reinstalling module $mod")
+            ok "'$unit' repaired by re-running '$mod'."
+            HEALED_REPORT+=("$unit: repaired by reinstalling module $mod")
         else
-            warn "'$unit' is still down — see: journalctl -u $unit -n 50"; HEALED_REPORT+=("$unit: STILL DOWN (journalctl -u $unit)")
+            warn "'$unit' is still down — see: journalctl -u $unit -n 50"
+            HEALED_REPORT+=("$unit: STILL DOWN (journalctl -u $unit)")
         fi
     done
 }

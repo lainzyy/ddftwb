@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - tools/online.sh
 #  Real online users per protocol (see lib.sh for the method).
@@ -10,10 +12,16 @@
 #  SlowDNS have no per-user session data and show "—".
 # ==========================================================
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 clear
@@ -25,7 +33,7 @@ online=$(ssh_online_users)
 if [[ -z "$online" ]]; then echo "  (none)"; else
     while read -r u; do
         printf '  %-18s %s session(s)\n' "$u" "$(ssh_session_count "$u")"
-    done <<< "$online"
+    done <<<"$online"
 fi
 echo "  Total SSH online: $(online_count ssh)"
 echo ""
@@ -35,7 +43,7 @@ online=$(xray_online_users 15)
 if [[ -z "$online" ]]; then echo "  (none)"; else
     while IFS='|' read -r email ip; do
         printf '  %-18s %s\n' "$email" "$ip"
-    done <<< "$online"
+    done <<<"$online"
 fi
 echo "  Total Xray online: $(online_count xray)"
 echo ""

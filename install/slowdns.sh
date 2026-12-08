@@ -25,11 +25,10 @@ installer_begin "slowdns" \
     /etc/vpn/dnstt.pub \
     /etc/systemd/system/slowdns.service || exit 1
 
-
 step "Installing SlowDNS (DNSTT)..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
-run_with_progress "Installing SlowDNS dependencies" apt install -y git iptables \
-    || warn "Some SlowDNS dependencies failed to install."
+run_with_progress "Installing SlowDNS dependencies" apt install -y git iptables ||
+    warn "Some SlowDNS dependencies failed to install."
 
 mkdir -p /etc/vpn /etc/slowdns || exit 1
 
@@ -46,16 +45,28 @@ if ! command -v dnstt-server >/dev/null 2>&1 && [[ ! -x /usr/local/bin/dnstt-ser
     step "Building DNSTT from Bam Software git source..."
     DNSTT_STAGE=$(mktemp -d) || exit 1
     _INSTALL_CLEANUP_PATHS+=("$DNSTT_STAGE")
-    ensure_go || { err "No usable Go toolchain for DNSTT."; exit 1; }
+    ensure_go || {
+        err "No usable Go toolchain for DNSTT."
+        exit 1
+    }
     export HOME="${HOME:-/root}" GOFLAGS="-buildvcs=false"
     _cloned=0
     # Bam Software uses dumb HTTP and cannot serve shallow clones.
     for _try in 1 2 3; do
         rm -rf -- "$DNSTT_STAGE/source"
-        if run_with_progress "Cloning DNSTT (try $_try/3)" git clone https://www.bamsoftware.com/git/dnstt.git "$DNSTT_STAGE/source"; then _cloned=1; break; fi
+        if run_with_progress "Cloning DNSTT (try $_try/3)" git clone https://www.bamsoftware.com/git/dnstt.git "$DNSTT_STAGE/source"; then
+            _cloned=1
+            break
+        fi
         sleep 5
     done
-    (( _cloned == 1 )) || { err "Could not clone the DNSTT git source."; exit 1; }
+    ((_cloned == 1)) || {
+        err "Could not clone the DNSTT git source."
+        exit 1
+    }
+    # SC2016 is intentional: $1 must expand in the INNER shell, so the go
+    # build command line stays single-quoted in the outer shell.
+    # shellcheck disable=SC2016
     if ! (cd "$DNSTT_STAGE/source" && run_with_progress "Building DNSTT" \
         bash -c 'go build -o "$1" ./dnstt-server || go build -o "$1" ./cmd/dnstt-server' _ "$DNSTT_STAGE/dnstt-server"); then
         err "DNSTT build failed; the live binary was not replaced."
@@ -66,16 +77,25 @@ if ! command -v dnstt-server >/dev/null 2>&1 && [[ ! -x /usr/local/bin/dnstt-ser
 fi
 # v2.47: a failed build must not be recorded DONE (poisoning resume).
 # Fail loudly when the binary is still absent after the build attempt.
-[[ -x /usr/local/bin/dnstt-server ]] || { err "DNSTT build failed — /usr/local/bin/dnstt-server is missing after the build attempt."; exit 1; }
+[[ -x /usr/local/bin/dnstt-server ]] || {
+    err "DNSTT build failed — /usr/local/bin/dnstt-server is missing after the build attempt."
+    exit 1
+}
 
 # ---------- keypair ----------
 if [[ -e /etc/vpn/dnstt.key || -e /etc/vpn/dnstt.pub ]]; then
-    [[ -s /etc/vpn/dnstt.key && -s /etc/vpn/dnstt.pub ]] \
-        || { err "Incomplete DNSTT keypair; restore the missing key from backup. Reinstall will not rotate client keys."; exit 1; }
+    [[ -s /etc/vpn/dnstt.key && -s /etc/vpn/dnstt.pub ]] ||
+        {
+            err "Incomplete DNSTT keypair; restore the missing key from backup. Reinstall will not rotate client keys."
+            exit 1
+        }
 else
     /usr/local/bin/dnstt-server -gen-key -privkey-file /etc/vpn/dnstt.key \
-        -pubkey-file /etc/vpn/dnstt.pub >/dev/null 2>&1 \
-        || { err "DNSTT key generation failed."; exit 1; }
+        -pubkey-file /etc/vpn/dnstt.pub >/dev/null 2>&1 ||
+        {
+            err "DNSTT key generation failed."
+            exit 1
+        }
 fi
 chmod 600 /etc/vpn/dnstt.key || exit 1
 chmod 644 /etc/vpn/dnstt.pub || exit 1
@@ -97,7 +117,7 @@ if [[ -f /etc/vpn/dnsboost.conf ]]; then
     DNSTT_LISTEN="127.0.0.1:5302"
     step "DNS Boost is installed — old tunnel stays on 5302 (behind the router)."
 fi
-cat > /etc/systemd/system/slowdns.service <<EOF || exit 1
+cat >/etc/systemd/system/slowdns.service <<EOF || exit 1
 # 2026//ddftwb
 [Unit]
 Description=SlowDNS (DNSTT) Server
@@ -125,8 +145,8 @@ chmod 644 /etc/systemd/system/slowdns.service || exit 1
 # interface IP, not to 127.0.0.1, so a loopback-only socket would
 # never receive the packets either.
 iptables -t nat -D PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
-iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || \
-iptables -t nat -I PREROUTING 1 -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null ||
+    iptables -t nat -I PREROUTING 1 -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 if [[ -x /usr/local/bin/dnstt-server ]]; then
@@ -140,11 +160,14 @@ if [[ -x /usr/local/bin/dnstt-server ]]; then
     [[ -f /etc/vpn/dnsboost.conf ]] && _LS_PORT="5302"
     _LS_OK=0
     for _i in 1 2; do
-        if ss -uln 2>/dev/null | grep -q ":$_LS_PORT "; then _LS_OK=1; break; fi
+        if ss -uln 2>/dev/null | grep -q ":$_LS_PORT "; then
+            _LS_OK=1
+            break
+        fi
         sleep 2
         systemctl restart slowdns >/dev/null 2>&1 || true
     done
-    if (( _LS_OK == 0 )); then
+    if ((_LS_OK == 0)); then
         warn "SlowDNS is not listening on UDP $_LS_PORT after 2 attempts — check 'systemctl status slowdns'."
         exit 1
     fi

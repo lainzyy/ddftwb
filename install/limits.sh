@@ -30,7 +30,6 @@ installer_begin "cron" \
     /etc/autoscriptvpn/tools/usage-collect.sh \
     /etc/autoscriptvpn/tools/notify.sh || exit 1
 
-
 step "Installing account-limit enforcement..."
 
 # The tool scripts must exist in the installed location.
@@ -52,25 +51,25 @@ if [[ -n "$_MISSING_TOOLS" ]]; then
     exit 1
 fi
 
-cat > /etc/cron.d/autovpn-expire <<'EOF' || exit 1
+cat >/etc/cron.d/autovpn-expire <<'EOF' || exit 1
 # 2026//ddftwb
 # AutoVPN-Pro: remove expired accounts every day at 03:00.
 0 3 * * * root /etc/autoscriptvpn/tools/expire-accounts.sh >/dev/null 2>&1
 EOF
 
-cat > /etc/cron.d/autovpn-limits <<'EOF' || exit 1
+cat >/etc/cron.d/autovpn-limits <<'EOF' || exit 1
 # 2026//ddftwb
 # AutoVPN-Pro: enforce data + connection limits every 10 minutes.
 */10 * * * * root /etc/autoscriptvpn/tools/check-limits.sh >/dev/null 2>&1
 EOF
 
-cat > /etc/cron.d/autovpn-usage <<'EOF' || exit 1
+cat >/etc/cron.d/autovpn-usage <<'EOF' || exit 1
 # 2026//ddftwb
 # AutoVPN-Pro: collect per-user traffic every 5 minutes.
 */5 * * * * root /etc/autoscriptvpn/tools/usage-collect.sh >/dev/null 2>&1
 EOF
 
-cat > /etc/cron.d/autovpn-notify <<'EOF' || exit 1
+cat >/etc/cron.d/autovpn-notify <<'EOF' || exit 1
 # 2026//ddftwb
 # AutoVPN-Pro: Telegram alerts every 6 hours when a user is near a
 # data limit or about to expire (silent until the bot is configured).
@@ -80,7 +79,10 @@ EOF
 chmod 644 /etc/cron.d/autovpn-expire /etc/cron.d/autovpn-limits /etc/cron.d/autovpn-usage /etc/cron.d/autovpn-notify || exit 1
 # v2.52: the old `|| true` hid a failed cron restart — the new cron
 # files would never run while the module still printed ok.
-systemctl restart cron 2>/dev/null \
-    || { err "Failed to restart cron — the limit-enforcement cron jobs are installed but may not run. Check 'systemctl status cron'."; exit 1; }
+systemctl restart cron 2>/dev/null ||
+    {
+        err "Failed to restart cron — the limit-enforcement cron jobs are installed but may not run. Check 'systemctl status cron'."
+        exit 1
+    }
 
 ok "Account limits installed (expiry daily 03:00, limits every 10 min, usage every 5 min, notifications every 6 h)."

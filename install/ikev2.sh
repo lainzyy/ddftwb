@@ -62,11 +62,16 @@ installer_begin "strongswan-starter strongswan" \
     /etc/vpn/ikev2-selfsigned \
     /etc/autoscriptvpn/ikev2/deploy-cert.sh || exit 1
 
-
-[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    err "Run as root."
+    exit 1
+}
 
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || cat /root/domain 2>/dev/null || echo "")
-[[ -n "$DOMAIN" ]] || { err "Main domain not found (/etc/xray/domain). Install Xray first."; exit 1; }
+[[ -n "$DOMAIN" ]] || {
+    err "Main domain not found (/etc/xray/domain). Install Xray first."
+    exit 1
+}
 
 step "Installing IKEv2/IPsec (StrongSwan)..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
@@ -74,13 +79,16 @@ run_with_progress "Updating package lists" apt-get update -y || warn "apt update
 systemctl stop strongswan-starter >/dev/null 2>&1 || systemctl stop strongswan >/dev/null 2>&1 || true
 
 run_with_progress "Installing StrongSwan" apt-get install -y strongswan strongswan-starter strongswan-pki \
-  libcharon-extra-plugins libcharon-extauth-plugins libstrongswan-extra-plugins \
-  || { err "Failed to install StrongSwan."; exit 1; }
+    libcharon-extra-plugins libcharon-extauth-plugins libstrongswan-extra-plugins ||
+    {
+        err "Failed to install StrongSwan."
+        exit 1
+    }
 
 # --- IP forwarding (required for the client pool) ---
 sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
-grep -q "^net.ipv4.ip_forward=1" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
+grep -q "^net.ipv4.ip_forward=1" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.ipv4.ip_forward=1" >>/etc/sysctl.conf
 sysctl -p >/dev/null 2>&1 || true
 
 # --- RSA certificate (iOS-safe; the main cert is ECC) ---
@@ -95,23 +103,23 @@ mkdir -p /etc/ipsec.d/certs /etc/ipsec.d/private /etc/ipsec.d/cacerts || exit 1
 mkdir -p /etc/autoscriptvpn/ikev2 || exit 1
 cp -f "$SCRIPT_DIR/ikev2/deploy-cert.sh" /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
 chmod +x /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
-if [[ -f /etc/ipsec.d/certs/fullchain.pem ]] && \
-   openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null && \
-   openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -text 2>/dev/null | grep -q "DNS:$DOMAIN"; then
+if [[ -f /etc/ipsec.d/certs/fullchain.pem ]] &&
+    openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null &&
+    openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -text 2>/dev/null | grep -q "DNS:$DOMAIN"; then
     echo "RSA certificate already covers $DOMAIN."
     # Make sure the chain is split even when the cert already exists.
     bash /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
 else
     step "Issuing an RSA certificate for $DOMAIN (IKEv2 needs RSA; the main cert is ECC)..."
     if [[ -x ~/.acme.sh/acme.sh ]]; then
-        ~/.acme.sh/acme.sh --issue -d "$DOMAIN" --webroot /var/www/html --keylength 2048 \
-            || warn "RSA certificate issue failed — IKEv2 will not work until a certificate is installed."
+        ~/.acme.sh/acme.sh --issue -d "$DOMAIN" --webroot /var/www/html --keylength 2048 ||
+            warn "RSA certificate issue failed — IKEv2 will not work until a certificate is installed."
         ~/.acme.sh/acme.sh --install-cert -d "$DOMAIN" \
             --key-file /etc/ipsec.d/private/privkey.pem \
             --fullchain-file /etc/ipsec.d/certs/fullchain.pem \
             --ca-file /etc/ipsec.d/cacerts/ca.pem \
-            --reloadcmd "/etc/autoscriptvpn/ikev2/deploy-cert.sh" \
-            || warn "RSA certificate install failed."
+            --reloadcmd "/etc/autoscriptvpn/ikev2/deploy-cert.sh" ||
+            warn "RSA certificate install failed."
         # Split the CA chain into one file per cert (see deploy-cert.sh).
         bash /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || warn "CA chain split failed."
     else
@@ -119,7 +127,7 @@ else
     fi
 fi
 chmod 700 /etc/ipsec.d/private 2>/dev/null || true
-chmod 600 /etc/ipsec.d/private/privkey.pem 2>/dev/null || true  # v2.48: RSA private key root-only
+chmod 600 /etc/ipsec.d/private/privkey.pem 2>/dev/null || true # v2.48: RSA private key root-only
 # Renewal: acme.sh re-runs the stored --install-cert (whose
 # --reloadcmd is ikev2/deploy-cert.sh) on every renewal, so the
 # chain is re-split and strongSwan reloaded automatically.
@@ -129,7 +137,7 @@ chmod 600 /etc/ipsec.d/private/privkey.pem 2>/dev/null || true  # v2.48: RSA pri
 rm -f /etc/letsencrypt/renewal-hooks/deploy/strongswan-reload.sh 2>/dev/null || true
 
 # --- ipsec.conf ---
-cat > /etc/ipsec.conf <<EOF || exit 1
+cat >/etc/ipsec.conf <<EOF || exit 1
 # 2026//ddftwb
 config setup
     uniqueids=never
@@ -166,7 +174,7 @@ conn ikev2-vpn
 EOF
 
 # --- strongswan.conf (MTU/MSS fix) ---
-cat > /etc/strongswan.conf <<'EOF' || exit 1
+cat >/etc/strongswan.conf <<'EOF' || exit 1
 # 2026//ddftwb
 charon {
     load_modular = yes
@@ -184,10 +192,13 @@ EOF
 
 mkdir -p /etc/ikev2 || exit 1
 touch /etc/ikev2/users.db || exit 1
-chmod 600 /etc/ikev2/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
+chmod 600 /etc/ikev2/users.db 2>/dev/null || true # v2.48: user DB holds passwords — root-only
 # Rebuild privately while the daemon is stopped; startup happens below.
-bash "$SCRIPT_DIR/ikev2/rebuild-config.sh" --no-restart \
-    || { err "Could not preserve the IKEv2 credentials."; exit 1; }
+bash "$SCRIPT_DIR/ikev2/rebuild-config.sh" --no-restart ||
+    {
+        err "Could not preserve the IKEv2 credentials."
+        exit 1
+    }
 
 # --- Firewall ---
 # Protect UDP 500 + 4500 from the udp-custom catch-all DNAT: both
@@ -196,8 +207,8 @@ bash "$SCRIPT_DIR/ikev2/rebuild-config.sh" --no-restart \
 # reach charon. (Same pattern as v2.21 for 5667/51820/1194.)
 for _p in 500 4500; do
     iptables -t nat -D PREROUTING -p udp --dport "$_p" -j ACCEPT 2>/dev/null || true
-    iptables -t nat -C PREROUTING -p udp --dport "$_p" -j ACCEPT 2>/dev/null || \
-    iptables -t nat -I PREROUTING 1 -p udp --dport "$_p" -j ACCEPT 2>/dev/null || true
+    iptables -t nat -C PREROUTING -p udp --dport "$_p" -j ACCEPT 2>/dev/null ||
+        iptables -t nat -I PREROUTING 1 -p udp --dport "$_p" -j ACCEPT 2>/dev/null || true
 done
 # NAT for the client pool 10.10.10.0/24 + TCPMSS clamp (prevents
 # sites failing to load through the tunnel).
@@ -218,18 +229,18 @@ for _old_iface in eth0 ens3; do
         -s 10.10.10.0/24 -o "$_old_iface" -p tcp -m tcp --tcp-flags SYN,RST SYN \
         -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null || true
 done
-iptables -t nat -C POSTROUTING -s 10.10.10.0/24 -o "$IKEV2_IFACE" -j MASQUERADE 2>/dev/null || \
-iptables -t nat -A POSTROUTING -s 10.10.10.0/24 -o "$IKEV2_IFACE" -j MASQUERADE 2>/dev/null || true
+iptables -t nat -C POSTROUTING -s 10.10.10.0/24 -o "$IKEV2_IFACE" -j MASQUERADE 2>/dev/null ||
+    iptables -t nat -A POSTROUTING -s 10.10.10.0/24 -o "$IKEV2_IFACE" -j MASQUERADE 2>/dev/null || true
 iptables -t mangle -C FORWARD --match policy --pol ipsec --dir in \
     -s 10.10.10.0/24 -o "$IKEV2_IFACE" -p tcp -m tcp --tcp-flags SYN,RST SYN \
-    -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null || \
-iptables -t mangle -A FORWARD --match policy --pol ipsec --dir in \
-    -s 10.10.10.0/24 -o "$IKEV2_IFACE" -p tcp -m tcp --tcp-flags SYN,RST SYN \
-    -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null || true
-iptables -C FORWARD --match policy --pol ipsec --dir in --proto esp -s 10.10.10.0/24 -j ACCEPT 2>/dev/null || \
-iptables -A FORWARD --match policy --pol ipsec --dir in --proto esp -s 10.10.10.0/24 -j ACCEPT 2>/dev/null || true
-iptables -C FORWARD --match policy --pol ipsec --dir out --proto esp -d 10.10.10.0/24 -j ACCEPT 2>/dev/null || \
-iptables -A FORWARD --match policy --pol ipsec --dir out --proto esp -d 10.10.10.0/24 -j ACCEPT 2>/dev/null || true
+    -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null ||
+    iptables -t mangle -A FORWARD --match policy --pol ipsec --dir in \
+        -s 10.10.10.0/24 -o "$IKEV2_IFACE" -p tcp -m tcp --tcp-flags SYN,RST SYN \
+        -m tcpmss --mss 1361:1536 -j TCPMSS --set-mss 1360 2>/dev/null || true
+iptables -C FORWARD --match policy --pol ipsec --dir in --proto esp -s 10.10.10.0/24 -j ACCEPT 2>/dev/null ||
+    iptables -A FORWARD --match policy --pol ipsec --dir in --proto esp -s 10.10.10.0/24 -j ACCEPT 2>/dev/null || true
+iptables -C FORWARD --match policy --pol ipsec --dir out --proto esp -d 10.10.10.0/24 -j ACCEPT 2>/dev/null ||
+    iptables -A FORWARD --match policy --pol ipsec --dir out --proto esp -d 10.10.10.0/24 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 # --- Verify the RSA certificate before starting strongSwan ---
@@ -241,18 +252,17 @@ netfilter-persistent save >/dev/null 2>&1 || true
 # the private key exists — before starting the daemon.
 # v2.47: also verify the CA chain was actually split (cacerts must
 # be non-empty) and the cert matches its private key (modulus check).
-if [[ ! -s /etc/ipsec.d/certs/fullchain.pem ]] \
-    || ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null \
-    || ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -text 2>/dev/null | grep -q "DNS:$DOMAIN" \
-    || [[ ! -s /etc/ipsec.d/private/privkey.pem ]] \
-    || ! ls /etc/ipsec.d/cacerts/*.pem >/dev/null 2>&1 \
-    || [[ "$(openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -modulus 2>/dev/null | md5sum | awk '{print $1}')" \
-        != "$(openssl rsa -in /etc/ipsec.d/private/privkey.pem -noout -modulus 2>/dev/null | md5sum | awk '{print $1}')" ]]; then
+if [[ ! -s /etc/ipsec.d/certs/fullchain.pem ]] ||
+    ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null ||
+    ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -text 2>/dev/null | grep -q "DNS:$DOMAIN" ||
+    [[ ! -s /etc/ipsec.d/private/privkey.pem ]] ||
+    ! ls /etc/ipsec.d/cacerts/*.pem >/dev/null 2>&1 ||
+    [[ "$(openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -modulus 2>/dev/null | md5sum | awk '{print $1}')" != "$(openssl rsa -in /etc/ipsec.d/private/privkey.pem -noout -modulus 2>/dev/null | md5sum | awk '{print $1}')" ]]; then
     # v2.54: do not fail the whole module because ACME is not ready yet —
     # install a self-signed RSA stand-in so strongSwan starts, and say so.
     if [[ ! -s /etc/ipsec.d/certs/fullchain.pem ]] || ! openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null; then
         if openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout /etc/ipsec.d/private/privkey.pem \
-              -out /etc/ipsec.d/certs/fullchain.pem -subj "/CN=$DOMAIN" -addext "subjectAltName=DNS:$DOMAIN" >/dev/null 2>&1; then
+            -out /etc/ipsec.d/certs/fullchain.pem -subj "/CN=$DOMAIN" -addext "subjectAltName=DNS:$DOMAIN" >/dev/null 2>&1; then
             chmod 600 /etc/ipsec.d/private/privkey.pem || exit 1
             cp -f /etc/ipsec.d/certs/fullchain.pem /etc/ipsec.d/cacerts/selfsigned.pem || exit 1
             touch /etc/vpn/ikev2-selfsigned || exit 1

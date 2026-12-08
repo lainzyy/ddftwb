@@ -44,8 +44,10 @@ installer_begin "mita mita-start" \
     /etc/systemd/system/mita-start.service \
     /etc/systemd/system/mita.service.d/autovpn-start.conf || exit 1
 
-
-[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    err "Run as root."
+    exit 1
+}
 
 ARCH="$(detect_arch)"
 if [[ "$ARCH" != "amd64" && "$ARCH" != "arm64" ]]; then
@@ -78,8 +80,8 @@ if ! getent group mita >/dev/null 2>&1; then
     groupadd --system --gid 1001 mita 2>/dev/null || groupadd --system mita 2>/dev/null || true
 fi
 if ! getent passwd mita >/dev/null 2>&1; then
-    useradd --system --uid 1001 --gid mita --home-dir /nonexistent --shell /usr/sbin/nologin mita 2>/dev/null \
-        || useradd --system --gid mita --home-dir /nonexistent --shell /usr/sbin/nologin mita 2>/dev/null || true
+    useradd --system --uid 1001 --gid mita --home-dir /nonexistent --shell /usr/sbin/nologin mita 2>/dev/null ||
+        useradd --system --gid mita --home-dir /nonexistent --shell /usr/sbin/nologin mita 2>/dev/null || true
 fi
 chown -R mita:mita /etc/mita /var/lib/mita 2>/dev/null || true
 
@@ -93,16 +95,30 @@ fi
 MI_URL="https://github.com/enfein/mieru/releases/download/v${MI_VER}/${MI_DEB}"
 TMPD="$(mktemp -d)" || exit 1
 _INSTALL_CLEANUP_PATHS+=("$TMPD")
-download "$MI_URL" "$TMPD/$MI_DEB" \
-    || { err "Failed to download the Mieru binary."; rm -rf "$TMPD"; exit 1; }
-verify_sha256 "$TMPD/$MI_DEB" "mieru-$ARCH" \
-    || { err "Mieru package failed SHA-256 verification."; rm -rf "$TMPD"; exit 1; }
+download "$MI_URL" "$TMPD/$MI_DEB" ||
+    {
+        err "Failed to download the Mieru binary."
+        rm -rf "$TMPD"
+        exit 1
+    }
+verify_sha256 "$TMPD/$MI_DEB" "mieru-$ARCH" ||
+    {
+        err "Mieru package failed SHA-256 verification."
+        rm -rf "$TMPD"
+        exit 1
+    }
 systemctl stop mita >/dev/null 2>&1 || { systemctl is-active --quiet mita && exit 1; }
-run_with_progress "Installing Mieru (mita) package" dpkg -i "$TMPD/$MI_DEB" \
-    || run_with_progress "Fixing Mieru dependencies" apt-get install -f -y || exit 1
+run_with_progress "Installing Mieru (mita) package" dpkg -i "$TMPD/$MI_DEB" ||
+    run_with_progress "Fixing Mieru dependencies" apt-get install -f -y || exit 1
 rm -rf "$TMPD"
-dpkg-query -W -f='${Status}' mita 2>/dev/null | grep -qx 'install ok installed' || { err "Mieru package is not fully configured."; exit 1; }
-command -v mita >/dev/null 2>&1 || { err "Mieru (mita) binary missing after install."; exit 1; }
+dpkg-query -W -f='${Status}' mita 2>/dev/null | grep -qx 'install ok installed' || {
+    err "Mieru package is not fully configured."
+    exit 1
+}
+command -v mita >/dev/null 2>&1 || {
+    err "Mieru (mita) binary missing after install."
+    exit 1
+}
 MI_VER_OUT=$(mita --version 2>/dev/null | head -n1 || echo "unknown")
 
 if ss -tlnp 2>/dev/null | grep -q ":9443 "; then
@@ -111,9 +127,12 @@ fi
 
 mkdir -p /etc/mieru || exit 1
 touch /etc/mieru/users.db || exit 1
-chmod 600 /etc/mieru/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
+chmod 600 /etc/mieru/users.db 2>/dev/null || true # v2.48: user DB holds passwords — root-only
 # The real config builder rejects malformed input and keeps prior settings.
-[[ -f "$SCRIPT_DIR/mieru/rebuild-config.sh" ]] || { err "Mieru config builder is missing."; exit 1; }
+[[ -f "$SCRIPT_DIR/mieru/rebuild-config.sh" ]] || {
+    err "Mieru config builder is missing."
+    exit 1
+}
 bash "$SCRIPT_DIR/mieru/rebuild-config.sh" --no-restart || exit 1
 install_mieru_start "$SCRIPT_DIR" || exit 1
 
@@ -139,7 +158,7 @@ for _i in 1 2 3; do
         break
     fi
 done
-if (( _MI_OK == 0 )); then
+if ((_MI_OK == 0)); then
     warn "Mieru server is not listening on TCP 9443 after 3 attempts. mita status:"
     mita status 2>&1 | head -5 >&2 || true
     # NOTE (v2.55/E6): a missing :9443 listener here is a real start

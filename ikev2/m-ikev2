@@ -1,13 +1,21 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - IKEv2 menu (same layout as the Hysteria2 menu).
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 # v2.48: pause() lives in lib.sh, not theme.sh — without this the
 # "Check Log" option called an undefined function.
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -d /etc/autoscriptvpn/ikev2 ]] && DIR=/etc/autoscriptvpn/ikev2
@@ -27,10 +35,10 @@ theme_end
 
 theme_section "MENU"
 if addon_installed ikev2; then
-echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} Add User        ${MAGENTA}❮${GOLD}5${MAGENTA}❯${NC} Check Member"
-echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} Trial User      ${MAGENTA}❮${GOLD}6${MAGENTA}❯${NC} Restart Service"
-echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Renew User      ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} Check Log"
-echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Delete User"
+    echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} Add User        ${MAGENTA}❮${GOLD}5${MAGENTA}❯${NC} Check Member"
+    echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} Trial User      ${MAGENTA}❮${GOLD}6${MAGENTA}❯${NC} Restart Service"
+    echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Renew User      ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} Check Log"
+    echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Delete User"
 fi
 theme_item "i" "Install / Reinstall IKEv2 Addon"
 theme_item "x" "Back to main menu"
@@ -54,13 +62,32 @@ if [[ "$opt" != x ]] && ! addon_installed ikev2; then
 fi
 
 case $opt in
-1) bash "$DIR/add-ikev2.sh" ;;
-2) bash "$DIR/trial-ikev2.sh" ;;
-3) bash "$DIR/renew-ikev2.sh" ;;
-4) bash "$DIR/del-ikev2.sh" ;;
-5) bash "$DIR/list-ikev2.sh" ;;
-6) if systemctl restart strongswan-starter 2>/dev/null && systemctl is-active --quiet strongswan-starter 2>/dev/null; then echo ""; theme_ok "IKEv2 service restarted."; else echo ""; theme_err "IKEv2 failed to restart — check 'systemctl status strongswan-starter'."; fi; sleep 2; exec bash "$0" ;;
-7) journalctl -u strongswan-starter --no-pager -n 50; echo ""; pause; exec bash "$0" ;;
-x) exec menu ;;
-*) echo "Invalid option!"; sleep 1; exec bash "$0" ;;
+    1) bash "$DIR/add-ikev2.sh" ;;
+    2) bash "$DIR/trial-ikev2.sh" ;;
+    3) bash "$DIR/renew-ikev2.sh" ;;
+    4) bash "$DIR/del-ikev2.sh" ;;
+    5) bash "$DIR/list-ikev2.sh" ;;
+    6)
+        if systemctl restart strongswan-starter 2>/dev/null && systemctl is-active --quiet strongswan-starter 2>/dev/null; then
+            echo ""
+            theme_ok "IKEv2 service restarted."
+        else
+            echo ""
+            theme_err "IKEv2 failed to restart — check 'systemctl status strongswan-starter'."
+        fi
+        sleep 2
+        exec bash "$0"
+        ;;
+    7)
+        journalctl -u strongswan-starter --no-pager -n 50
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    x) exec menu ;;
+    *)
+        echo "Invalid option!"
+        sleep 1
+        exec bash "$0"
+        ;;
 esac

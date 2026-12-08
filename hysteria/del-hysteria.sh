@@ -1,21 +1,31 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - hysteria/del-hysteria.sh — delete a Hysteria2 user (numbered list).
 DB="/etc/hysteria/users.db"
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/hysteria ]] && DIR=/etc/autoscriptvpn/hysteria
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 clear
 theme_banner "DELETE HYSTERIA2 USER"
 echo ""
 mapfile -t users < <(awk '{print $1}' "$DB" 2>/dev/null)
-if [[ ${#users[@]} -eq 0 ]]; then theme_err "No Hysteria2 users found."; pause; exec m-hysteria; fi
+if [[ ${#users[@]} -eq 0 ]]; then
+    theme_err "No Hysteria2 users found."
+    pause
+    exec m-hysteria
+fi
 i=1
 for u in "${users[@]}"; do
     exp=$(awk -v u="$u" '$1 == u {print $3}' "$DB")
@@ -24,12 +34,22 @@ for u in "${users[@]}"; do
 done
 echo ""
 read -rp "Number (0 to cancel): " num
-[[ "$num" =~ ^[0-9]+$ ]] || { theme_err "Invalid number."; exit 1; }
+[[ "$num" =~ ^[0-9]+$ ]] || {
+    theme_err "Invalid number."
+    exit 1
+}
 [[ "$num" == "0" ]] && exec m-hysteria
-[[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || { theme_err "Number out of range."; exit 1; }
-user="${users[$((num-1))]}"
+[[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || {
+    theme_err "Number out of range."
+    exit 1
+}
+user="${users[$((num - 1))]}"
 read -rp "Delete Hysteria2 user: $user ? Type YES to confirm: " confirm
-[[ "$confirm" == "YES" ]] || { echo "Cancelled."; pause; exec m-hysteria; }
+[[ "$confirm" == "YES" ]] || {
+    echo "Cancelled."
+    pause
+    exec m-hysteria
+}
 db_remove_users "hysteria" "$user" || exit 1
 user_delete_record "$user" || exit 1
 rm -f "/etc/vpn/usage/$user.json" "$USERS_DIR/$user.locked"

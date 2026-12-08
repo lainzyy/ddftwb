@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - ssh/editssh.sh — edit an SSH account: password,
 # data limit (GB), max connections, or expiry (remaining days).
 # Passwords are hashed, so the current one cannot be shown — only
@@ -7,10 +9,16 @@
 # the Web UI and Telegram bot); expiry is also applied to the
 # system account with chage so logins actually stop on that date.
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 clear
@@ -33,11 +41,20 @@ for u in "${users[@]}"; do
     ((i++))
 done
 echo ""
-read -rp "Number (0 to cancel): " num
-[[ "$num" =~ ^[0-9]+$ ]] || { theme_err "Invalid number."; exit 1; }
+# Every read treats a closed stdin as "user quit": without this the
+# edit loop spun forever on EOF, and the password prompt generated and
+# APPLIED a random password nobody ever saw.
+read -rp "Number (0 to cancel): " num || exit 0
+[[ "$num" =~ ^[0-9]+$ ]] || {
+    theme_err "Invalid number."
+    exit 1
+}
 [[ "$num" == "0" ]] && exec m-ssh
-[[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || { theme_err "Number out of range."; exit 1; }
-user="${users[$((num-1))]}"
+[[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || {
+    theme_err "Number out of range."
+    exit 1
+}
+user="${users[$((num - 1))]}"
 
 # Current values (password is hashed — never shown, only replaced).
 cur_exp=$(user_field "$user" expiry)
@@ -63,9 +80,12 @@ save_record() {
     # failure the on-screen values are reloaded from disk so the
     # menu shows what is actually stored, not the unsaved change.
     if ! user_record "$user" "ssh" "$cur_uuid" "$cur_exp" "$cur_gb" "$cur_conn"; then
-        cur_exp=$(user_field "$user" expiry); [[ -z "$cur_exp" ]] && cur_exp="unlimited"
-        cur_gb=$(user_field "$user" data_limit_gb); [[ -z "$cur_gb" ]] && cur_gb="0"
-        cur_conn=$(user_field "$user" conn_limit); [[ -z "$cur_conn" ]] && cur_conn="0"
+        cur_exp=$(user_field "$user" expiry)
+        [[ -z "$cur_exp" ]] && cur_exp="unlimited"
+        cur_gb=$(user_field "$user" data_limit_gb)
+        [[ -z "$cur_gb" ]] && cur_gb="0"
+        cur_conn=$(user_field "$user" conn_limit)
+        [[ -z "$cur_conn" ]] && cur_conn="0"
         return 1
     fi
     sync_account_file
@@ -87,25 +107,36 @@ while true; do
     theme_item "x" "Back to SSH menu"
     theme_footer
     echo ""
-    read -rp "$(echo -e "${GOLD}❯ Select : ${NC}")" choice
+    read -rp "$(echo -e "${GOLD}❯ Select : ${NC}")" choice || exit 0
     case "$choice" in
         1)
             echo ""
-            read -rsp "New password (empty = generate one): " newpass
+            read -rsp "New password (empty = generate one): " newpass || {
+                echo ""
+                exit 0
+            }
             echo ""
             if [[ -z "$newpass" ]]; then
-                newpass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 12)
+                newpass=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 12)
                 echo "Generated password: $newpass"
             fi
-            echo "$user:$newpass" | chpasswd -c SHA512 2>/dev/null \
-                || { theme_err "Failed to change password."; pause; continue; }
+            echo "$user:$newpass" | chpasswd -c SHA512 2>/dev/null ||
+                {
+                    theme_err "Failed to change password."
+                    pause
+                    continue
+                }
             theme_ok "Password changed for $user."
             pause
             ;;
         2)
             echo ""
-            read -rp "New data limit in GB (0 = Unlimited) [current: $cur_gb]: " newgb
-            [[ "$newgb" =~ ^[0-9]+$ ]] || { theme_err "Invalid data limit."; pause; continue; }
+            read -rp "New data limit in GB (0 = Unlimited) [current: $cur_gb]: " newgb || exit 0
+            [[ "$newgb" =~ ^[0-9]+$ ]] || {
+                theme_err "Invalid data limit."
+                pause
+                continue
+            }
             cur_gb="$newgb"
             if save_record; then
                 theme_ok "Data limit for $user set to $cur_gb GB."
@@ -116,8 +147,12 @@ while true; do
             ;;
         3)
             echo ""
-            read -rp "New max connections (0 = Unlimited) [current: $cur_conn]: " newconn
-            [[ "$newconn" =~ ^[0-9]+$ ]] || { theme_err "Invalid connection limit."; pause; continue; }
+            read -rp "New max connections (0 = Unlimited) [current: $cur_conn]: " newconn || exit 0
+            [[ "$newconn" =~ ^[0-9]+$ ]] || {
+                theme_err "Invalid connection limit."
+                pause
+                continue
+            }
             cur_conn="$newconn"
             if save_record; then
                 theme_ok "Max connections for $user set to $cur_conn."
@@ -129,29 +164,49 @@ while true; do
         4)
             echo ""
             echo "Expiry options: 1) Set remaining days  2) Set unlimited  3) Set a date (YYYY-MM-DD)"
-            read -rp "Choice: " echoice
+            read -rp "Choice: " echoice || exit 0
             case "$echoice" in
                 1)
-                    read -rp "Remaining days from today: " days
-                    [[ "$days" =~ ^[0-9]+$ && "$days" -gt 0 ]] || { theme_err "Invalid days."; pause; continue; }
+                    read -rp "Remaining days from today: " days || exit 0
+                    [[ "$days" =~ ^[0-9]+$ && "$days" -gt 0 ]] || {
+                        theme_err "Invalid days."
+                        pause
+                        continue
+                    }
                     new_exp=$(date -d "$days days" +%Y-%m-%d)
                     ;;
                 2)
                     new_exp="unlimited"
                     ;;
                 3)
-                    read -rp "Expiry date (YYYY-MM-DD): " new_exp
-                    date -d "$new_exp" +%F >/dev/null 2>&1 || { theme_err "Invalid date."; pause; continue; }
+                    read -rp "Expiry date (YYYY-MM-DD): " new_exp || exit 0
+                    date -d "$new_exp" +%F >/dev/null 2>&1 || {
+                        theme_err "Invalid date."
+                        pause
+                        continue
+                    }
                     new_exp=$(date -d "$new_exp" +%F)
                     ;;
-                *) theme_err "Invalid choice."; pause; continue ;;
+                *)
+                    theme_err "Invalid choice."
+                    pause
+                    continue
+                    ;;
             esac
             if [[ "$new_exp" == "unlimited" ]]; then
-                chage -E -1 "$user" 2>/dev/null || usermod -e "" "$user" 2>/dev/null \
-                    || { theme_err "Failed to remove the expiry."; pause; continue; }
+                chage -E -1 "$user" 2>/dev/null || usermod -e "" "$user" 2>/dev/null ||
+                    {
+                        theme_err "Failed to remove the expiry."
+                        pause
+                        continue
+                    }
             else
-                chage -E "$new_exp" "$user" 2>/dev/null || usermod -e "$new_exp" "$user" 2>/dev/null \
-                    || { theme_err "Failed to update the account expiry."; pause; continue; }
+                chage -E "$new_exp" "$user" 2>/dev/null || usermod -e "$new_exp" "$user" 2>/dev/null ||
+                    {
+                        theme_err "Failed to update the account expiry."
+                        pause
+                        continue
+                    }
             fi
             cur_exp="$new_exp"
             if save_record; then
@@ -161,7 +216,10 @@ while true; do
             fi
             pause
             ;;
-        x|X) exec m-ssh ;;
-        *) theme_err "Invalid choice."; pause ;;
+        x | X) exec m-ssh ;;
+        *)
+            theme_err "Invalid choice."
+            pause
+            ;;
     esac
 done

@@ -69,6 +69,15 @@ tree or overwrite newer accounts with old account backups.
   UDP rule ordering, gateway/certificate rollback and native routing probes.
 - Go and Python SSH transport suites cover framing limits, TLS, payload
   forwarding, deadlines and connection lifetime behaviour.
+- tests/test_protocol_menus.py drives the real protocol submenu entry
+  points (EOF at selection, failed and successful restart, inactive
+  units, log/back navigation, account dispatch) and all 28 Xray
+  option/protocol combinations, with theme rendering stubbed out.
+- tests/test_account_lifecycle.py covers account operations whose
+  failure used to report success: ZiVPN add/trial rebuild rollback,
+  ZiVPN renew abort with the old expiry retained, SSH edit at EOF
+  (never generating or applying an unseen password) and WireGuard peer
+  rollback on both client-write and restart failure.
 
 Run from the repository root:
 
@@ -79,6 +88,7 @@ python3 -m unittest discover -s sshws -p 'test_*.py' -v
 (cd internal/go && go test -count=1 -timeout=30s ./... && go vet ./...)
 find . -type f \( -name '*.sh' -o -name 'm-*' -o -name tools-menu \) -not -path './.git/*' -not -path './deps/*' -print0 | xargs -0 -n1 bash -n
 find . -type f \( -name '*.sh' -o -name 'm-*' -o -name tools-menu \) -not -path './.git/*' -not -path './deps/*' -print0 | xargs -0 shellcheck -S error
+find . -type f \( -name '*.sh' -o -name 'm-*' -o -name tools-menu \) -not -path './.git/*' -not -path './deps/*' -print0 | xargs -0 shfmt -d -i 4 -ci
 python3 -m py_compile webui/app.py webui/telegram_bot.py tools/firewall-cleanup.py
 git diff --check
 ```
@@ -88,14 +98,27 @@ and XRAY_TEST_BINARY for Xray. GATE_SLOW_TEST=1 includes the >60-second
 idle connection probe. Without these inputs the corresponding tests skip;
 a skipped test is not proof of interoperability.
 
-Validation for the interactive/domain audit: the complete native-enabled
-suite passed 185 tests, including authenticated Xray WS/WSS/gRPC and the
-65-second idle probe. The final focused interactive suite passed 37 tests,
-including later alias-write recovery and DNS tunnel validation cases. Go
-tests/vet, 32 Python SSH transport tests, whole-tree Bash syntax and
-ShellCheck error checks passed. An earlier full run returned one HTTP 502
-at the idle probe handshake; the isolated Xray-to-idle sequence and the
-subsequent complete run passed. Its intermittent cause is not established.
+Validation for this audit: the complete native-enabled suite passed
+**202 tests**, including authenticated Xray WS/WSS/gRPC and the 65-second
+idle probe. The protocol-menu suite passed 7 tests and the account
+lifecycle suite 7 tests. Go tests/vet, 32 Python SSH transport tests,
+whole-tree Bash syntax, `shfmt -d -i 4 -ci` and ShellCheck at every
+severity (0 findings across all 177 tracked shell scripts) passed, as did
+`git diff --check`.
+
+shfmt runs with `-i 4 -ci`: this repo indents four spaces and nests
+`case` arms. Default tabs would rewrite every file, and `-bn` would
+rewrite 54 more (trailing `&& \` continuations), so neither is used.
+Formatting is not cosmetic here — `shfmt` canonicalises redirections
+(`cat > /path` becomes `cat >/path`), which is why the native gateway
+fixture now matches `cat >+\s*/etc/stunnel/stunnel.conf` instead of
+requiring a space.
+
+Two earlier full runs returned one HTTP 502 at the idle probe handshake;
+the isolated native class (9 tests) and a subsequent complete run passed.
+The failure is intermittent and its cause is not established — the idle
+test now prints `nginx-error.log` on a handshake failure so the failing
+upstream is captured when it recurs.
 
 ## Required fresh-VPS checks
 

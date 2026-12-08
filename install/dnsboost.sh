@@ -41,7 +41,6 @@ installer_begin "xray slowdns slowdns2 dns-router" \
     /etc/systemd/system/slowdns2.service \
     /etc/systemd/system/dns-router.service || exit 1
 
-
 step "Installing DNS Boost (parallel DNSTT + V2Ray over DNS)..."
 
 # ---------- preconditions: fail BEFORE touching the old path ----------
@@ -59,7 +58,10 @@ if [[ ! -f /etc/systemd/system/slowdns.service ]] && ! ss -uln 2>/dev/null | gre
 fi
 ROUTER_SRC=""
 for _r in /etc/autoscriptvpn/dnsboost/dns-router.py "$SCRIPT_DIR/dnsboost/dns-router.py"; do
-    [[ -f "$_r" ]] && { ROUTER_SRC="$_r"; break; }
+    [[ -f "$_r" ]] && {
+        ROUTER_SRC="$_r"
+        break
+    }
 done
 [[ -n "$ROUTER_SRC" ]] || {
     err "dns-router.py not found in the repo — DNS Boost was not installed."
@@ -76,7 +78,10 @@ command -v jq >/dev/null 2>&1 || {
 
 # ---------- domains ----------
 DOMAIN=$(normalize_domain "$(cat /root/domain 2>/dev/null)")
-valid_domain "$DOMAIN" || { err "Valid /root/domain is required. Run setup.sh first."; exit 1; }
+valid_domain "$DOMAIN" || {
+    err "Valid /root/domain is required. Run setup.sh first."
+    exit 1
+}
 BASE_DOMAIN="$DOMAIN"
 if [[ "$DOMAIN" == *.*.* ]]; then
     BASE_DOMAIN="${DOMAIN#*.}"
@@ -91,20 +96,29 @@ if [[ -s /etc/vpn/dnsboost.conf ]]; then
 fi
 NS_DOMAIN=$(normalize_domain "$NS_DOMAIN")
 NS2_DOMAIN=$(normalize_domain "$NS2_DOMAIN")
-valid_domain "$NS_DOMAIN" && valid_domain "$NS2_DOMAIN" && [[ "$NS_DOMAIN" != "$NS2_DOMAIN" ]] \
-    || { err "DNS Boost needs two valid, distinct saved tunnel domains. Repair the domain settings before reinstalling."; exit 1; }
+valid_domain "$NS_DOMAIN" && valid_domain "$NS2_DOMAIN" && [[ "$NS_DOMAIN" != "$NS2_DOMAIN" ]] ||
+    {
+        err "DNS Boost needs two valid, distinct saved tunnel domains. Repair the domain settings before reinstalling."
+        exit 1
+    }
 step "Old SlowDNS NS domain : $NS_DOMAIN"
 step "DNS Boost NS domain  : $NS2_DOMAIN"
 warn "DNS Boost needs an NS record at your DNS provider: $NS2_DOMAIN NS -> $DOMAIN — without it, no client can reach the new tunnel."
 
 # ---------- keypair for the second tunnel (own key, own domain) ----------
 if [[ -e /etc/vpn/dnstt2.key || -e /etc/vpn/dnstt2.pub ]]; then
-    [[ -s /etc/vpn/dnstt2.key && -s /etc/vpn/dnstt2.pub ]] \
-        || { err "Incomplete DNSTT keypair; restore the missing key from backup. Reinstall will not rotate client keys."; exit 1; }
+    [[ -s /etc/vpn/dnstt2.key && -s /etc/vpn/dnstt2.pub ]] ||
+        {
+            err "Incomplete DNSTT keypair; restore the missing key from backup. Reinstall will not rotate client keys."
+            exit 1
+        }
 else
     /usr/local/bin/dnstt-server -gen-key -privkey-file /etc/vpn/dnstt2.key \
-        -pubkey-file /etc/vpn/dnstt2.pub >/dev/null 2>&1 \
-        || { err "DNSTT key generation failed."; exit 1; }
+        -pubkey-file /etc/vpn/dnstt2.pub >/dev/null 2>&1 ||
+        {
+            err "DNSTT key generation failed."
+            exit 1
+        }
 fi
 chmod 600 /etc/vpn/dnstt2.key || exit 1
 chmod 644 /etc/vpn/dnstt2.pub || exit 1
@@ -115,7 +129,7 @@ fi
 
 # ---------- config ----------
 mkdir -p /etc/vpn || exit 1
-cat > /etc/vpn/dnsboost.conf <<EOF || exit 1
+cat >/etc/vpn/dnsboost.conf <<EOF || exit 1
 # 2026//ddftwb
 DNSBOOST_NS_DOMAIN="$NS2_DOMAIN"
 DNSBOOST_OLD_NS_DOMAIN="$NS_DOMAIN"
@@ -129,8 +143,11 @@ chmod 600 /etc/vpn/dnsboost.conf || exit 1
 # ---------- router binary ----------
 cp -f "$ROUTER_SRC" /usr/local/bin/dns-router.py || exit 1
 chmod 755 /usr/local/bin/dns-router.py || exit 1
-python3 -m py_compile /usr/local/bin/dns-router.py 2>/dev/null \
-    || { err "dns-router.py has a Python syntax error."; exit 1; }
+python3 -m py_compile /usr/local/bin/dns-router.py 2>/dev/null ||
+    {
+        err "dns-router.py has a Python syntax error."
+        exit 1
+    }
 
 # ---------- Xray SOCKS inbound (localhost only, no auth) ----------
 # The template already has it for fresh installs; on an update the
@@ -142,23 +159,29 @@ if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
         tmpcfg=$(mktemp /etc/xray/.inbound.XXXXXX.json) || exit 1
         _INSTALL_CLEANUP_PATHS+=("$tmpcfg")
         if jq '.inbounds += [{"listen":"127.0.0.1","port":10808,"protocol":"socks","settings":{"auth":"noauth","udp":true},"tag":"dns-socks"}]' \
-                /etc/xray/config.json > "$tmpcfg" 2>/dev/null \
-           && xray -test -config "$tmpcfg" >/dev/null 2>&1; then
+            /etc/xray/config.json >"$tmpcfg" 2>/dev/null &&
+            xray -test -config "$tmpcfg" >/dev/null 2>&1; then
             cp -p /etc/xray/config.json /etc/xray/config.json.bak && chmod 600 /etc/xray/config.json.bak || exit 1
             mv -f "$tmpcfg" /etc/xray/config.json || exit 1
             chmod 600 /etc/xray/config.json || exit 1
-            systemctl restart xray 2>/dev/null || { err "Xray restart failed after adding the SOCKS inbound."; exit 1; }
+            systemctl restart xray 2>/dev/null || {
+                err "Xray restart failed after adding the SOCKS inbound."
+                exit 1
+            }
             # Verify Xray came back with the SOCKS inbound up — a
             # bad config (or a port conflict) can leave Xray down
             # while the install carries on. Same pattern as
             # reality.sh: restore the backup and fail loudly.
             _XR_OK=0
             for _i in 1 2 3 4 5; do
-                if systemctl is-active --quiet xray 2>/dev/null \
-                    && ss -tln 2>/dev/null | grep -q '127.0.0.1:10808'; then _XR_OK=1; break; fi
+                if systemctl is-active --quiet xray 2>/dev/null &&
+                    ss -tln 2>/dev/null | grep -q '127.0.0.1:10808'; then
+                    _XR_OK=1
+                    break
+                fi
                 sleep 1
             done
-            if (( _XR_OK == 0 )); then
+            if ((_XR_OK == 0)); then
                 err "Xray failed to start after adding the SOCKS inbound — restoring backup."
                 cp -f /etc/xray/config.json.bak /etc/xray/config.json || exit 1
                 systemctl restart xray 2>/dev/null || true
@@ -177,7 +200,7 @@ fi
 
 # ---------- services ----------
 # slowdns2: second tunnel, v2dns domain -> Xray SOCKS.
-cat > /etc/systemd/system/slowdns2.service <<EOF || exit 1
+cat >/etc/systemd/system/slowdns2.service <<EOF || exit 1
 # 2026//ddftwb
 [Unit]
 Description=SlowDNS (DNSTT) Server - DNS Boost tunnel (V2Ray/SOCKS)
@@ -205,7 +228,7 @@ if [[ -s /etc/vpn/slipstream.conf ]]; then
     SLIP_DOM=$(grep -oP '^SLIPSTREAM_NS_DOMAIN="\K[^"]+' /etc/vpn/slipstream.conf 2>/dev/null || true)
     [[ -n "$SLIP_DOM" ]] && SLIP_ARGS=" --slip-domain $SLIP_DOM --slip-backend 127.0.0.1:5303"
 fi
-cat > /etc/systemd/system/dns-router.service <<EOF || exit 1
+cat >/etc/systemd/system/dns-router.service <<EOF || exit 1
 # 2026//ddftwb
 [Unit]
 Description=DNS Boost router (UDP 53 -> SlowDNS tunnels)
@@ -237,8 +260,8 @@ fi
 
 # ---------- iptables: UDP 53 -> 5300 (unchanged rule, re-asserted) ----------
 iptables -t nat -D PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
-iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || \
-iptables -t nat -I PREROUTING 1 -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null ||
+    iptables -t nat -I PREROUTING 1 -p udp --dport 53 -j REDIRECT --to-ports 5300 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 # ---------- start everything (new tunnel first, router last) ----------
@@ -272,6 +295,7 @@ echo ""
 step "DNS Boost status:"
 _VERIFY_FAIL=0
 for _p in "5300 dns-router" "5301 slowdns2" "5302 slowdns" "10808 xray-socks"; do
+    # shellcheck disable=SC2086  # $_p is "PORT UNIT"; the split is intended.
     set -- $_p
     if ss -uln 2>/dev/null | grep -q ":$1 " || ss -tln 2>/dev/null | grep -q ":$1 "; then
         printf '  UDP/TCP %-6s %-12s listening\n' "$1" "$2" >&2

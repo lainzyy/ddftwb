@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - tools/slowdns-info.sh
 #  Shows the SlowDNS (DNSTT) connection details a client needs:
@@ -9,7 +11,10 @@
 #  which never showed the domain or the public key.
 # ==========================================================
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 
 clear
@@ -18,7 +23,7 @@ theme_banner "SLOWDNS (DNSTT)"
 NS_DOMAIN=""
 [[ -s /etc/vpn/slowdns.conf ]] && NS_DOMAIN=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
 PUBKEY=""
-[[ -s /etc/vpn/dnstt.pub ]] && PUBKEY=$(tr -d '[:space:]' < /etc/vpn/dnstt.pub)
+[[ -s /etc/vpn/dnstt.pub ]] && PUBKEY=$(tr -d '[:space:]' </etc/vpn/dnstt.pub)
 MAIN_DOMAIN="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
 
 echo ""

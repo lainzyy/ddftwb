@@ -94,15 +94,15 @@ _save_usage() {
     local user="$1" used="$2" file="$USAGE_DIR/$1.json" _tmp
     shift 2
     local pairs=("$@") updated=" " i k v
-    for (( i=0; i+1 < ${#pairs[@]}; i+=2 )); do updated="$updated${pairs[$i]} "; done
+    for ((i = 0; i + 1 < ${#pairs[@]}; i += 2)); do updated="$updated${pairs[$i]} "; done
     # v2.52: unique temp name (mktemp) — the fixed "$file.tmp" let two
     # concurrent runs overwrite each other's in-progress file.
     _tmp=$(mktemp "$file.XXXXXX.tmp" 2>/dev/null) || _tmp="$file.tmp"
     {
         printf '{\n  "username": "%s",\n  "used_bytes": %s,\n  "updated": "%s"' \
             "$user" "$used" "$(date '+%Y-%m-%d %H:%M')"
-        for (( i=0; i+1 < ${#pairs[@]}; i+=2 )); do
-            printf ',\n  "last_%s": %s' "${pairs[$i]}" "${pairs[$i+1]}"
+        for ((i = 0; i + 1 < ${#pairs[@]}; i += 2)); do
+            printf ',\n  "last_%s": %s' "${pairs[$i]}" "${pairs[$i + 1]}"
         done
         if [[ -f "$file" ]]; then
             grep -o '"last_[a-z_]*"[[:space:]]*:[[:space:]]*[0-9]*' "$file" 2>/dev/null | while IFS= read -r _line; do
@@ -119,7 +119,7 @@ _save_usage() {
             [[ -n "$_avail" ]] && printf ',\n  "usage_available": %s' "$_avail"
         fi
         printf '\n}\n'
-    } > "$_tmp"
+    } >"$_tmp"
     mv "$_tmp" "$file" 2>/dev/null || rm -f "$_tmp"
     chmod 600 "$file" 2>/dev/null || true
 }
@@ -138,14 +138,17 @@ _add_bytes() {
         used=$(grep -o '"used_bytes"[[:space:]]*:[[:space:]]*[0-9]*' "$file" | grep -o '[0-9]*$' || echo 0)
         [[ -z "$used" ]] && used=0
     fi
-    used=$(( used + delta ))
+    used=$((used + delta))
     _save_usage "$user" "$used"
 }
 
 # _last_counter USER KIND — read the stored last counter value
 _last_counter() {
     local file="$USAGE_DIR/$1.json"
-    [[ -f "$file" ]] || { echo 0; return; }
+    [[ -f "$file" ]] || {
+        echo 0
+        return
+    }
     local v
     v=$(grep -o "\"last_$2\"[[:space:]]*:[[:space:]]*[0-9]*" "$file" | grep -o '[0-9]*$' || echo 0)
     [[ -z "$v" ]] && v=0
@@ -172,7 +175,7 @@ _set_usage_available() {
     local user="$1" value="$2" file="$USAGE_DIR/$1.json" tmp
     if [[ -f "$file" ]] && command -v jq >/dev/null 2>&1; then
         tmp=$(mktemp)
-        if jq --argjson v "$value" '.usage_available = $v' "$file" > "$tmp" 2>/dev/null; then
+        if jq --argjson v "$value" '.usage_available = $v' "$file" >"$tmp" 2>/dev/null; then
             mv "$tmp" "$file" 2>/dev/null || rm -f "$tmp"
             chmod 600 "$file" 2>/dev/null || true
         else
@@ -180,7 +183,7 @@ _set_usage_available() {
         fi
     elif [[ ! -f "$file" ]]; then
         printf '{\n  "username": "%s",\n  "used_bytes": 0,\n  "updated": "%s",\n  "usage_available": %s\n}\n' \
-            "$user" "$(date '+%Y-%m-%d %H:%M')" "$value" > "$file" 2>/dev/null || true
+            "$user" "$(date '+%Y-%m-%d %H:%M')" "$value" >"$file" 2>/dev/null || true
         chmod 600 "$file" 2>/dev/null || true
     fi
 }
@@ -214,7 +217,7 @@ if command -v xray >/dev/null 2>&1 && [[ -f "$XRAY_CONFIG" ]]; then
             [[ -f "$USERS_DIR/$name.json" ]] || continue
             [[ "$value" =~ ^[0-9]+$ ]] || continue
             last=$(_last_counter "$name" "xray_$kind")
-            if (( value >= last )); then delta=$(( value - last )); else delta=$value; fi
+            if ((value >= last)); then delta=$((value - last)); else delta=$value; fi
             _add_bytes "$name" "$delta"
             _store_counter "$name" "xray_$kind" "$value"
             _set_usage_available "$name" true
@@ -233,7 +236,7 @@ if command -v iptables >/dev/null 2>&1; then
         user=$(getent passwd "$uid" 2>/dev/null | cut -d: -f1)
         [[ -n "$user" ]] || continue
         last=$(_last_counter "$user" "ssh")
-        if (( bytes >= last )); then delta=$(( bytes - last )); else delta=$bytes; fi
+        if ((bytes >= last)); then delta=$((bytes - last)); else delta=$bytes; fi
         _add_bytes "$user" "$delta"
         _store_counter "$user" "ssh" "$bytes"
     done
@@ -253,7 +256,7 @@ if [[ -s "$HY_STATS_SECRET_FILE" ]] && command -v curl >/dev/null 2>&1 && comman
     _hy_secret=$(cat "$HY_STATS_SECRET_FILE" 2>/dev/null | tr -d '[:space:]')
     _hy_cfg=$(mktemp)
     chmod 600 "$_hy_cfg" 2>/dev/null || true
-    printf 'header = "Authorization: %s"\n' "$_hy_secret" > "$_hy_cfg"
+    printf 'header = "Authorization: %s"\n' "$_hy_secret" >"$_hy_cfg"
     _hy_json=$(curl -fsSL -m 10 -K "$_hy_cfg" http://127.0.0.1:10294/traffic 2>/dev/null || true)
     rm -f "$_hy_cfg"
     if printf '%s' "$_hy_json" | jq -e 'type == "object"' >/dev/null 2>&1; then
@@ -262,9 +265,9 @@ if [[ -s "$HY_STATS_SECRET_FILE" ]] && command -v curl >/dev/null 2>&1 && comman
             # Only real users of this protocol (a name in the stats
             # map that is not in users.db is ignored, never inventoried).
             grep -q "^${_user}[[:space:]]" /etc/hysteria/users.db 2>/dev/null || continue
-            _total=$(( _tx + _rx ))
+            _total=$((_tx + _rx))
             _last=$(_last_counter "$_user" "hysteria")
-            if (( _total >= _last )); then _delta=$(( _total - _last )); else _delta=$_total; fi
+            if ((_total >= _last)); then _delta=$((_total - _last)); else _delta=$_total; fi
             _add_bytes "$_user" "$_delta"
             _store_counter "$_user" "hysteria" "$_total"
         done
@@ -305,7 +308,7 @@ if command -v mita >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
             [[ "$_total" =~ ^[0-9]+$ ]] || continue
             grep -q "^${_user}[[:space:]]" /etc/mieru/users.db 2>/dev/null || continue
             _last=$(_last_counter "$_user" "mieru")
-            if (( _total >= _last )); then _delta=$(( _total - _last )); else _delta=$_total; fi
+            if ((_total >= _last)); then _delta=$((_total - _last)); else _delta=$_total; fi
             _add_bytes "$_user" "$_delta"
             _store_counter "$_user" "mieru" "$_total"
         done
@@ -324,8 +327,9 @@ fi
 # has two IKE_SAs). Counters reset on rekey/reconnect — the delta
 # logic handles that, the same as the Xray/SSH counters.
 if command -v ipsec >/dev/null 2>&1; then
-    _ike_status=$(ipsec statusall 2>/dev/null); _ike_rc=$?
-    if (( _ike_rc == 0 )); then
+    _ike_status=$(ipsec statusall 2>/dev/null)
+    _ike_rc=$?
+    if ((_ike_rc == 0)); then
         printf '%s\n' "$_ike_status" | awk '
             /: ESTABLISHED / {
                 cur = $0
@@ -344,7 +348,7 @@ if command -v ipsec >/dev/null 2>&1; then
             [[ "$_total" =~ ^[0-9]+$ ]] || continue
             grep -q "^${_user}[[:space:]]" /etc/ikev2/users.db 2>/dev/null || continue
             _last=$(_last_counter "$_user" "ikev2")
-            if (( _total >= _last )); then _delta=$(( _total - _last )); else _delta=$_total; fi
+            if ((_total >= _last)); then _delta=$((_total - _last)); else _delta=$_total; fi
             _add_bytes "$_user" "$_delta"
             _store_counter "$_user" "ikev2" "$_total"
         done

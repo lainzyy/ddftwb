@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - openvpn/trial-openvpn.sh
 #  1-day trial OpenVPN account: a short-lived client
@@ -11,10 +13,16 @@
 #  Telegram: @PacketBreaker
 # ==========================================================
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,24 +43,40 @@ if ! ovpn_installed; then
     exec m-openvpn
 fi
 
-user="trial$(tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
+user="trial$(tr -dc 'a-z0-9' </dev/urandom | head -c 6)"
 # Loop until the generated trial name is absent — a random
 # collision used to overwrite an existing trial account.
 while [[ -f "/etc/vpn/users/$user.json" ]] || ovpn_cert_exists "$user"; do
-    user="trial$(tr -dc 'a-z0-9' < /dev/urandom | head -c 6)"
+    user="trial$(tr -dc 'a-z0-9' </dev/urandom | head -c 6)"
 done
 EXP=$(date -d "tomorrow" +%Y-%m-%d)
 domain=$(ovpn_domain)
-[[ -n "$domain" ]] || { theme_err "No domain or public IP found — write the server domain to /root/domain first."; pause; exec m-openvpn; }
+[[ -n "$domain" ]] || {
+    theme_err "No domain or public IP found — write the server domain to /root/domain first."
+    pause
+    exec m-openvpn
+}
 
 # Build the client certificate. --batch only: exporting
 # EASYRSA_BATCH as well makes easy-rsa 3.1.7 fail with an
 # "Option conflict" (same rule as add-openvpn.sh).
-cd "$OVPN_EASYRSA_DIR" || { theme_err "Cannot enter $OVPN_EASYRSA_DIR."; pause; exec m-openvpn; }
-./easyrsa --batch build-client-full "$user" nopass >/dev/null 2>&1 \
-    || { theme_err "Failed to build the client certificate for $user."; pause; exec m-openvpn; }
-[[ -f "$OVPN_PKI/issued/$user.crt" && -f "$OVPN_PKI/private/$user.key" ]] \
-    || { theme_err "easyrsa finished but the client certificate/key are missing."; pause; exec m-openvpn; }
+cd "$OVPN_EASYRSA_DIR" || {
+    theme_err "Cannot enter $OVPN_EASYRSA_DIR."
+    pause
+    exec m-openvpn
+}
+./easyrsa --batch build-client-full "$user" nopass >/dev/null 2>&1 ||
+    {
+        theme_err "Failed to build the client certificate for $user."
+        pause
+        exec m-openvpn
+    }
+[[ -f "$OVPN_PKI/issued/$user.crt" && -f "$OVPN_PKI/private/$user.key" ]] ||
+    {
+        theme_err "easyrsa finished but the client certificate/key are missing."
+        pause
+        exec m-openvpn
+    }
 
 # Rollback on bundle/record failure: revoke the fresh cert instead
 # of leaving an orphan that can connect with no account file.

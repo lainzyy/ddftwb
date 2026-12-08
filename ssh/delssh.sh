@@ -1,11 +1,19 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - ssh/delssh.sh — delete an SSH user by numbered list.
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 # Non-interactive (panel/bot) mode: delssh.sh USER deletes without
@@ -13,7 +21,10 @@ done
 if [[ $# -ge 1 && -n "${1:-}" ]]; then
     user="$1"
     uid=$(id -u "$user" 2>/dev/null || true)
-    [[ -n "$uid" ]] || { echo "User $user does not exist."; exit 1; }
+    [[ -n "$uid" ]] || {
+        echo "User $user does not exist."
+        exit 1
+    }
     pkill -u "$user" 2>/dev/null || true
     sleep 1
     userdel -f -r "$user" >/dev/null 2>&1 || userdel -f "$user" >/dev/null 2>&1 || true
@@ -57,14 +68,24 @@ for u in "${users[@]}"; do
 done
 echo ""
 read -rp "Number: " num
-[[ "$num" =~ ^[0-9]+$ ]] || { theme_err "Invalid number."; exit 1; }
+[[ "$num" =~ ^[0-9]+$ ]] || {
+    theme_err "Invalid number."
+    exit 1
+}
 [[ "$num" == "0" ]] && exec m-ssh
-[[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || { theme_err "Number out of range."; exit 1; }
+[[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || {
+    theme_err "Number out of range."
+    exit 1
+}
 
-user="${users[$((num-1))]}"
+user="${users[$((num - 1))]}"
 echo ""
 read -rp "Delete SSH user: $user ? Type YES to confirm: " confirm
-[[ "$confirm" == "YES" ]] || { echo "Cancelled."; pause; exec m-ssh; }
+[[ "$confirm" == "YES" ]] || {
+    echo "Cancelled."
+    pause
+    exec m-ssh
+}
 
 # Kill sessions, remove the system user, remove records.
 uid=$(id -u "$user" 2>/dev/null || true)

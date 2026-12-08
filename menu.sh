@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - menu.sh
 #  Main menu. Same layout as AutoscriptXRAY (System Info,
@@ -10,17 +12,22 @@
 
 # ---------- theme + library ----------
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 # Real installed version (was a static "V2.0"); theme.sh reads it from VERSION.
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 RED='\033[1;38;5;203m'
 GREEN='\033[1;38;5;48m'
 YELLOW='\033[1;38;5;220m'
-BLUE='\033[1;38;5;99m'
 CYAN='\033[1;38;5;51m'
 WHITE='\033[1;38;5;231m'
 NC='\033[0m'
@@ -31,13 +38,19 @@ CONFIG="/etc/xray/config.json"
 loading() {
     local text="$1"
     echo -ne "${CYAN}> ${text}${NC}"
-    for _ in 1 2 3; do echo -ne "."; sleep 0.3; done
+    for _ in 1 2 3; do
+        echo -ne "."
+        sleep 0.3
+    done
     echo ""
 }
 
 type_text() {
     local delay="${2:-0.02}"
-    while IFS= read -r -n1 char; do printf "%s" "$char"; sleep "$delay"; done
+    while IFS= read -r -n1 char; do
+        printf "%s" "$char"
+        sleep "$delay"
+    done
     echo
 }
 
@@ -91,7 +104,8 @@ HYSTERIA=$(svc_status hysteria-server)
 HYSTERIA1=$(svc_status hysteria1-server)
 ANYTLS=$(svc_status sing-box)
 JUICITY=$(svc_status juicity-server)
-MIERU=$(mita status 2>/dev/null | grep -qi "RUNNING" && echo ONLINE || svc_status mita)
+MIERU=$(svc_status mita)
+if mita status 2>/dev/null | grep -qi RUNNING; then MIERU=ONLINE; fi
 TUIC=$(svc_status sing-box)
 IKEV2=$(addon_status ikev2)
 DNSBOOST=$(svc_status dns-router)
@@ -102,27 +116,35 @@ VMESS=$(jq '[.inbounds[] | select(.tag=="vmess-ws-tls").settings.clients[]?] | l
 VLESS=$(jq '[.inbounds[] | select(.tag=="vless-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
 TROJAN=$(jq '[.inbounds[] | select(.tag=="trojan-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
 SSWS=$(jq '[.inbounds[] | select(.tag=="ssws-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
-ZIVPN_USER=$(grep -c . /etc/zivpn/users.db 2>/dev/null); ZIVPN_USER=${ZIVPN_USER:-0}
-HYSTERIA_USER=$(grep -c . /etc/hysteria/users.db 2>/dev/null); HYSTERIA_USER=${HYSTERIA_USER:-0}
-HYSTERIA1_USER=$(grep -c . /etc/hysteria1/users.db 2>/dev/null); HYSTERIA1_USER=${HYSTERIA1_USER:-0}
-ANYTLS_USER=$(grep -c . /etc/sing-box/users.db 2>/dev/null); ANYTLS_USER=${ANYTLS_USER:-0}
-JUICITY_USER=$(grep -c . /etc/juicity/users.db 2>/dev/null); JUICITY_USER=${JUICITY_USER:-0}
-MIERU_USER=$(grep -c . /etc/mieru/users.db 2>/dev/null); MIERU_USER=${MIERU_USER:-0}
-TUIC_USER=$(grep -c . /etc/sing-box/tuic-users.db 2>/dev/null); TUIC_USER=${TUIC_USER:-0}
-IKEV2_USER=$(grep -c . /etc/ikev2/users.db 2>/dev/null); IKEV2_USER=${IKEV2_USER:-0}
+ZIVPN_USER=$(grep -c . /etc/zivpn/users.db 2>/dev/null)
+ZIVPN_USER=${ZIVPN_USER:-0}
+HYSTERIA_USER=$(grep -c . /etc/hysteria/users.db 2>/dev/null)
+HYSTERIA_USER=${HYSTERIA_USER:-0}
+HYSTERIA1_USER=$(grep -c . /etc/hysteria1/users.db 2>/dev/null)
+HYSTERIA1_USER=${HYSTERIA1_USER:-0}
+ANYTLS_USER=$(grep -c . /etc/sing-box/users.db 2>/dev/null)
+ANYTLS_USER=${ANYTLS_USER:-0}
+JUICITY_USER=$(grep -c . /etc/juicity/users.db 2>/dev/null)
+JUICITY_USER=${JUICITY_USER:-0}
+MIERU_USER=$(grep -c . /etc/mieru/users.db 2>/dev/null)
+MIERU_USER=${MIERU_USER:-0}
+TUIC_USER=$(grep -c . /etc/sing-box/tuic-users.db 2>/dev/null)
+TUIC_USER=${TUIC_USER:-0}
+IKEV2_USER=$(grep -c . /etc/ikev2/users.db 2>/dev/null)
+IKEV2_USER=${IKEV2_USER:-0}
 # v2.52: count only VPN SSH users — users with a record in
 # /etc/vpn/users/ (list_users ssh, lib.sh). The old loop also counted
 # any UID >= 1000 account with a login shell, so the cloud default
 # user (e.g. `ubuntu`) inflated the SSH total.
 SSH_USER=$(list_users ssh 2>/dev/null | wc -l)
-TOTAL=$(( VMESS + VLESS + TROJAN + SSWS + ZIVPN_USER + HYSTERIA_USER + HYSTERIA1_USER + ANYTLS_USER + JUICITY_USER + MIERU_USER + TUIC_USER + IKEV2_USER + SSH_USER ))
+TOTAL=$((VMESS + VLESS + TROJAN + SSWS + ZIVPN_USER + HYSTERIA_USER + HYSTERIA1_USER + ANYTLS_USER + JUICITY_USER + MIERU_USER + TUIC_USER + IKEV2_USER + SSH_USER))
 
 # ---------- REAL online users (see lib.sh for the method) ----------
 ONLINE_SSH=$(online_count ssh)
 ONLINE_XRAY=$(online_count xray)
 ONLINE_WG=$(online_count wireguard)
 ONLINE_OVPN=$(online_count openvpn)
-ONLINE=$(( ONLINE_SSH + ONLINE_XRAY + ONLINE_WG + ONLINE_OVPN ))
+ONLINE=$((ONLINE_SSH + ONLINE_XRAY + ONLINE_WG + ONLINE_OVPN))
 
 # ---------- init ----------
 clear
@@ -255,38 +277,49 @@ run_tool() {
 read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" menu || exit 0
 
 case $menu in
-1) run_submenu m-ssh ;;
-2) run_submenu m-vmess ;;
-3) run_submenu m-vless ;;
-4) run_submenu m-trojan ;;
-5) run_submenu m-ssws ;;
-6) run_submenu m-wg ;;
-7) run_submenu m-zivpn ;;
-8) run_submenu tools-menu ;;
-9) run_tool /etc/autoscriptvpn/tools/running.sh ;;
-10) sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null; echo "RAM cache cleared."; sleep 1; exec "$0" ;;
-11) reboot ;;
-12) bash /etc/autoscriptvpn/uninstall.sh ;;
-13) systemctl status udp-custom --no-pager; echo ""; pause; exec "$0" ;;
-14) run_submenu m-openvpn ;;
-15) run_tool /etc/autoscriptvpn/tools/slowdns-info.sh ;;
-16) run_tool /etc/autoscriptvpn/tools/online.sh ;;
-17) run_tool /etc/autoscriptvpn/tools/usage.sh ;;
-18) run_submenu m-hysteria ;;
-19) run_submenu m-anytls ;;
-20) run_submenu m-juicity ;;
-21) run_submenu m-mieru ;;
-22) run_submenu m-tuic ;;
-23) run_submenu m-ikev2 ;;
-24) run_submenu m-dnsboost ;;
-25) run_submenu m-reality ;;
-26) run_submenu m-slipstream ;;
-27) run_tool /etc/autoscriptvpn/tools/services.sh ;;
-28) run_submenu m-hysteria1 ;;
-x) exit 0 ;;
-*)
-echo -e "${RED}Invalid menu!${NC}"
-sleep 1
-exec "$0"
-;;
+    1) run_submenu m-ssh ;;
+    2) run_submenu m-vmess ;;
+    3) run_submenu m-vless ;;
+    4) run_submenu m-trojan ;;
+    5) run_submenu m-ssws ;;
+    6) run_submenu m-wg ;;
+    7) run_submenu m-zivpn ;;
+    8) run_submenu tools-menu ;;
+    9) run_tool /etc/autoscriptvpn/tools/running.sh ;;
+    10)
+        sync
+        echo 3 >/proc/sys/vm/drop_caches 2>/dev/null
+        echo "RAM cache cleared."
+        sleep 1
+        exec "$0"
+        ;;
+    11) reboot ;;
+    12) bash /etc/autoscriptvpn/uninstall.sh ;;
+    13)
+        systemctl status udp-custom --no-pager
+        echo ""
+        pause
+        exec "$0"
+        ;;
+    14) run_submenu m-openvpn ;;
+    15) run_tool /etc/autoscriptvpn/tools/slowdns-info.sh ;;
+    16) run_tool /etc/autoscriptvpn/tools/online.sh ;;
+    17) run_tool /etc/autoscriptvpn/tools/usage.sh ;;
+    18) run_submenu m-hysteria ;;
+    19) run_submenu m-anytls ;;
+    20) run_submenu m-juicity ;;
+    21) run_submenu m-mieru ;;
+    22) run_submenu m-tuic ;;
+    23) run_submenu m-ikev2 ;;
+    24) run_submenu m-dnsboost ;;
+    25) run_submenu m-reality ;;
+    26) run_submenu m-slipstream ;;
+    27) run_tool /etc/autoscriptvpn/tools/services.sh ;;
+    28) run_submenu m-hysteria1 ;;
+    x) exit 0 ;;
+    *)
+        echo -e "${RED}Invalid menu!${NC}"
+        sleep 1
+        exec "$0"
+        ;;
 esac

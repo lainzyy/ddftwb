@@ -34,7 +34,10 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 
-[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    err "Run as root."
+    exit 1
+}
 
 step "Installing TUIC (sing-box inbound)..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
@@ -48,23 +51,31 @@ if ! command -v sing-box >/dev/null 2>&1; then
     case "$ARCH" in
         amd64) SB_ARCH="amd64" ;;
         arm64) SB_ARCH="arm64" ;;
-        *)     SB_ARCH="armv7" ;;
+        *) SB_ARCH="armv7" ;;
     esac
     # Pinned sing-box version (v2.52): versioned URL so the SHA-256 in
     # install/checksums.sha256 is stable — the old API "latest" lookup
     # could not be pinned. Bump SB_VER + the hashes together.
     SB_VER="1.14.7"
     SB_TGZ="/tmp/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz"
-    download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" \
-        || { err "Failed to download sing-box $SB_VER."; exit 1; }
+    download "https://github.com/SagerNet/sing-box/releases/download/v$SB_VER/sing-box-$SB_VER-linux-$SB_ARCH.tar.gz" "$SB_TGZ" ||
+        {
+            err "Failed to download sing-box $SB_VER."
+            exit 1
+        }
     # Versioned URL (v2.52): verify_sha256 fails loudly on a mismatch.
     verify_sha256 "$SB_TGZ" "sing-box-$SB_ARCH" || { exit 1; }
-    tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || { err "Failed to extract sing-box."; exit 1; }
-    install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/.sing-box.new \
-    && mv -f /usr/local/bin/.sing-box.new /usr/local/bin/sing-box \
-        || { err "Failed to install the sing-box binary."; exit 1; }
+    tar -xzf "$SB_TGZ" -C /tmp 2>/dev/null || {
+        err "Failed to extract sing-box."
+        exit 1
+    }
+    if ! install -m 755 "/tmp/sing-box-$SB_VER-linux-$SB_ARCH/sing-box" /usr/local/bin/.sing-box.new ||
+        ! mv -f /usr/local/bin/.sing-box.new /usr/local/bin/sing-box; then
+        err "Failed to install the sing-box binary."
+        exit 1
+    fi
     rm -rf "$SB_TGZ" "/tmp/sing-box-$SB_VER-linux-$SB_ARCH"
-    cat > /etc/systemd/system/sing-box.service <<'EOF' || { err "Could not write the sing-box service unit."; exit 1; }
+    cat >/etc/systemd/system/sing-box.service <<'EOF' || {
 # 2026//ddftwb
 [Unit]
 Description=sing-box (AnyTLS + TUIC server)
@@ -81,6 +92,9 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
+        err "Could not write the sing-box service unit."
+        exit 1
+    }
     chmod 644 /etc/systemd/system/sing-box.service || exit 1
 fi
 
@@ -90,17 +104,17 @@ fi
 
 mkdir -p /etc/sing-box /etc/vpn || exit 1
 touch /etc/sing-box/tuic-users.db || exit 1
-touch /etc/vpn/tuic-installed || exit 1  # v2.48: marker so the shared sing-box builder knows TUIC is installed
-chmod 600 /etc/sing-box/tuic-users.db || exit 1  # v2.48: user DB holds passwords — root-only
+touch /etc/vpn/tuic-installed || exit 1         # v2.48: marker so the shared sing-box builder knows TUIC is installed
+chmod 600 /etc/sing-box/tuic-users.db || exit 1 # v2.48: user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty.
 
 # UDP buffer tuning (QUIC needs large buffers; same as Hysteria2).
 sysctl -w net.core.rmem_max=16777216 >/dev/null 2>&1 || true
 sysctl -w net.core.wmem_max=16777216 >/dev/null 2>&1 || true
-grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.core.rmem_max=16777216" >> /etc/sysctl.conf
-grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.core.wmem_max=16777216" >> /etc/sysctl.conf
+grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.core.rmem_max=16777216" >>/etc/sysctl.conf
+grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.core.wmem_max=16777216" >>/etc/sysctl.conf
 sysctl -p >/dev/null 2>&1 || true
 
 # The shared account helper validates a private candidate under the same
@@ -117,8 +131,8 @@ fi
 # packet goes to sing-box untouched. (Same pattern as v2.21 for
 # 5667/51820/1194 and v2.25/v2.30 for Hysteria2 443 / Juicity 8443.)
 iptables -t nat -D PREROUTING -p udp --dport 9443 -j ACCEPT 2>/dev/null || true
-iptables -t nat -C PREROUTING -p udp --dport 9443 -j ACCEPT 2>/dev/null || \
-iptables -t nat -I PREROUTING 1 -p udp --dport 9443 -j ACCEPT 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 9443 -j ACCEPT 2>/dev/null ||
+    iptables -t nat -I PREROUTING 1 -p udp --dport 9443 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 # TUIC needs the Let's Encrypt cert (sing-box certificate_path /
@@ -132,19 +146,25 @@ if [[ ! -s /etc/xray/cert.crt || ! -s /etc/xray/private.key ]]; then
     exit 1
 fi
 
-enable_service sing-box \
-    || { err "sing-box (TUIC) failed to start."; exit 1; }
+enable_service sing-box ||
+    {
+        err "sing-box (TUIC) failed to start."
+        exit 1
+    }
 # Verify the config is valid and the TUIC inbound is listening
 # on UDP 9443. Retry a few times, then fail loudly instead of
 # printing ok for a dead service.
 _TU_OK=0
 for _i in 1 2 3; do
-    if /usr/local/bin/sing-box check -c /etc/sing-box/config.json >/dev/null 2>&1 \
-        && ss -uln 2>/dev/null | grep -q ':9443 '; then _TU_OK=1; break; fi
+    if /usr/local/bin/sing-box check -c /etc/sing-box/config.json >/dev/null 2>&1 &&
+        ss -uln 2>/dev/null | grep -q ':9443 '; then
+        _TU_OK=1
+        break
+    fi
     sleep 2
     systemctl restart sing-box >/dev/null 2>&1 || true
 done
-if (( _TU_OK == 0 )); then
+if ((_TU_OK == 0)); then
     warn "TUIC (sing-box) is not listening on UDP 9443 after 3 attempts — check 'systemctl status sing-box' and 'sing-box check -c /etc/sing-box/config.json'."
     exit 1
 fi

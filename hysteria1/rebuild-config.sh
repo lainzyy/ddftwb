@@ -47,8 +47,8 @@ if [[ -s "$OBFS_FILE" ]]; then
     OBFS=$(cat "$OBFS_FILE" 2>/dev/null | tr -d '[:space:]')
 fi
 if [[ -z "$OBFS" ]]; then
-    OBFS=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
-    printf '%s\n' "$OBFS" > "$OBFS_FILE" 2>/dev/null || true
+    OBFS=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)
+    printf '%s\n' "$OBFS" >"$OBFS_FILE" 2>/dev/null || true
     chmod 600 "$OBFS_FILE" 2>/dev/null || true
 fi
 
@@ -56,7 +56,7 @@ RECORDS=$(config_rebuild_records "$DB" 3) || exit 1
 PASSES_JSON=$(printf '%s' "$RECORDS" | jq 'map(.[1])') || exit 1
 jq -n --arg obfs "$OBFS" --argjson passes "$PASSES_JSON" \
     '{listen: ":2005", protocol: "udp", cert: "/etc/xray/cert.crt", key: "/etc/xray/private.key", up_mbps: 1000, down_mbps: 1000, alpn: "hysteria", obfs: $obfs, auth: {mode: "passwords", config: $passes}}' \
-    > "$CFG" || exit 1
+    >"$CFG" || exit 1
 
 # The installer stages config before creating the unit; account operations
 # apply it and recover the previous config if restart/listener checks fail.

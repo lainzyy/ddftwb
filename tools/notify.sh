@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - tools/notify.sh
 #  Sends Telegram alerts to the admin when a user is about to
@@ -26,7 +28,10 @@ USAGE_DIR="/etc/vpn/usage"
 STATE_DIR="/etc/vpn/notify-state"
 TG_CONF="/etc/vpn/telegram.conf"
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 # Telegram not configured yet -> nothing to send to.
@@ -40,7 +45,10 @@ mkdir -p "$STATE_DIR"
 # _gb_used USER -> GB used (float, 2 decimals) from the usage file
 _gb_used() {
     local file="$USAGE_DIR/$1.json" bytes=0
-    [[ -f "$file" ]] || { echo "0"; return; }
+    [[ -f "$file" ]] || {
+        echo "0"
+        return
+    }
     bytes=$(grep -o '"used_bytes"[[:space:]]*:[[:space:]]*[0-9]*' "$file" | grep -o '[0-9]*$' || echo 0)
     [[ -z "$bytes" ]] && bytes=0
     awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1073741824 }'
@@ -65,7 +73,7 @@ _once() {
     if [[ -f "$f" ]] && [[ "$(cat "$f" 2>/dev/null)" == "$today" ]]; then
         return 1
     fi
-    echo "$today" > "$f" 2>/dev/null || true
+    echo "$today" >"$f" 2>/dev/null || true
     return 0
 }
 
@@ -88,11 +96,11 @@ for rec in "$USERS_DIR"/*.json "$USERS_DIR"/*.locked; do
     if [[ "$gb_limit" != "0" ]] && [[ "$gb_limit" =~ ^[0-9]+$ ]]; then
         used=$(_gb_used "$user")
         pct=$(awk -v u="$used" -v l="$gb_limit" 'BEGIN { printf "%d", (l > 0) ? (u / l * 100) : 0 }')
-        if (( pct >= 100 )); then
+        if ((pct >= 100)); then
             if _once "$user" "limit-reached"; then
                 _send "⚠️ <b>Data limit reached</b>\nUser: <code>$user</code> ($proto)\nUsed: <b>$used GB</b> / $gb_limit GB ($pct%)\nThe account is now locked until the limit is raised."
             fi
-        elif (( pct >= 80 )); then
+        elif ((pct >= 80)); then
             if _once "$user" "limit-80"; then
                 _send "⚠️ <b>Data limit almost reached</b>\nUser: <code>$user</code> ($proto)\nUsed: <b>$used GB</b> / $gb_limit GB ($pct%)\nRaise the limit or the account will lock at 100%."
             fi
@@ -102,14 +110,14 @@ for rec in "$USERS_DIR"/*.json "$USERS_DIR"/*.locked; do
     # --- Expiry alerts ---
     if [[ "$expiry" != "unlimited" ]] && date -d "$expiry" +%s >/dev/null 2>&1; then
         exp_epoch=$(date -d "$expiry" +%s)
-        days_left=$(( (exp_epoch - TODAY_EPOCH) / 86400 ))
-        if (( days_left < 0 )); then
+        days_left=$(((exp_epoch - TODAY_EPOCH) / 86400))
+        if ((days_left < 0)); then
             if _once "$user" "expired"; then
                 _send "⏰ <b>Account expired</b>\nUser: <code>$user</code> ($proto)\nExpired on: $expiry\nThe account will be removed by the daily cleanup."
             fi
-        elif (( days_left <= 3 )); then
+        elif ((days_left <= 3)); then
             if _once "$user" "expiring"; then
-                if (( days_left == 0 )); then
+                if ((days_left == 0)); then
                     _send "⏰ <b>Account expires today</b>\nUser: <code>$user</code> ($proto)\nExpiry: $expiry\nRenew it from the menu to keep it working."
                 else
                     _send "⏰ <b>Account expiring soon</b>\nUser: <code>$user</code> ($proto)\nExpiry: $expiry ($days_left days left)\nRenew it from the menu to keep it working."

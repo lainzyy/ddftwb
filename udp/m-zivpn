@@ -1,15 +1,27 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - UDP ZiVPN menu (same layout as AutoscriptXRAY).
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
+done
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -d /etc/autoscriptvpn/udp ]] && DIR=/etc/autoscriptvpn/udp
 
 ZIVPN=$(systemctl is-active zivpn 2>/dev/null)
 if [[ "$ZIVPN" == "active" ]]; then ZIVPN="${GREEN}ONLINE${NC}"; else ZIVPN="${RED}OFFLINE${NC}"; fi
-TOTAL=$(grep -vc '^$' /etc/zivpn/users.db 2>/dev/null || echo 0)
+TOTAL=$(grep -vc '^$' /etc/zivpn/users.db 2>/dev/null || true)
+[[ -n "$TOTAL" ]] || TOTAL=0
 DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "N/A")
 
 theme_banner "UDP ZIVPN MENU"
@@ -29,16 +41,29 @@ echo -e "                        ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} BACK"
 theme_end
 
 echo ""
-read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt || exit 0
 case $opt in
-1) bash "$DIR/add-zivpn.sh" ;;
-2) bash "$DIR/trial-zivpn.sh" ;;
-3) bash "$DIR/renew-zivpn.sh" ;;
-4) bash "$DIR/del-zivpn.sh" ;;
-5) bash "$DIR/check-zivpn.sh" ;;
-6) bash "$DIR/monitor-zivpn.sh" ;;
-7) if systemctl restart zivpn 2>/dev/null && systemctl is-active --quiet zivpn 2>/dev/null; then echo ""; theme_ok "ZiVPN service restarted."; else echo ""; theme_err "ZiVPN failed to restart — check 'systemctl status zivpn'."; fi; sleep 2; exec "$0" ;;
-8) journalctl -u zivpn --no-pager -n 20; echo ""; pause; exec "$0" ;;
-x) exec menu ;;
-*) echo "Invalid option!"; sleep 1; exec m-zivpn ;;
+    1) bash "$DIR/add-zivpn.sh" ;;
+    2) bash "$DIR/trial-zivpn.sh" ;;
+    3) bash "$DIR/renew-zivpn.sh" ;;
+    4) bash "$DIR/del-zivpn.sh" ;;
+    5) bash "$DIR/check-zivpn.sh" ;;
+    6) bash "$DIR/monitor-zivpn.sh" ;;
+    7)
+        menu_restart_services zivpn
+        sleep 2
+        exec bash "$0"
+        ;;
+    8)
+        journalctl -u zivpn --no-pager -n 20
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    x) exec menu ;;
+    *)
+        echo "Invalid option!"
+        sleep 1
+        exec bash "$0"
+        ;;
 esac

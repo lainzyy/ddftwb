@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - openvpn/del-openvpn.sh
 #  Deletes an OpenVPN account: revokes the client certificate
@@ -13,10 +15,16 @@
 #  Telegram: @PacketBreaker
 # ==========================================================
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,25 +53,42 @@ if [[ "$NONINTERACTIVE" == "0" ]]; then
         exec m-openvpn
     fi
     i=1
-    for u in "${users[@]}"; do printf '  %s) %s\n' "$i" "$u"; ((i++)); done
+    for u in "${users[@]}"; do
+        printf '  %s) %s\n' "$i" "$u"
+        ((i++))
+    done
     echo ""
     read -rp "Number (0 to cancel): " num
-    [[ "$num" =~ ^[0-9]+$ ]] || { theme_err "Invalid number."; exit 1; }
+    [[ "$num" =~ ^[0-9]+$ ]] || {
+        theme_err "Invalid number."
+        exit 1
+    }
     [[ "$num" == "0" ]] && exec m-openvpn
-    [[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || { theme_err "Number out of range."; exit 1; }
-    user="${users[$((num-1))]}"
+    [[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || {
+        theme_err "Number out of range."
+        exit 1
+    }
+    user="${users[$((num - 1))]}"
 
     read -rp "Delete OpenVPN account: $user ? Type YES to confirm: " confirm
-    [[ "$confirm" == "YES" ]] || { echo "Cancelled."; pause; exec m-openvpn; }
+    [[ "$confirm" == "YES" ]] || {
+        echo "Cancelled."
+        pause
+        exec m-openvpn
+    }
 fi
 
-valid_username "$user" || { theme_err "Invalid username."; exit 1; }
+valid_username "$user" || {
+    theme_err "Invalid username."
+    exit 1
+}
 # Nothing to delete at all: no record, no cert, no .ovpn file.
-if [[ ! -f "$USERS_DIR/$user.json" ]] && ! ovpn_cert_exists "$user" \
-    && [[ ! -f "$OVPN_ACCOUNTS_DIR/$user.ovpn" ]]; then
+if [[ ! -f "$USERS_DIR/$user.json" ]] && ! ovpn_cert_exists "$user" &&
+    [[ ! -f "$OVPN_ACCOUNTS_DIR/$user.ovpn" ]]; then
     theme_err "OpenVPN user $user not found."
     [[ "$NONINTERACTIVE" == "1" ]] && exit 1
-    pause; exec m-openvpn
+    pause
+    exec m-openvpn
 fi
 
 # Revoke first: the cert must stop working even if a later step fails.

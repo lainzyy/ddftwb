@@ -20,7 +20,6 @@ installer_begin "autovpn-webui nginx" \
     /root/accounts/webui-admin-password.txt \
     /etc/nginx/conf.d/xray.conf || exit 1
 
-
 step "Installing the Web UI..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
 run_with_progress "Installing Web UI dependencies" apt install -y python3-pip python3-flask || warn "Flask package install reported an error."
@@ -30,11 +29,16 @@ run_with_progress "Installing Web UI dependencies" apt install -y python3-pip py
 # 3.7). Try the variants in order and accept any Flask >= 2.
 if ! python3 -c "import sys; from importlib.metadata import version; sys.exit(0 if int(version('flask').split('.')[0]) >= 2 else 1)" 2>/dev/null; then
     for _pipargs in '--break-system-packages "Flask>=3.0"' '"Flask>=3.0"' '--break-system-packages "Flask>=2.2,<3"' '"Flask>=2.2,<3"'; do
+        # shellcheck disable=SC2086  # $_pipargs is a pre-built argument
+        # string whose embedded quotes eval must re-parse.
         if eval run_with_progress '"Installing Flask via pip"' python3 -m pip install $_pipargs; then break; fi
     done
 fi
 python3 -c "import flask" 2>/dev/null || warn "Flask is not available — the Web UI cannot start without it."
-python3 -c "import flask" 2>/dev/null || { err "Flask is not installed. Install it and re-run this script."; exit 1; }
+python3 -c "import flask" 2>/dev/null || {
+    err "Flask is not installed. Install it and re-run this script."
+    exit 1
+}
 
 mkdir -p /etc/autoscriptvpn/webui /etc/vpn || exit 1
 if [[ "$SCRIPT_DIR/webui" != /etc/autoscriptvpn/webui ]]; then
@@ -44,9 +48,11 @@ chmod 755 /etc/autoscriptvpn/webui/app.py /etc/autoscriptvpn/webui/telegram_bot.
 
 # ---------- admin credentials (asked, never defaulted) ----------
 if [[ -f /etc/vpn/webui.conf ]]; then
-    grep -qE "^WEBUI_USER=.+" /etc/vpn/webui.conf \
-        && grep -qE "^WEBUI_PASS_HASH=.+" /etc/vpn/webui.conf \
-        || { err "Existing Web UI credentials are incomplete. Repair webui.conf before reinstalling."; exit 1; }
+    if ! grep -qE "^WEBUI_USER=.+" /etc/vpn/webui.conf ||
+        ! grep -qE "^WEBUI_PASS_HASH=.+" /etc/vpn/webui.conf; then
+        err "Existing Web UI credentials are incomplete. Repair webui.conf before reinstalling."
+        exit 1
+    fi
     chmod 600 /etc/vpn/webui.conf || exit 1
 fi
 if [[ ! -f /etc/vpn/webui.conf ]]; then
@@ -73,11 +79,11 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
     if [[ -n "${WEBUI_PASS:-}" ]]; then
         : # env-provided password, use as-is
     elif [[ ! -t 0 ]]; then
-        WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
+        WEBUI_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)"
         # v2.48: NEVER print the password (it lands in the install
         # log) — write it to a 600 file the admin can read instead.
         mkdir -p /root/accounts || exit 1
-        printf '%s\n' "$WEBUI_PASS" > /root/accounts/webui-admin-password.txt
+        printf '%s\n' "$WEBUI_PASS" >/root/accounts/webui-admin-password.txt
         chmod 600 /root/accounts/webui-admin-password.txt || exit 1
         step "No terminal for the Web UI password prompt — a random admin password was generated and saved to /root/accounts/webui-admin-password.txt (600). Change it after first login: Tools > Change Web UI password"
     else
@@ -93,9 +99,9 @@ if [[ ! -f /etc/vpn/webui.conf ]]; then
         # No password typed (EOF above): fall back to a random one,
         # saved to a 600 file like the no-terminal path below.
         if [[ -z "$WEBUI_PASS" ]]; then
-            WEBUI_PASS="$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16)"
+            WEBUI_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)"
             mkdir -p /root/accounts || exit 1
-            printf '%s\n' "$WEBUI_PASS" > /root/accounts/webui-admin-password.txt
+            printf '%s\n' "$WEBUI_PASS" >/root/accounts/webui-admin-password.txt
             chmod 600 /root/accounts/webui-admin-password.txt || exit 1
             step "No password entered (input closed) — a random admin password was generated and saved to /root/accounts/webui-admin-password.txt (600). Change it after first login: Tools > Change Web UI password"
         fi
@@ -107,8 +113,11 @@ from werkzeug.security import generate_password_hash
 import sys
 print(generate_password_hash(sys.stdin.read()))" 2>/dev/null)
     unset WEBUI_PASS
-    [[ -n "$WEBUI_HASH" ]] || { err "Could not hash the password."; exit 1; }
-    cat > /etc/vpn/webui.conf <<EOF || exit 1
+    [[ -n "$WEBUI_HASH" ]] || {
+        err "Could not hash the password."
+        exit 1
+    }
+    cat >/etc/vpn/webui.conf <<EOF || exit 1
 # 2026//ddftwb
 WEBUI_USER=$WEBUI_USER
 WEBUI_PASS_HASH=$WEBUI_HASH
@@ -121,9 +130,15 @@ fi
 
 # ---------- secret key ----------
 if [[ ! -s /etc/vpn/webui-secret ]]; then
-    python3 -c "import secrets; print(secrets.token_hex(32))" > /etc/vpn/webui-secret 2>/dev/null \
-        || { err "Could not generate the Web UI secret key."; exit 1; }
-    [[ -s /etc/vpn/webui-secret ]] || { err "Web UI secret key is empty."; exit 1; }
+    python3 -c "import secrets; print(secrets.token_hex(32))" >/etc/vpn/webui-secret 2>/dev/null ||
+        {
+            err "Could not generate the Web UI secret key."
+            exit 1
+        }
+    [[ -s /etc/vpn/webui-secret ]] || {
+        err "Web UI secret key is empty."
+        exit 1
+    }
     chmod 600 /etc/vpn/webui-secret || exit 1
 fi
 

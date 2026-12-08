@@ -9,7 +9,10 @@ source "$SCRIPT_DIR/install/common.sh"
 
 step "Installing HAProxy..."
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
-run_with_progress "Installing HAProxy" apt install -y haproxy || { err "HAProxy installation failed."; exit 1; }
+run_with_progress "Installing HAProxy" apt install -y haproxy || {
+    err "HAProxy installation failed."
+    exit 1
+}
 
 if [[ ! -f "$SCRIPT_DIR/tools/haproxy.sh" ]]; then
     err "tools/haproxy.sh not found."

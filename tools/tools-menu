@@ -1,8 +1,13 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - Tools menu (same layout as AutoscriptXRAY).
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -d /etc/autoscriptvpn/tools ]] && DIR=/etc/autoscriptvpn/tools
@@ -28,18 +33,22 @@ theme_footer
 read -rp "$(echo -e "${GOLD}Select option: ${NC}")" opt || exit 0
 
 case $opt in
-1) bash "$DIR/backup.sh" ;;
-2) bash "$DIR/speedtest.sh" ;;
-3) bash "$DIR/domain.sh" ;;
-4) bash "$DIR/running.sh" ;;
-5) bash "$DIR/usage.sh" ;;
-6) bash "$DIR/limits.sh" ;;
-7) bash "$DIR/haproxy.sh" ;;
-8) bash "$DIR/cert-renew.sh" ;;
-9) bash "$DIR/telegram-setup.sh" ;;
-10) bash "$DIR/update.sh" ;;
-11) bash "$DIR/dns-change.sh" ;;
-12) bash "$DIR/torrent.sh" ;;
-x) exec menu ;;
-*) echo "Invalid option!"; sleep 1; exec tools-menu ;;
+    1) bash "$DIR/backup.sh" ;;
+    2) bash "$DIR/speedtest.sh" ;;
+    3) bash "$DIR/domain.sh" ;;
+    4) bash "$DIR/running.sh" ;;
+    5) bash "$DIR/usage.sh" ;;
+    6) bash "$DIR/limits.sh" ;;
+    7) bash "$DIR/haproxy.sh" ;;
+    8) bash "$DIR/cert-renew.sh" ;;
+    9) bash "$DIR/telegram-setup.sh" ;;
+    10) bash "$DIR/update.sh" ;;
+    11) bash "$DIR/dns-change.sh" ;;
+    12) bash "$DIR/torrent.sh" ;;
+    x) exec menu ;;
+    *)
+        echo "Invalid option!"
+        sleep 1
+        exec tools-menu
+        ;;
 esac

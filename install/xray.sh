@@ -32,12 +32,20 @@ installer_begin "xray" \
     /etc/vpn/mkcp.conf \
     /etc/vpn/reality.conf || exit 1
 
-
 BASE_DIR="$SCRIPT_DIR"
 
-command -v nginx >/dev/null 2>&1 || { err "Nginx is not installed. Run install/nginx.sh first."; exit 1; }
-[[ -f "$BASE_DIR/config/xray.json" ]] || { err "xray.json not found in $BASE_DIR/config."; exit 1; }
-[[ -f "$BASE_DIR/config/xray.conf" ]] || { err "xray.conf not found in $BASE_DIR/config."; exit 1; }
+command -v nginx >/dev/null 2>&1 || {
+    err "Nginx is not installed. Run install/nginx.sh first."
+    exit 1
+}
+[[ -f "$BASE_DIR/config/xray.json" ]] || {
+    err "xray.json not found in $BASE_DIR/config."
+    exit 1
+}
+[[ -f "$BASE_DIR/config/xray.conf" ]] || {
+    err "xray.conf not found in $BASE_DIR/config."
+    exit 1
+}
 
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
 run_with_progress "Installing Xray dependencies" apt install -y curl wget socat cron jq unzip gnupg coreutils lsof qrencode \
@@ -59,7 +67,7 @@ ARCH="$(detect_arch)"
 case "$ARCH" in
     arm64) XRAY_ZIP="Xray-linux-arm64-v8a.zip" ;;
     armv7) XRAY_ZIP="Xray-linux-arm32-v7a.zip" ;;
-    *)     XRAY_ZIP="Xray-linux-64.zip" ;;
+    *) XRAY_ZIP="Xray-linux-64.zip" ;;
 esac
 XRAY_DOWNLOAD=$(mktemp -d) || exit 1
 _INSTALL_CLEANUP_PATHS+=("$XRAY_DOWNLOAD")
@@ -69,15 +77,27 @@ if ! download "https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VER}/
 fi
 # Versioned URL (v2.52): verify_sha256 fails loudly on a mismatch.
 verify_sha256 "$XRAY_DOWNLOAD/xray.zip" "xray-$ARCH" || exit 1
-unzip -o "$XRAY_DOWNLOAD/xray.zip" -d "$XRAY_DOWNLOAD" >/dev/null 2>&1 || { err "Failed to extract the Xray archive."; exit 1; }
-[[ -x "$XRAY_DOWNLOAD/xray" ]] || { err "Xray binary missing from the downloaded archive."; exit 1; }
-install_binary "$XRAY_DOWNLOAD/xray" /usr/local/bin/xray || { err "Failed to install the Xray binary."; exit 1; }
+unzip -o "$XRAY_DOWNLOAD/xray.zip" -d "$XRAY_DOWNLOAD" >/dev/null 2>&1 || {
+    err "Failed to extract the Xray archive."
+    exit 1
+}
+[[ -x "$XRAY_DOWNLOAD/xray" ]] || {
+    err "Xray binary missing from the downloaded archive."
+    exit 1
+}
+install_binary "$XRAY_DOWNLOAD/xray" /usr/local/bin/xray || {
+    err "Failed to install the Xray binary."
+    exit 1
+}
 rm -rf -- "$XRAY_DOWNLOAD"
 
 # ---------- domain ----------
 domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
-[[ -n "$domain" ]] || { err "File /root/domain not found. Run setup.sh first."; exit 1; }
-printf '%s\n' "$domain" > /etc/xray/domain || exit 1
+[[ -n "$domain" ]] || {
+    err "File /root/domain not found. Run setup.sh first."
+    exit 1
+}
+printf '%s\n' "$domain" >/etc/xray/domain || exit 1
 
 # ---------- certificate (v2.54: never aborts the module) ----------
 # Let's Encrypt via webroot with retries -> ZeroSSL -> self-signed fallback
@@ -100,11 +120,14 @@ elif ! certificate_usable "$domain" /etc/xray/cert.crt /etc/xray/private.key; th
 elif ! openssl x509 -in /etc/xray/cert.crt -noout -checkhost "$domain" >/dev/null 2>&1; then
     _NEED_CERT=1
 fi
-if (( _NEED_CERT == 1 )); then
+if ((_NEED_CERT == 1)); then
     obtain_certificate "$domain" || true
 fi
-certificate_usable "$domain" /etc/xray/cert.crt /etc/xray/private.key \
-    || { err "No valid matching certificate/key for $domain — aborting the Xray module."; exit 1; }
+certificate_usable "$domain" /etc/xray/cert.crt /etc/xray/private.key ||
+    {
+        err "No valid matching certificate/key for $domain — aborting the Xray module."
+        exit 1
+    }
 chmod 600 /etc/xray/private.key 2>/dev/null || true
 chmod 644 /etc/xray/cert.crt 2>/dev/null || true
 
@@ -117,8 +140,8 @@ if [[ -f /etc/vpn/mkcp.conf ]] && grep -q "^MKCP_SEED=" /etc/vpn/mkcp.conf; then
     MKCP_SEED=$(grep "^MKCP_SEED=" /etc/vpn/mkcp.conf | cut -d= -f2- | tr -d '[:space:]')
 fi
 if [[ -z "${MKCP_SEED:-}" ]]; then
-    MKCP_SEED=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
-    printf 'MKCP_SEED=%s\n' "$MKCP_SEED" > /etc/vpn/mkcp.conf
+    MKCP_SEED=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)
+    printf 'MKCP_SEED=%s\n' "$MKCP_SEED" >/etc/vpn/mkcp.conf
     chmod 600 /etc/vpn/mkcp.conf || exit 1
 fi
 # REALITY keypair: X25519 keys for the VLESS Reality inbound (TCP 8443).
@@ -156,13 +179,16 @@ if [[ -z "${REALITY_PRIVKEY:-}" ]]; then
         REALITY_PRIVKEY=$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')
         REALITY_PUBKEY=$(xray x25519 -i "$REALITY_PRIVKEY" 2>/dev/null | awk '/PublicKey/{print $NF}' | tr -d '[:space:]')
     fi
-    REALITY_SHORTID=$(tr -dc 'a-f0-9' < /dev/urandom | head -c 8)
+    REALITY_SHORTID=$(tr -dc 'a-f0-9' </dev/urandom | head -c 8)
     # Guard the public key BEFORE writing the file — a Reality inbound
     # with an empty public key breaks every client. (v2.52: this guard
     # used to sit inside the heredoc below, where it was written into
     # the config file as a literal line and never executed.)
-    [[ -n "${REALITY_PUBKEY:-}" ]] || { err "Could not derive the VLESS Reality public key — aborting (a Reality inbound with an empty public key would break every client)."; exit 1; }
-    cat > /etc/vpn/reality.conf <<EOF || exit 1
+    [[ -n "${REALITY_PUBKEY:-}" ]] || {
+        err "Could not derive the VLESS Reality public key — aborting (a Reality inbound with an empty public key would break every client)."
+        exit 1
+    }
+    cat >/etc/vpn/reality.conf <<EOF || exit 1
 # 2026//ddftwb
 REALITY_PRIVATE_KEY="$REALITY_PRIVKEY"
 REALITY_PUBLIC_KEY="$REALITY_PUBKEY"
@@ -181,7 +207,7 @@ if [[ -n "${REALITY_PRIVKEY:-}" ]]; then
         REALITY_PUBKEY=$(xray x25519 -i "$REALITY_PRIVKEY" 2>/dev/null | awk '/PublicKey/{print $NF}' | tr -d '[:space:]')
     fi
     if [[ -z "${REALITY_SHORTID:-}" ]]; then
-        REALITY_SHORTID=$(tr -dc 'a-f0-9' < /dev/urandom | head -c 8)
+        REALITY_SHORTID=$(tr -dc 'a-f0-9' </dev/urandom | head -c 8)
     fi
     # Rewrite the file when a line is missing OR its value is empty
     # (v2.52: the old check only looked for the line, so a file with
@@ -189,9 +215,9 @@ if [[ -n "${REALITY_PRIVKEY:-}" ]]; then
     # was never repaired and grep-based readers showed broken links).
     _pub_val=$(grep "^REALITY_PUBLIC_KEY=" /etc/vpn/reality.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]' | tr -d '"')
     _sid_val=$(grep "^REALITY_SHORT_ID=" /etc/vpn/reality.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]' | tr -d '"')
-    if ! grep -q "^REALITY_PUBLIC_KEY=" /etc/vpn/reality.conf 2>/dev/null || \
-       ! grep -q "^REALITY_SHORT_ID=" /etc/vpn/reality.conf 2>/dev/null || \
-       [[ -z "$_pub_val" ]] || [[ -z "$_sid_val" ]]; then
+    if ! grep -q "^REALITY_PUBLIC_KEY=" /etc/vpn/reality.conf 2>/dev/null ||
+        ! grep -q "^REALITY_SHORT_ID=" /etc/vpn/reality.conf 2>/dev/null ||
+        [[ -z "$_pub_val" ]] || [[ -z "$_sid_val" ]]; then
         {
             printf '# 2026//ddftwb\n'
             printf 'REALITY_PRIVATE_KEY="%s"\n' "$REALITY_PRIVKEY"
@@ -200,7 +226,7 @@ if [[ -n "${REALITY_PRIVKEY:-}" ]]; then
             printf 'REALITY_DEST="%s"\n' "$REALITY_DEST"
             printf 'REALITY_SNI="%s"\n' "$REALITY_SNI"
             printf 'REALITY_PORT="8443"\n'
-        } > /etc/vpn/reality.conf
+        } >/etc/vpn/reality.conf
         chmod 600 /etc/vpn/reality.conf || exit 1
     fi
 fi
@@ -208,15 +234,21 @@ fi
 # and refuse to continue if the live config is unparsable — the
 # client-merge below would otherwise silently drop every user.
 if [[ -f /etc/xray/config.json ]]; then
-    cp -f /etc/xray/config.json /etc/xray/config.json.bak && chmod 600 /etc/xray/config.json.bak \
-        || { err "Could not back up the existing Xray config."; exit 1; }
+    if ! cp -f /etc/xray/config.json /etc/xray/config.json.bak ||
+        ! chmod 600 /etc/xray/config.json.bak; then
+        err "Could not back up the existing Xray config."
+        exit 1
+    fi
     if command -v jq >/dev/null 2>&1 && ! jq empty /etc/xray/config.json 2>/dev/null; then
         err "Existing /etc/xray/config.json is unparsable — refusing to overwrite it (backup at /etc/xray/config.json.bak). Fix or remove it and re-run."
         exit 1
     fi
 fi
 # Render and merge privately; the live config is replaced only after validation.
-command -v jq >/dev/null 2>&1 || { err "jq is required to preserve Xray users."; exit 1; }
+command -v jq >/dev/null 2>&1 || {
+    err "jq is required to preserve Xray users."
+    exit 1
+}
 XRAY_STAGE=$(mktemp -d /etc/xray/.install.XXXXXX) || exit 1
 _INSTALL_CLEANUP_PATHS+=("$XRAY_STAGE")
 NEW_XRAY_CFG="$XRAY_STAGE/config.json"
@@ -225,9 +257,12 @@ sed -e "s/__DOMAIN__/$domain/g" -e "s/__MKCP_SEED__/$MKCP_SEED/g" \
     -e "s|__REALITY_SHORT_ID__|${REALITY_SHORTID:-}|g" \
     -e "s|__REALITY_DEST__|${REALITY_DEST:-www.google.com:443}|g" \
     -e "s|__REALITY_SNI__|${REALITY_SNI:-www.google.com}|g" \
-    "$BASE_DIR/config/xray.json" > "$NEW_XRAY_CFG" || { err "Could not render the Xray template."; exit 1; }
+    "$BASE_DIR/config/xray.json" >"$NEW_XRAY_CFG" || {
+    err "Could not render the Xray template."
+    exit 1
+}
 NEW_NGINX_SITE="$XRAY_STAGE/xray.conf"
-sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" > "$NEW_NGINX_SITE" || exit 1
+sed "s/__DOMAIN__/$domain/g" "$BASE_DIR/config/xray.conf" >"$NEW_NGINX_SITE" || exit 1
 chmod 600 "$NEW_XRAY_CFG" || exit 1
 chmod 644 "$NEW_NGINX_SITE" || exit 1
 # The template contains the TLS-only panel location. Keep the candidate
@@ -250,7 +285,7 @@ if [[ -f /etc/xray/config.json ]]; then
 fi
 
 # ---------- Xray service ----------
-cat > /etc/systemd/system/xray.service <<'EOF' || exit 1
+cat >/etc/systemd/system/xray.service <<'EOF' || exit 1
 # 2026//ddftwb
 [Unit]
 Description=Xray Service
@@ -275,26 +310,41 @@ WantedBy=multi-user.target
 EOF
 chmod 644 /etc/systemd/system/xray.service || exit 1
 
-nginx -t >/dev/null 2>&1 || { err "Invalid Nginx configuration."; nginx -t || true; exit 1; }
-[[ -x /usr/local/bin/xray ]] || { err "Xray binary missing."; exit 1; }
-xray -test -config "$NEW_XRAY_CFG" >"$XRAY_STAGE/test.log" 2>&1 \
-    || { err "Invalid Xray configuration — keeping the live config:"; tail -n 15 "$XRAY_STAGE/test.log" >&2; exit 1; }
+nginx -t >/dev/null 2>&1 || {
+    err "Invalid Nginx configuration."
+    nginx -t || true
+    exit 1
+}
+[[ -x /usr/local/bin/xray ]] || {
+    err "Xray binary missing."
+    exit 1
+}
+xray -test -config "$NEW_XRAY_CFG" >"$XRAY_STAGE/test.log" 2>&1 ||
+    {
+        err "Invalid Xray configuration — keeping the live config:"
+        tail -n 15 "$XRAY_STAGE/test.log" >&2
+        exit 1
+    }
 chmod 600 "$NEW_XRAY_CFG" && mv -f "$NEW_XRAY_CFG" /etc/xray/config.json || exit 1
 
 systemctl daemon-reload || exit 1
 if ! enable_service xray; then
     if [[ -f /etc/xray/config.json.bak ]]; then
-        cp -f /etc/xray/config.json.bak /etc/xray/config.json \
-            && chmod 600 /etc/xray/config.json \
-            && systemctl restart xray 2>/dev/null \
-            || err "Could not restore the previous Xray service; check /etc/xray/config.json.bak."
+        if ! cp -f /etc/xray/config.json.bak /etc/xray/config.json ||
+            ! chmod 600 /etc/xray/config.json ||
+            ! systemctl restart xray 2>/dev/null; then
+            err "Could not restore the previous Xray service; check /etc/xray/config.json.bak."
+        fi
     fi
     exit 1
 fi
-python3 "$SCRIPT_DIR/tools/gateway.py" install-site "$NEW_NGINX_SITE" \
-    || { err "Could not apply the Nginx/gateway site; the previous site was restored."; exit 1; }
+python3 "$SCRIPT_DIR/tools/gateway.py" install-site "$NEW_NGINX_SITE" ||
+    {
+        err "Could not apply the Nginx/gateway site; the previous site was restored."
+        exit 1
+    }
 
-cat >> /root/log-install.txt <<EOF
+cat >>/root/log-install.txt <<EOF
 
 ----------------------------------------
 XRAY PANEL

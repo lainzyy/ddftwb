@@ -1,32 +1,55 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # Change the managed main domain with installer locking and recovery.
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh "$SCRIPT_DIR/theme.sh"; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 no_menu=0
 new_domain=""
-while (( $# )); do
+while (($#)); do
     case "$1" in
         --no-menu) no_menu=1 ;;
-        --*) err "Unknown option: $1"; exit 1 ;;
-        *) [[ -z "$new_domain" ]] || { err "Only one domain is allowed."; exit 1; }; new_domain="$1" ;;
+        --*)
+            err "Unknown option: $1"
+            exit 1
+            ;;
+        *)
+            [[ -z "$new_domain" ]] || {
+                err "Only one domain is allowed."
+                exit 1
+            }
+            new_domain="$1"
+            ;;
     esac
     shift
 done
-[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    err "Run as root."
+    exit 1
+}
 if [[ -z "$new_domain" ]]; then
     [[ ! -t 1 ]] || clear
     theme_banner "CHANGE MAIN DOMAIN"
     echo "Current domain: $(cat /etc/xray/domain 2>/dev/null || echo N/A)"
     read -rp "Enter the new domain (empty to cancel): " new_domain || exit 1
-    [[ -n "$new_domain" ]] || { echo "Domain change cancelled."; exit 0; }
+    [[ -n "$new_domain" ]] || {
+        echo "Domain change cancelled."
+        exit 0
+    }
 fi
 new_domain=$(normalize_domain "$new_domain")
-valid_domain "$new_domain" || { err "Invalid domain name."; exit 1; }
+valid_domain "$new_domain" || {
+    err "Invalid domain name."
+    exit 1
+}
 installer_lock || exit 1
 gateway_lock || exit 1
 installer_begin "nginx haproxy stunnel4 stunnel-ws ws-stunnel xray sing-box hysteria-server hysteria1-server juicity-server" \
@@ -59,7 +82,7 @@ trap - EXIT HUP INT TERM
 exec 9>&-
 exec 8>&-
 unset AUTOVPN_INSTALL_LOCK_HELD AUTOVPN_GATEWAY_LOCK_HELD
-if (( ! no_menu )) && [[ -t 0 ]]; then
+if ((! no_menu)) && [[ -t 0 ]]; then
     read -n 1 -s -r -p "Press any key to continue..." || true
     echo ""
     exec menu

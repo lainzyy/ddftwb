@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - openvpn/show-openvpn.sh
 #  Shows one OpenVPN user's .ovpn configuration (prints the
@@ -9,10 +11,16 @@
 #  Telegram: @PacketBreaker
 # ==========================================================
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,7 +32,8 @@ clear
 if ! ovpn_installed; then
     theme_err "OpenVPN is not installed (or its PKI is missing):"
     ovpn_pki_status
-    pause; exec m-openvpn
+    pause
+    exec m-openvpn
 fi
 
 mapfile -t users < <(list_users openvpn | awk -F'|' '{print $1}')
@@ -34,21 +43,34 @@ if [[ ${#users[@]} -eq 0 ]]; then
     exec m-openvpn
 fi
 i=1
-for u in "${users[@]}"; do printf '  %s) %s\n' "$i" "$u"; ((i++)); done
+for u in "${users[@]}"; do
+    printf '  %s) %s\n' "$i" "$u"
+    ((i++))
+done
 echo ""
 read -rp "Number (0 to cancel): " num
-[[ "$num" =~ ^[0-9]+$ ]] || { theme_err "Invalid number."; exit 1; }
+[[ "$num" =~ ^[0-9]+$ ]] || {
+    theme_err "Invalid number."
+    exit 1
+}
 [[ "$num" == "0" ]] && exec m-openvpn
-[[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || { theme_err "Number out of range."; exit 1; }
-user="${users[$((num-1))]}"
+[[ "$num" -ge 1 && "$num" -le ${#users[@]} ]] || {
+    theme_err "Number out of range."
+    exit 1
+}
+user="${users[$((num - 1))]}"
 
 ovpn_file="$OVPN_ACCOUNTS_DIR/$user.ovpn"
 if [[ ! -f "$ovpn_file" ]]; then
     if ovpn_cert_exists "$user"; then
         echo ""
         echo "Account file missing — rebuilding it from the PKI..."
-        ovpn_build_bundle "$user" "$(ovpn_domain)" \
-            || { theme_err "Could not rebuild the .ovpn file for $user."; pause; exec m-openvpn; }
+        ovpn_build_bundle "$user" "$(ovpn_domain)" ||
+            {
+                theme_err "Could not rebuild the .ovpn file for $user."
+                pause
+                exec m-openvpn
+            }
     else
         theme_err "No .ovpn file and no certificate for $user — delete this account and re-add it."
         pause

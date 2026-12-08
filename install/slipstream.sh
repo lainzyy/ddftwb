@@ -48,16 +48,27 @@ installer_begin "xray slipstream dns-router" \
     /etc/systemd/system/slipstream.service \
     /etc/systemd/system/dns-router.service || exit 1
 
-
 step "Installing Slipstream (QUIC over DNS, third DNS tunnel)..."
 
 # ---------- preconditions: fail BEFORE touching the old paths ----------
-command -v curl >/dev/null 2>&1 || { err "curl is missing."; exit 1; }
-command -v openssl >/dev/null 2>&1 || { err "openssl is missing."; exit 1; }
-command -v jq >/dev/null 2>&1 || { err "jq is missing."; exit 1; }
+command -v curl >/dev/null 2>&1 || {
+    err "curl is missing."
+    exit 1
+}
+command -v openssl >/dev/null 2>&1 || {
+    err "openssl is missing."
+    exit 1
+}
+command -v jq >/dev/null 2>&1 || {
+    err "jq is missing."
+    exit 1
+}
 ROUTER_SRC=""
 for _r in /etc/autoscriptvpn/dnsboost/dns-router.py "$SCRIPT_DIR/dnsboost/dns-router.py"; do
-    [[ -f "$_r" ]] && { ROUTER_SRC="$_r"; break; }
+    [[ -f "$_r" ]] && {
+        ROUTER_SRC="$_r"
+        break
+    }
 done
 [[ -n "$ROUTER_SRC" ]] || {
     err "dns-router.py not found — install DNS Boost first (install/dnsboost.sh)."
@@ -66,7 +77,10 @@ done
 
 # ---------- domains ----------
 DOMAIN=$(normalize_domain "$(cat /root/domain 2>/dev/null)")
-valid_domain "$DOMAIN" || { err "Valid /root/domain is required. Run setup.sh first."; exit 1; }
+valid_domain "$DOMAIN" || {
+    err "Valid /root/domain is required. Run setup.sh first."
+    exit 1
+}
 BASE_DOMAIN="$DOMAIN"
 if [[ "$DOMAIN" == *.*.* ]]; then
     BASE_DOMAIN="${DOMAIN#*.}"
@@ -77,7 +91,10 @@ if [[ -s /etc/vpn/slipstream.conf ]]; then
     [[ -n "$SAVED" ]] && SLIP_DOMAIN="$SAVED"
 fi
 SLIP_DOMAIN=$(normalize_domain "$SLIP_DOMAIN")
-valid_domain "$SLIP_DOMAIN" || { err "Invalid Slipstream tunnel domain. Repair slipstream.conf before reinstalling."; exit 1; }
+valid_domain "$SLIP_DOMAIN" || {
+    err "Invalid Slipstream tunnel domain. Repair slipstream.conf before reinstalling."
+    exit 1
+}
 step "Slipstream NS domain : $SLIP_DOMAIN"
 warn "Slipstream needs an NS record at your DNS provider: $SLIP_DOMAIN NS -> $DOMAIN — without it, no client can reach the tunnel."
 
@@ -122,8 +139,12 @@ if [[ ! -x /usr/local/bin/slipstream-server ]]; then
             exit 1
         fi
         step "Slipstream checksum OK (upstream .sha256)."
-        verify_sha256 "$TMPD/$TARBALL" "slipstream-$ARCH" \
-            || { err "Slipstream tarball failed the pinned SHA-256 check."; rm -rf "$TMPD"; exit 1; }
+        verify_sha256 "$TMPD/$TARBALL" "slipstream-$ARCH" ||
+            {
+                err "Slipstream tarball failed the pinned SHA-256 check."
+                rm -rf "$TMPD"
+                exit 1
+            }
         if tar -xzf "$TMPD/$TARBALL" -C "$TMPD" 2>/dev/null; then
             BIN_SRC=$(find "$TMPD" -name "slipstream-server" -type f 2>/dev/null | head -1)
             if [[ -n "$BIN_SRC" ]]; then
@@ -144,12 +165,15 @@ if [[ ! -x /usr/local/bin/slipstream-server ]]; then
         fi
     fi
     rm -rf "$TMPD"
-    [[ "$GOT_BIN" == "1" ]] || { err "Could not download slipstream-server for $ARCH."; exit 1; }
+    [[ "$GOT_BIN" == "1" ]] || {
+        err "Could not download slipstream-server for $ARCH."
+        exit 1
+    }
 fi
 # slipstream-server has no --version flag (it errors with
 # "unexpected argument '--version' found") — --help is the smoke check.
-/usr/local/bin/slipstream-server --help >/dev/null 2>&1 \
-    || warn "slipstream-server does not run — check the binary for $ARCH."
+/usr/local/bin/slipstream-server --help >/dev/null 2>&1 ||
+    warn "slipstream-server does not run — check the binary for $ARCH."
 step "slipstream-server installed: $(/usr/local/bin/slipstream-server --help 2>&1 | head -1 || echo unknown)"
 
 # ---------- TLS cert + key + reset-seed (self-signed is fine) ----------
@@ -158,22 +182,29 @@ if [[ ! -f /etc/vpn/slipstream/cert.pem || ! -f /etc/vpn/slipstream/key.pem ]]; 
     openssl req -x509 -newkey rsa:2048 -nodes \
         -keyout /etc/vpn/slipstream/key.pem \
         -out /etc/vpn/slipstream/cert.pem -days 3650 \
-        -subj "/CN=slipstream" >/dev/null 2>&1 \
-        || { err "Slipstream cert generation failed."; exit 1; }
+        -subj "/CN=slipstream" >/dev/null 2>&1 ||
+        {
+            err "Slipstream cert generation failed."
+            exit 1
+        }
     chmod 600 /etc/vpn/slipstream/key.pem /etc/vpn/slipstream/cert.pem || exit 1
 fi
 if [[ ! -f /etc/vpn/slipstream/reset-seed ]]; then
     # v2.52: xxd is not guaranteed present (an empty seed file was
     # never checked). Generate with od and fail loudly on an empty
     # result instead of starting with a broken seed.
-    head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/vpn/slipstream/reset-seed
-    [[ -s /etc/vpn/slipstream/reset-seed ]] \
-        || { err "Failed to generate the Slipstream reset-seed (empty file)."; rm -f /etc/vpn/slipstream/reset-seed; exit 1; }
+    head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' >/etc/vpn/slipstream/reset-seed
+    [[ -s /etc/vpn/slipstream/reset-seed ]] ||
+        {
+            err "Failed to generate the Slipstream reset-seed (empty file)."
+            rm -f /etc/vpn/slipstream/reset-seed
+            exit 1
+        }
     chmod 600 /etc/vpn/slipstream/reset-seed || exit 1
 fi
 
 # ---------- config ----------
-cat > /etc/vpn/slipstream.conf <<EOF || exit 1
+cat >/etc/vpn/slipstream.conf <<EOF || exit 1
 # 2026//ddftwb
 SLIPSTREAM_NS_DOMAIN="$SLIP_DOMAIN"
 SLIPSTREAM_PORT="5303"
@@ -194,23 +225,29 @@ if [[ -f /etc/xray/config.json ]] && command -v xray >/dev/null 2>&1; then
         tmpcfg=$(mktemp /etc/xray/.inbound.XXXXXX.json) || exit 1
         _INSTALL_CLEANUP_PATHS+=("$tmpcfg")
         if jq '.inbounds += [{"listen":"127.0.0.1","port":10808,"protocol":"socks","settings":{"auth":"noauth","udp":true},"tag":"dns-socks"}]' \
-                /etc/xray/config.json > "$tmpcfg" 2>/dev/null \
-           && xray -test -config "$tmpcfg" >/dev/null 2>&1; then
+            /etc/xray/config.json >"$tmpcfg" 2>/dev/null &&
+            xray -test -config "$tmpcfg" >/dev/null 2>&1; then
             cp -p /etc/xray/config.json /etc/xray/config.json.bak && chmod 600 /etc/xray/config.json.bak || exit 1
             mv -f "$tmpcfg" /etc/xray/config.json || exit 1
             chmod 600 /etc/xray/config.json || exit 1
-            systemctl restart xray 2>/dev/null || { err "Xray restart failed after adding the SOCKS inbound."; exit 1; }
+            systemctl restart xray 2>/dev/null || {
+                err "Xray restart failed after adding the SOCKS inbound."
+                exit 1
+            }
             # Verify Xray came back with the SOCKS inbound up — a
             # bad config (or a port conflict) can leave Xray down
             # while the install carries on. Same pattern as
             # reality.sh: restore the backup and fail loudly.
             _XR_OK=0
             for _i in 1 2 3 4 5; do
-                if systemctl is-active --quiet xray 2>/dev/null \
-                    && ss -tln 2>/dev/null | grep -q '127.0.0.1:10808'; then _XR_OK=1; break; fi
+                if systemctl is-active --quiet xray 2>/dev/null &&
+                    ss -tln 2>/dev/null | grep -q '127.0.0.1:10808'; then
+                    _XR_OK=1
+                    break
+                fi
                 sleep 1
             done
-            if (( _XR_OK == 0 )); then
+            if ((_XR_OK == 0)); then
                 err "Xray failed to start after adding the SOCKS inbound — restoring backup."
                 cp -f /etc/xray/config.json.bak /etc/xray/config.json || exit 1
                 systemctl restart xray 2>/dev/null || true
@@ -228,7 +265,7 @@ else
 fi
 
 # ---------- service ----------
-cat > /etc/systemd/system/slipstream.service <<EOF || exit 1
+cat >/etc/systemd/system/slipstream.service <<EOF || exit 1
 # 2026//ddftwb
 [Unit]
 Description=Slipstream (QUIC over DNS) server - third DNS tunnel (V2Ray/SOCKS)
@@ -272,8 +309,11 @@ if [[ -f /etc/systemd/system/dns-router.service ]]; then
         # v2.52: the old sed was unchecked — a failed edit left the
         # router without the slip branch while the module reported
         # success. Verify the branch landed before continuing.
-        grep -q -- "--slip-domain" /etc/systemd/system/dns-router.service \
-            || { err "Failed to add the Slipstream branch (--slip-domain) to dns-router.service — the tunnel would have no queries routed to it."; exit 1; }
+        grep -q -- "--slip-domain" /etc/systemd/system/dns-router.service ||
+            {
+                err "Failed to add the Slipstream branch (--slip-domain) to dns-router.service — the tunnel would have no queries routed to it."
+                exit 1
+            }
         chmod 644 /etc/systemd/system/dns-router.service || exit 1
         step "Slipstream branch added to the DNS router ($SLIP_DOMAIN -> 127.0.0.1:5303)."
     fi
@@ -287,7 +327,10 @@ fi
 
 # ---------- start everything (slipstream first, router last) ----------
 enable_service slipstream || exit 1
-systemctl restart dns-router 2>/dev/null || { err "DNS router restart failed."; exit 1; }
+systemctl restart dns-router 2>/dev/null || {
+    err "DNS router restart failed."
+    exit 1
+}
 
 # ---------- verify ----------
 echo ""

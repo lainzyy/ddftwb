@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - tools/services.sh
 #  Manage services: list every VPN / system service with its
@@ -11,10 +13,16 @@
 #  back in from the browser.
 # ==========================================================
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 
 # Display name + systemd unit, in menu order. sing-box serves
@@ -68,7 +76,7 @@ while true; do
     theme_footer
     read -rp "$(echo -e "${GOLD}Select service number: ${NC}")" pick
     [[ "$pick" == "x" || "$pick" == "X" ]] && exec menu
-    if [[ ! "$pick" =~ ^[0-9]+$ ]] || (( pick < 1 || pick > ${#UNITS[@]} )); then
+    if [[ ! "$pick" =~ ^[0-9]+$ ]] || ((pick < 1 || pick > ${#UNITS[@]})); then
         theme_err "Invalid service number!"
         sleep 1
         continue
@@ -92,56 +100,56 @@ while true; do
         theme_footer
         read -rp "$(echo -e "${GOLD}Select action: ${NC}")" act
         case "$act" in
-        1)
-            echo ""
-            echo "Restarting $unit ..."
-            if systemctl restart "$unit" 2>/dev/null; then
-                # v2.48: restarting the mita daemon wipes the "started"
-                # runtime state, so the proxy ends STOPPED with no
-                # :9443 listener — re-start it after every restart.
-                [[ "$unit" == "mita" ]] && mita start 2>/dev/null || true
-                theme_ok "$name restarted."
-            else
-                theme_err "$name failed to restart."
-            fi
-            ;;
-        2)
-            if [[ "$unit" == "autovpn-webui" ]]; then
+            1)
                 echo ""
-                theme_warn "Disabling the web panel STOPS the panel."
-                theme_warn "You will not be able to open it until it is enabled again."
-                read -rp "Type y to confirm: " confirm
-                if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
-                    echo "Cancelled."
-                    sleep 1
-                    continue
+                echo "Restarting $unit ..."
+                if systemctl restart "$unit" 2>/dev/null; then
+                    # v2.48: restarting the mita daemon wipes the "started"
+                    # runtime state, so the proxy ends STOPPED with no
+                    # :9443 listener — re-start it after every restart.
+                    [[ "$unit" == "mita" ]] && mita start 2>/dev/null || true
+                    theme_ok "$name restarted."
+                else
+                    theme_err "$name failed to restart."
                 fi
-            fi
-            echo ""
-            echo "Stopping and disabling $unit ..."
-            systemctl stop "$unit" 2>/dev/null || true
-            if systemctl disable "$unit" 2>/dev/null; then
-                theme_ok "$name stopped and disabled."
-            else
-                theme_err "$name could not be disabled."
-            fi
-            ;;
-        3)
-            echo ""
-            echo "Enabling and starting $unit ..."
-            systemctl enable "$unit" 2>/dev/null || true
-            if systemctl start "$unit" 2>/dev/null; then
-                theme_ok "$name enabled and started."
-            else
-                theme_err "$name failed to start."
-            fi
-            ;;
-        4) break ;;
-        *)
-            theme_err "Invalid option!"
-            sleep 1
-            continue
-            ;;
+                ;;
+            2)
+                if [[ "$unit" == "autovpn-webui" ]]; then
+                    echo ""
+                    theme_warn "Disabling the web panel STOPS the panel."
+                    theme_warn "You will not be able to open it until it is enabled again."
+                    read -rp "Type y to confirm: " confirm
+                    if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
+                        echo "Cancelled."
+                        sleep 1
+                        continue
+                    fi
+                fi
+                echo ""
+                echo "Stopping and disabling $unit ..."
+                systemctl stop "$unit" 2>/dev/null || true
+                if systemctl disable "$unit" 2>/dev/null; then
+                    theme_ok "$name stopped and disabled."
+                else
+                    theme_err "$name could not be disabled."
+                fi
+                ;;
+            3)
+                echo ""
+                echo "Enabling and starting $unit ..."
+                systemctl enable "$unit" 2>/dev/null || true
+                if systemctl start "$unit" 2>/dev/null; then
+                    theme_ok "$name enabled and started."
+                else
+                    theme_err "$name failed to start."
+                fi
+                ;;
+            4) break ;;
+            *)
+                theme_err "Invalid option!"
+                sleep 1
+                continue
+                ;;
         esac
         echo ""
         theme_kv "New state" "$(_state "$unit")"

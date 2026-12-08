@@ -8,10 +8,13 @@
 #  and tools/*.sh — never run directly.
 # ==========================================================
 
+# shellcheck disable=SC2034  # VPN_DIR/COPYRIGHT_LINE are read by the
+# menu and tool scripts that source this file at runtime.
 VPN_DIR="/etc/vpn"
 USERS_DIR="/etc/vpn/users"
 XRAY_CONFIG="/etc/xray/config.json"
 XRAY_LOG="/var/log/xray/access.log"
+# shellcheck disable=SC2034
 COPYRIGHT_LINE="2026//ddftwb"
 
 mkdir -p "$USERS_DIR" 2>/dev/null || true
@@ -24,6 +27,21 @@ valid_username() { [[ "$1" =~ ^[a-zA-Z0-9_-]{3,32}$ ]]; }
 valid_password() { [[ "$1" =~ ^[A-Za-z0-9]{1,64}$ ]]; }
 valid_uuid() { [[ "${1,,}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; }
 new_uuid() { cat /proc/sys/kernel/random/uuid; }
+
+# Both the restart command and every requested unit must succeed. A unit
+# may remain active with its previous configuration after a failed restart.
+menu_restart_services() {
+    local unit failed=0
+    systemctl restart "$@" 2>/dev/null || failed=1
+    for unit in "$@"; do
+        systemctl is-active --quiet "$unit" 2>/dev/null || failed=1
+    done
+    if ((failed)); then
+        theme_err "Service restart failed: $*. Check systemctl status and the journal."
+        return 1
+    fi
+    theme_ok "Services restarted."
+}
 
 # Optional VPN addons are installed explicitly from their CLI submenus.
 addon_installed() {
@@ -52,7 +70,7 @@ addon_status() {
 
 addon_install() {
     local proto="${1:-}" base
-    case "$proto" in openvpn|ikev2) ;; *) return 1 ;; esac
+    case "$proto" in openvpn | ikev2) ;; *) return 1 ;; esac
     base="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
     [[ -f "$base/install/$proto.sh" ]] || {
         echo "ERROR: Addon installer is missing. Update the scripts and retry." >&2
@@ -70,9 +88,15 @@ addon_install() {
 # fields must be numbers (anything else becomes 0).
 user_record() {
     local user="$1" proto="$2" uuid="$3" exp="$4" gb="$5" conn="$6"
-    valid_username "$user" || { echo "ERROR: Invalid username '$user' — use 3-32 letters, digits, _ or -." >&2; return 1; }
+    valid_username "$user" || {
+        echo "ERROR: Invalid username '$user' — use 3-32 letters, digits, _ or -." >&2
+        return 1
+    }
     if [[ -n "$uuid" && "$proto" != "trojan" && "$proto" != "ssws" ]]; then
-        valid_uuid "$uuid" || { echo "ERROR: Invalid UUID '$uuid'." >&2; return 1; }
+        valid_uuid "$uuid" || {
+            echo "ERROR: Invalid UUID '$uuid'." >&2
+            return 1
+        }
     fi
     [[ "$gb" =~ ^[0-9]+(\.[0-9]+)?$ ]] || gb=0
     [[ "$conn" =~ ^[0-9]+$ ]] || conn=0
@@ -93,12 +117,15 @@ user_record() {
     _record_tmp=$(mktemp "$USERS_DIR/.record.XXXXXX") || return 1
     if command -v jq >/dev/null 2>&1; then
         jq -n --arg u "$user" --arg p "$proto" --arg id "$uuid" --arg e "$exp" \
-              --argjson gb "$gb" --argjson conn "$conn" --arg c "$_created" \
-              '{username: $u, protocol: $p, uuid: $id, expiry: $e,
+            --argjson gb "$gb" --argjson conn "$conn" --arg c "$_created" \
+            '{username: $u, protocol: $p, uuid: $id, expiry: $e,
                 data_limit_gb: $gb, conn_limit: $conn, created: $c}' \
-            > "$_record_tmp" || { rm -f "$_record_tmp"; return 1; }
+            >"$_record_tmp" || {
+            rm -f "$_record_tmp"
+            return 1
+        }
     elif command -v python3 >/dev/null 2>&1; then
-        python3 - "$user" "$proto" "$uuid" "$exp" "$gb" "$conn" "$_created" "$_record_tmp" <<'PYEOF' || { rm -f "$_record_tmp"; return 1; }
+        python3 - "$user" "$proto" "$uuid" "$exp" "$gb" "$conn" "$_created" "$_record_tmp" <<'PYEOF' || {
 import json, sys
 user, proto, uuid, exp, gb, conn, created, path = sys.argv[1:9]
 rec = {"username": user, "protocol": proto, "uuid": uuid, "expiry": exp,
@@ -107,15 +134,21 @@ with open(path, "w") as f:
     json.dump(rec, f, indent=2)
     f.write("\n")
 PYEOF
+            rm -f "$_record_tmp"
+            return 1
+        }
     else
         echo "ERROR: Neither jq nor python3 is available — cannot write the user record safely." >&2
         rm -f "$_record_tmp"
         return 1
     fi
-    chmod 600 "$_record_tmp" && mv -f -- "$_record_tmp" "$USERS_DIR/$user.json" || { rm -f "$_record_tmp"; return 1; }
+    if ! chmod 600 "$_record_tmp" || ! mv -f -- "$_record_tmp" "$USERS_DIR/$user.json"; then
+        rm -f "$_record_tmp"
+        return 1
+    fi
 }
 
-user_field() {  # user_field USERNAME FIELD -> value (or empty)
+user_field() { # user_field USERNAME FIELD -> value (or empty)
     [[ -f "$USERS_DIR/$1.json" ]] || return 1
     if command -v jq >/dev/null 2>&1; then
         jq -r --arg f "$2" '.[$f] // empty' "$USERS_DIR/$1.json" 2>/dev/null
@@ -123,20 +156,19 @@ user_field() {  # user_field USERNAME FIELD -> value (or empty)
         # v2.48: also read UNQUOTED numeric fields (data_limit_gb,
         # conn_limit are written as bare numbers) — the old fallback
         # only matched quoted strings and returned empty for them.
-        grep -o "\"$2\"[[:space:]]*:[[:space:]]*-\\?[0-9][0-9.]*" "$USERS_DIR/$1.json" \
-            | head -n1 | sed 's/^"[^"]*":[[:space:]]*//' \
-        || grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$USERS_DIR/$1.json" \
-            | head -n1 | sed 's/^"[^"]*":[[:space:]]*"//; s/"$//'
+        grep -o "\"$2\"[[:space:]]*:[[:space:]]*-\\?[0-9][0-9.]*" "$USERS_DIR/$1.json" |
+            head -n1 | sed 's/^"[^"]*":[[:space:]]*//' ||
+            grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$USERS_DIR/$1.json" |
+            head -n1 | sed 's/^"[^"]*":[[:space:]]*"//; s/"$//'
     fi
 }
 
 user_delete_record() { rm -f "$USERS_DIR/$1.json"; }
 
-
 # Stage peer removal before restart; retain client bundles and metadata on failure.
 wg_remove_peers() (
     local config=/etc/wireguard/wg0.conf stage user promoted=0 active=0 recovery_failed=0
-    (( $# > 0 )) || exit 1
+    (($# > 0)) || exit 1
     [[ -f "$config" && ! -L "$config" ]] || exit 1
     for user in "$@"; do
         valid_username "$user" || [[ "$user" =~ ^[A-Za-z0-9+/]{43}=$ ]] || exit 1
@@ -146,20 +178,23 @@ wg_remove_peers() (
     flock -w 30 8 || exit 1
     stage=$(mktemp -d /etc/wireguard/.delete.XXXXXX) || exit 1
     systemctl is-active --quiet wg-quick@wg0 && active=1
+    # shellcheck disable=SC2329  # invoked indirectly by the trap below.
     _wg_remove_finish() {
         local rc="$?"
         trap - EXIT HUP INT TERM
-        if (( rc != 0 && promoted )); then
+        if ((rc != 0 && promoted)); then
             cp -p "$stage/previous" "$stage/restore" && mv -f "$stage/restore" "$config" || recovery_failed=1
-            if (( active )); then
+            if ((active)); then
                 systemctl restart wg-quick@wg0 && systemctl is-active --quiet wg-quick@wg0 || recovery_failed=1
-            else systemctl stop wg-quick@wg0 || recovery_failed=1
+            else
+                systemctl stop wg-quick@wg0 || recovery_failed=1
             fi
             echo "ERROR: WireGuard removal failed; account metadata was retained." >&2
         fi
-        if (( recovery_failed )); then
+        if ((recovery_failed)); then
             echo "ERROR: WireGuard recovery incomplete; private backup: $stage" >&2
-        else rm -rf -- "$stage"
+        else
+            rm -rf -- "$stage"
         fi
         return "$rc"
     }
@@ -200,36 +235,57 @@ db_remove_users() (
     local proto="$1" dir db base stage file i user names="" changed=0 failed=0
     shift
     case "$proto" in
-        zivpn) dir=udp; db=/etc/zivpn/users.db ;;
-        hysteria|hysteria1|juicity|mieru|ikev2) dir="$proto"; db="/etc/$proto/users.db" ;;
-        *) echo "ERROR: unsupported DB protocol: $proto" >&2; exit 1 ;;
+        zivpn)
+            dir=udp
+            db=/etc/zivpn/users.db
+            ;;
+        hysteria | hysteria1 | juicity | mieru | ikev2)
+            dir="$proto"
+            db="/etc/$proto/users.db"
+            ;;
+        *)
+            echo "ERROR: unsupported DB protocol: $proto" >&2
+            exit 1
+            ;;
     esac
-    (( $# > 0 )) || exit 1
+    (($# > 0)) || exit 1
     for user in "$@"; do
-        valid_username "$user" || { echo "ERROR: invalid username." >&2; exit 1; }
+        valid_username "$user" || {
+            echo "ERROR: invalid username." >&2
+            exit 1
+        }
         names+=" $user"
     done
     base="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
-    [[ -f "$base/$dir/rebuild-config.sh" && -f "$db" ]] \
-        || { echo "ERROR: account database or rebuild helper is missing for $proto." >&2; exit 1; }
+    [[ -f "$base/$dir/rebuild-config.sh" && -f "$db" ]] ||
+        {
+            echo "ERROR: account database or rebuild helper is missing for $proto." >&2
+            exit 1
+        }
     exec 8>"$db.flock" || exit 1
-    flock -w 30 8 || { echo "ERROR: account database is busy." >&2; exit 1; }
+    flock -w 30 8 || {
+        echo "ERROR: account database is busy." >&2
+        exit 1
+    }
     umask 077
     stage=$(mktemp -d "$(dirname "$db")/.delete.XXXXXX") || exit 1
+    # shellcheck disable=SC2329  # invoked indirectly by the trap below.
     _db_remove_finish() {
         local rc="$?"
         trap - EXIT HUP INT TERM
-        if (( rc != 0 && changed )); then
+        if ((rc != 0 && changed)); then
             for i in 0 1; do
                 [[ -f "$stage/$i" ]] || continue
-                file="$db"; (( i == 0 )) || file="$db.locked"
+                file="$db"
+                ((i == 0)) || file="$db.locked"
                 cp -p "$stage/$i" "$stage/restore.$i" && mv -f "$stage/restore.$i" "$file" || failed=1
             done
             echo "ERROR: $proto removal failed; account metadata was retained." >&2
         fi
-        if (( failed )); then
+        if ((failed)); then
             echo "ERROR: database recovery incomplete; private files: $stage" >&2
-        else rm -rf -- "$stage"
+        else
+            rm -rf -- "$stage"
         fi
         return "$rc"
     }
@@ -242,7 +298,7 @@ db_remove_users() (
         if [[ -e "$file" || -L "$file" ]]; then
             [[ -f "$file" && ! -L "$file" ]] || exit 1
             cp -p "$file" "$stage/$i" && cp -p "$file" "$stage/new.$i" || exit 1
-            awk -v names="$names " 'index(names, " " $1 " ") == 0' "$file" > "$stage/new.$i" || exit 1
+            awk -v names="$names " 'index(names, " " $1 " ") == 0' "$file" >"$stage/new.$i" || exit 1
         fi
         i=$((i + 1))
     done
@@ -277,8 +333,8 @@ _db_user_live() {
             [[ -f /etc/hysteria/config.yaml ]] || return 1
             # Only the userpass: block counts (a user named "url"
             # would otherwise match the masquerade proxy line).
-            awk '/^  userpass:/{f=1;next} /^[^ ]/{f=0} f' /etc/hysteria/config.yaml \
-                | grep -qE "^    (\"$user\"|$user):" 2>/dev/null
+            awk '/^  userpass:/{f=1;next} /^[^ ]/{f=0} f' /etc/hysteria/config.yaml |
+                grep -qE "^    (\"$user\"|$user):" 2>/dev/null
             ;;
         hysteria1)
             [[ -f /etc/hysteria1/config.json ]] || return 1
@@ -344,20 +400,20 @@ list_users() {
         local _u _x _uid _gid _gecos _home _shell _sp
         while IFS=: read -r _u _x _uid _gid _gecos _home _shell; do
             case "$_u" in
-                root|ubuntu|opc|mita|nobody) continue ;;
+                root | ubuntu | opc | mita | nobody) continue ;;
             esac
             [[ "$_uid" -ge 1000 ]] 2>/dev/null || continue
             case "$_shell" in
-                */bash|*/sh|*/zsh) ;;
+                */bash | */sh | */zsh) ;;
                 *) continue ;;
             esac
             _sp=$(awk -F: -v u="$_u" '$1 == u { print $2 }' /etc/shadow 2>/dev/null)
             case "$_sp" in
-                ""|"!"|"*"|"!!") continue ;;
+                "" | "!" | "*" | "!!") continue ;;
             esac
             [[ "$(user_field "$_u" protocol)" == "ssh" ]] && continue
             printf '%s|%s|\n' "$_u" "unlimited"
-        done < /etc/passwd
+        done </etc/passwd
         return 0
     fi
     if [[ "$proto" == "wireguard" ]]; then
@@ -397,12 +453,30 @@ list_users() {
     # Field layout: hysteria/anytls/mieru/tuic/ikev2 "user pass exp"
     # (tuic "user uuid pass exp"); juicity "user uuid pass exp".
     case "$proto" in
-        hysteria) awk '{print $1"|"$3"|"}' /etc/hysteria/users.db 2>/dev/null; return 0 ;;
-        anytls)   awk '{print $1"|"$3"|"}' /etc/sing-box/users.db 2>/dev/null; return 0 ;;
-        juicity)  awk '{print $1"|"$4"|"}' /etc/juicity/users.db 2>/dev/null; return 0 ;;
-        mieru)    awk '{print $1"|"$3"|"}' /etc/mieru/users.db 2>/dev/null; return 0 ;;
-        tuic)     awk '{print $1"|"$4"|"}' /etc/sing-box/tuic-users.db 2>/dev/null; return 0 ;;
-        ikev2)    awk '{print $1"|"$3"|"}' /etc/ikev2/users.db 2>/dev/null; return 0 ;;
+        hysteria)
+            awk '{print $1"|"$3"|"}' /etc/hysteria/users.db 2>/dev/null
+            return 0
+            ;;
+        anytls)
+            awk '{print $1"|"$3"|"}' /etc/sing-box/users.db 2>/dev/null
+            return 0
+            ;;
+        juicity)
+            awk '{print $1"|"$4"|"}' /etc/juicity/users.db 2>/dev/null
+            return 0
+            ;;
+        mieru)
+            awk '{print $1"|"$3"|"}' /etc/mieru/users.db 2>/dev/null
+            return 0
+            ;;
+        tuic)
+            awk '{print $1"|"$4"|"}' /etc/sing-box/tuic-users.db 2>/dev/null
+            return 0
+            ;;
+        ikev2)
+            awk '{print $1"|"$3"|"}' /etc/ikev2/users.db 2>/dev/null
+            return 0
+            ;;
     esac
     [[ -f "$XRAY_CONFIG" ]] || return 0
     jq -r --arg p "$tag_prefix" '
@@ -417,7 +491,8 @@ list_users() {
             [[ "$(user_field "$u" protocol)" == "reality" ]] || continue
         fi
         local e uuid
-        e=$(user_field "$u" expiry); uuid=$(user_field "$u" uuid)
+        e=$(user_field "$u" expiry)
+        uuid=$(user_field "$u" uuid)
         printf '%s|%s|%s\n' "$u" "${e:-unlimited}" "${uuid:-}"
     done
 }
@@ -438,8 +513,14 @@ xray_validate() {
     else
         local tmpjson
         tmpjson=$(mktemp --suffix=.json) || return 1
-        cp -f -- "$1" "$tmpjson" || { rm -f "$tmpjson"; return 1; }
-        xray -test -config "$tmpjson" >/dev/null 2>&1 || { rm -f "$tmpjson"; return 1; }
+        cp -f -- "$1" "$tmpjson" || {
+            rm -f "$tmpjson"
+            return 1
+        }
+        xray -test -config "$tmpjson" >/dev/null 2>&1 || {
+            rm -f "$tmpjson"
+            return 1
+        }
         rm -f "$tmpjson"
     fi
     return 0
@@ -455,11 +536,17 @@ xray_apply() {
     fi
     # Stage beside the live file for an atomic rename, even when /tmp
     # is on another filesystem. Keep a private rollback copy per apply.
-    staged=$(mktemp "${XRAY_CONFIG}.stage.XXXXXX") || { rm -f "$tmp"; return 1; }
-    rollback=$(mktemp "${XRAY_CONFIG}.rollback.XXXXXX") || { rm -f "$staged" "$tmp"; return 1; }
-    if ! cp -- "$tmp" "$staged" || ! chmod 600 "$staged" \
-       || ! cp -- "$XRAY_CONFIG" "$rollback" || ! xray_backup \
-       || ! mv -f -- "$staged" "$XRAY_CONFIG"; then
+    staged=$(mktemp "${XRAY_CONFIG}.stage.XXXXXX") || {
+        rm -f "$tmp"
+        return 1
+    }
+    rollback=$(mktemp "${XRAY_CONFIG}.rollback.XXXXXX") || {
+        rm -f "$staged" "$tmp"
+        return 1
+    }
+    if ! cp -- "$tmp" "$staged" || ! chmod 600 "$staged" ||
+        ! cp -- "$XRAY_CONFIG" "$rollback" || ! xray_backup ||
+        ! mv -f -- "$staged" "$XRAY_CONFIG"; then
         echo "ERROR: Could not install the new Xray config — keeping the old one." >&2
         rm -f "$staged" "$rollback" "$tmp"
         return 1
@@ -485,22 +572,25 @@ xray_apply() {
 # "reality" user is a VLESS user whose record says so — same tags.
 xray_tags_for() {
     case "$1" in
-        vmess)  echo "vmess-ws-tls vmess-ws-nontls vmess-grpc vmess-mkcp" ;;
-        vless)  echo "vless-ws-tls vless-ws-nontls vless-grpc vless-mkcp vless-xhttp-h3 vless-reality" ;;
+        vmess) echo "vmess-ws-tls vmess-ws-nontls vmess-grpc vmess-mkcp" ;;
+        vless) echo "vless-ws-tls vless-ws-nontls vless-grpc vless-mkcp vless-xhttp-h3 vless-reality" ;;
         reality) xray_tags_for vless ;;
         trojan) echo "trojan-ws-tls trojan-grpc" ;;
-        ssws)   echo "ssws-ws-tls ssws-ws-nontls ssws-grpc" ;;
-        *)      echo "" ;;
+        ssws) echo "ssws-ws-tls ssws-ws-nontls ssws-grpc" ;;
+        *) echo "" ;;
     esac
 }
 
 # xray_client_field PROTOCOL -> client identity field ("id" or "password")
 xray_client_field() {
-    case "$1" in vmess|vless|reality) echo "id" ;; *) echo "password" ;; esac
+    case "$1" in vmess | vless | reality) echo "id" ;; *) echo "password" ;; esac
 }
 
 # ---------- pause ----------
-pause() { read -n 1 -s -r -p "Press any key to continue..." ; echo ""; }
+pause() {
+    read -n 1 -s -r -p "Press any key to continue..."
+    echo ""
+}
 
 # ==========================================================
 #  ONLINE USERS — REAL counting, no invented numbers.
@@ -557,13 +647,13 @@ xray_online_users() {
 
 # wg_online_users -> usernames with a handshake in the last 180 seconds
 wg_online_users() {
-    local now peer key ts user
+    local now key ts user
     [[ -f /etc/wireguard/wg0.conf ]] || return 0
     command -v wg >/dev/null 2>&1 || return 0
     now=$(date +%s)
     wg show wg0 latest-handshakes 2>/dev/null | while read -r key ts; do
         [[ "$ts" == "0" ]] && continue
-        if (( now - ts <= 180 )); then
+        if ((now - ts <= 180)); then
             user=$(awk -v k="$key" '
                 /^# / { name=$2 }
                 $1 == "PublicKey" && $3 == k { print name; exit }
@@ -583,20 +673,20 @@ openvpn_online_users() {
 # online_count PROTOCOL -> number of real online users for that protocol
 online_count() {
     case "$1" in
-        ssh)     ssh_online_users | wc -l ;;
-        xray)    xray_online_users | wc -l ;;
+        ssh) ssh_online_users | wc -l ;;
+        xray) xray_online_users | wc -l ;;
         wireguard) wg_online_users | wc -l ;;
         openvpn) openvpn_online_users | wc -l ;;
-        *)       echo 0 ;;
+        *) echo 0 ;;
     esac
 }
 
 # total_online -> sum of distinct online users across protocols
 total_online() {
     local t=0
-    t=$(( t + $(online_count ssh) ))
-    t=$(( t + $(online_count xray) ))
-    t=$(( t + $(online_count wireguard) ))
-    t=$(( t + $(online_count openvpn) ))
+    t=$((t + $(online_count ssh)))
+    t=$((t + $(online_count xray)))
+    t=$((t + $(online_count wireguard)))
+    t=$((t + $(online_count openvpn)))
     printf '%s' "$t"
 }

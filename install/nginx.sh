@@ -15,7 +15,6 @@ installer_begin "nginx" \
     /etc/nginx/sites-enabled/default \
     /etc/nginx/sites-available/default || exit 1
 
-
 BASE_DIR="$SCRIPT_DIR"
 
 step "Installing Nginx Reverse Proxy..."
@@ -23,7 +22,10 @@ free_web_ports
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
 run_with_progress "Installing nginx" apt install -y nginx curl wget || warn "Nginx install reported an error."
 
-command -v nginx >/dev/null 2>&1 || { err "Nginx is not installed (apt install failed)."; exit 1; }
+command -v nginx >/dev/null 2>&1 || {
+    err "Nginx is not installed (apt install failed)."
+    exit 1
+}
 rm -f /etc/nginx/sites-enabled/default /etc/nginx/sites-available/default
 mkdir -p /etc/nginx/conf.d /var/www/html /var/log/nginx || exit 1
 
@@ -42,7 +44,7 @@ verify_copyright /etc/nginx/nginx.conf
 # and Let's Encrypt issuance times out, failing the whole Xray
 # module. This file stays: the challenge location is harmless.
 if [[ ! -s /etc/nginx/conf.d/xray.conf ]]; then
-cat > /etc/nginx/conf.d/default.conf <<'EOF' || exit 1
+    cat >/etc/nginx/conf.d/default.conf <<'EOF' || exit 1
 # 2026//ddftwb
 # AutoVPN-Pro minimal port-80 site: serves only the ACME HTTP-01 challenge.
 server {
@@ -58,8 +60,8 @@ server {
     }
 }
 EOF
-chmod 644 /etc/nginx/conf.d/default.conf || exit 1
-nginx_site_compat /etc/nginx/conf.d/default.conf || exit 1
+    chmod 644 /etc/nginx/conf.d/default.conf || exit 1
+    nginx_site_compat /etc/nginx/conf.d/default.conf || exit 1
 else
     # The Xray site serves ACME in both direct and HAProxy modes.
     rm -f /etc/nginx/conf.d/default.conf || exit 1

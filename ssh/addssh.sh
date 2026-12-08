@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - ssh/addssh.sh
 #  Creates an SSH account with limits:
@@ -13,10 +15,16 @@
 #  is never typed twice by mistake.
 # ==========================================================
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 # Non-interactive (panel/bot) mode: addssh.sh USER PASS DAYS GB CONN.
@@ -25,12 +33,19 @@ done
 NONINTERACTIVE=0
 if [[ $# -ge 5 ]]; then
     NONINTERACTIVE=1
-    user="$1"; pass="$2"; days="$3"; gb="$4"; conn="$5"
+    user="$1"
+    pass="$2"
+    days="$3"
+    gb="$4"
+    conn="$5"
     # v2.52: the panel/bot pass "-" as the password and send the real
     # password in AUTOVPN_SSH_PASSWORD — argv is visible in `ps`.
     if [[ "$pass" == "-" ]]; then
         pass="${AUTOVPN_SSH_PASSWORD:-}"
-        [[ -n "$pass" ]] || { theme_err "No SSH password supplied (AUTOVPN_SSH_PASSWORD)."; exit 1; }
+        [[ -n "$pass" ]] || {
+            theme_err "No SSH password supplied (AUTOVPN_SSH_PASSWORD)."
+            exit 1
+        }
     fi
 fi
 
@@ -51,7 +66,7 @@ fi
 NS_DOMAIN=""
 [[ -s /etc/vpn/slowdns.conf ]] && NS_DOMAIN=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
 DNSTT_PUBKEY=""
-[[ -s /etc/vpn/dnstt.pub ]] && DNSTT_PUBKEY=$(tr -d '[:space:]' < /etc/vpn/dnstt.pub)
+[[ -s /etc/vpn/dnstt.pub ]] && DNSTT_PUBKEY=$(tr -d '[:space:]' </etc/vpn/dnstt.pub)
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "      CREATE SSH ACCOUNT"
@@ -59,45 +74,66 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo ""
 
 if [[ "$NONINTERACTIVE" == "1" ]]; then
-    valid_username "$user" || { theme_err "Invalid username (3-32 letters, digits, _ or -)."; exit 1; }
+    valid_username "$user" || {
+        theme_err "Invalid username (3-32 letters, digits, _ or -)."
+        exit 1
+    }
     if id "$user" &>/dev/null; then
         theme_err "User already exists!"
         exit 1
     fi
     if [[ -z "$pass" ]]; then
-        pass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 12)
+        pass=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 12)
         echo "Generated password: $pass"
     fi
-    [[ "$days" =~ ^[0-9]+$ ]] || { theme_err "Invalid expiry days."; exit 1; }
-    [[ "$gb" =~ ^[0-9]+$ ]] || { theme_err "Invalid data limit."; exit 1; }
-    [[ "$conn" =~ ^[0-9]+$ ]] || { theme_err "Invalid connection limit."; exit 1; }
+    [[ "$days" =~ ^[0-9]+$ ]] || {
+        theme_err "Invalid expiry days."
+        exit 1
+    }
+    [[ "$gb" =~ ^[0-9]+$ ]] || {
+        theme_err "Invalid data limit."
+        exit 1
+    }
+    [[ "$conn" =~ ^[0-9]+$ ]] || {
+        theme_err "Invalid connection limit."
+        exit 1
+    }
 else
-read -rp "Username      : " user
-if ! valid_username "$user"; then
-    echo ""
-    theme_err "Invalid username (3-32 letters, digits, _ or -)."
-    exit 1
-fi
-if id "$user" &>/dev/null; then
-    echo ""
-    theme_err "User already exists!"
-    exit 1
-fi
+    read -rp "Username      : " user
+    if ! valid_username "$user"; then
+        echo ""
+        theme_err "Invalid username (3-32 letters, digits, _ or -)."
+        exit 1
+    fi
+    if id "$user" &>/dev/null; then
+        echo ""
+        theme_err "User already exists!"
+        exit 1
+    fi
 
-read -rp "Password (empty = generate one): " pass
-if [[ -z "$pass" ]]; then
-    pass=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 12)
-    echo "Generated password: $pass"
-fi
+    read -rp "Password (empty = generate one): " pass
+    if [[ -z "$pass" ]]; then
+        pass=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 12)
+        echo "Generated password: $pass"
+    fi
 
-read -rp "Expiry (days, 0 = unlimited): " days
-[[ "$days" =~ ^[0-9]+$ ]] || { theme_err "Invalid expiry days."; exit 1; }
+    read -rp "Expiry (days, 0 = unlimited): " days
+    [[ "$days" =~ ^[0-9]+$ ]] || {
+        theme_err "Invalid expiry days."
+        exit 1
+    }
 
-read -rp "Data limit (GB, 0 = Unlimited): " gb
-[[ "$gb" =~ ^[0-9]+$ ]] || { theme_err "Invalid data limit."; exit 1; }
+    read -rp "Data limit (GB, 0 = Unlimited): " gb
+    [[ "$gb" =~ ^[0-9]+$ ]] || {
+        theme_err "Invalid data limit."
+        exit 1
+    }
 
-read -rp "Max connections (0 = Unlimited): " conn
-[[ "$conn" =~ ^[0-9]+$ ]] || { theme_err "Invalid connection limit."; exit 1; }
+    read -rp "Max connections (0 = Unlimited): " conn
+    [[ "$conn" =~ ^[0-9]+$ ]] || {
+        theme_err "Invalid connection limit."
+        exit 1
+    }
 fi
 
 # One username, one protocol (v2.47): refuse to take over a record
@@ -116,31 +152,45 @@ if [[ "$days" == "0" ]]; then
     # refuses logins whose shell is not in /etc/shells, so a /bin/false
     # account can never authenticate over SSH WS/WSS — and the login
     # guard in /etc/profile.d/vpn-limit.sh never runs either.
-    useradd -m -s /bin/bash "$user" 2>/dev/null || { theme_err "Failed to create user."; exit 1; }
+    useradd -m -s /bin/bash "$user" 2>/dev/null || {
+        theme_err "Failed to create user."
+        exit 1
+    }
 else
     EXP=$(date -d "$days days" +%Y-%m-%d)
-    useradd -e "$EXP" -m -s /bin/bash "$user" 2>/dev/null || { theme_err "Failed to create user."; exit 1; }
+    useradd -e "$EXP" -m -s /bin/bash "$user" 2>/dev/null || {
+        theme_err "Failed to create user."
+        exit 1
+    }
 fi
 
 # v2.48: trap/rollback — if anything after useradd fails, remove
 # the orphan system user instead of leaving a half-created account.
 trap 'userdel -f "$user" 2>/dev/null || true' ERR
-echo "$user:$pass" | chpasswd -c SHA512 || { theme_err "Failed to set password."; userdel -f "$user" 2>/dev/null || true; exit 1; }
+echo "$user:$pass" | chpasswd -c SHA512 || {
+    theme_err "Failed to set password."
+    userdel -f "$user" 2>/dev/null || true
+    exit 1
+}
 
 # Save the record (shared with the web UI and Telegram bot). A
 # failed record must abort here: without this check the account
 # file and the "SSH ACCOUNT" box below printed success for a user
 # with no record. The ERR trap above does not fire for a command
 # guarded by ||, so the orphan system user is removed explicitly.
-user_record "$user" "ssh" "" "$EXP" "$gb" "$conn" \
-    || { theme_err "Failed to save the user record."; userdel -f "$user" 2>/dev/null || true; exit 1; }
+user_record "$user" "ssh" "" "$EXP" "$gb" "$conn" ||
+    {
+        theme_err "Failed to save the user record."
+        userdel -f "$user" 2>/dev/null || true
+        exit 1
+    }
 
 # iptables accounting: count this user's outbound bytes (see README).
 if command -v iptables >/dev/null 2>&1; then
     iptables -N VPNACCT 2>/dev/null || true
     iptables -C OUTPUT -j VPNACCT 2>/dev/null || iptables -A OUTPUT -j VPNACCT 2>/dev/null || true
     uid=$(id -u "$user")
-    iptables -C VPNACCT -m owner --uid-owner "$uid" -j RETURN 2>/dev/null || \
+    iptables -C VPNACCT -m owner --uid-owner "$uid" -j RETURN 2>/dev/null ||
         iptables -A VPNACCT -m owner --uid-owner "$uid" -j RETURN 2>/dev/null || true
     netfilter-persistent save >/dev/null 2>&1 || true
 fi
@@ -148,7 +198,7 @@ fi
 # Details file (same layout as the old script).
 mkdir -p /root/accounts
 ACCOUNT_FILE="/root/accounts/${user}.txt"
-cat > "$ACCOUNT_FILE" <<EOF
+cat >"$ACCOUNT_FILE" <<EOF
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 SSH ACCOUNT
@@ -303,7 +353,7 @@ echo "$ACCOUNT_FILE"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 if [[ "$NONINTERACTIVE" == "1" ]]; then
-    trap - ERR  # account fully created — stop the rollback trap
+    trap - ERR # account fully created — stop the rollback trap
     exit 0
 fi
 pause

@@ -1,15 +1,23 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - OpenVPN menu (same layout as AutoscriptXRAY).
 # NOTE: renewing only extends the expiry in the user record —
 # the client certificate is long-lived (easy-rsa default 825
 # days) and is not re-issued, so the .ovpn file keeps working.
 # Telegram: @PacketBreaker
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -d /etc/autoscriptvpn/openvpn ]] && DIR=/etc/autoscriptvpn/openvpn
@@ -20,15 +28,15 @@ clear
 theme_banner "MENU OPENVPN — OPTIONAL ADDON"
 printf 'Status: %s\n\n' "$(addon_status openvpn)"
 if addon_installed openvpn; then
-theme_item "1" "Add OpenVPN Account"
-theme_item "2" "Delete OpenVPN Account"
-theme_item "3" "Renew OpenVPN Account"
-theme_item "4" "List OpenVPN Accounts"
-theme_item "5" "Show Account Config (.ovpn)"
-theme_item "6" "Check OpenVPN Status"
-theme_item "7" "Restart OpenVPN"
-theme_item "8" "Repair OpenVPN PKI (rebuild CA + server cert)"
-theme_item "9" "Trial OpenVPN Account (1 day)"
+    theme_item "1" "Add OpenVPN Account"
+    theme_item "2" "Delete OpenVPN Account"
+    theme_item "3" "Renew OpenVPN Account"
+    theme_item "4" "List OpenVPN Accounts"
+    theme_item "5" "Show Account Config (.ovpn)"
+    theme_item "6" "Check OpenVPN Status"
+    theme_item "7" "Restart OpenVPN"
+    theme_item "8" "Repair OpenVPN PKI (rebuild CA + server cert)"
+    theme_item "9" "Trial OpenVPN Account (1 day)"
 fi
 theme_item "i" "Install / Reinstall OpenVPN Addon"
 theme_item "x" "Back to main menu"
@@ -51,83 +59,101 @@ if [[ "$opt" != x ]] && ! addon_installed openvpn; then
 fi
 
 case $opt in
-1) clear; bash "$DIR/add-openvpn.sh" ;;
-2) clear; bash "$DIR/del-openvpn.sh" ;;
-3) clear; bash "$DIR/renew-openvpn.sh" ;;
-4) clear; bash "$DIR/list-openvpn.sh" ;;
-5) clear; bash "$DIR/show-openvpn.sh" ;;
-6)
-clear
-systemctl status openvpn-server@server --no-pager
-echo ""
-echo "Online now (from the OpenVPN status file):"
-online=$(openvpn_online_users)
-[[ -z "$online" ]] && echo "  (none)" || printf '  %s\n' "$online"
-echo ""
-pause
-exec m-openvpn
-;;
-7)
-clear
-systemctl restart openvpn-server@server
-sleep 1
-if systemctl is-active --quiet openvpn-server@server 2>/dev/null \
-    && ss -uln 2>/dev/null | grep -q ':1194 '; then
-    echo ""
-    theme_ok "OpenVPN restarted and listening on UDP 1194."
-else
-    echo ""
-    theme_err "OpenVPN did not come back up — check 'systemctl status openvpn-server@server'."
-fi
-echo ""
-pause
-exec m-openvpn
-;;
-8)
-# Repair the PKI: the service can be ONLINE while the easy-rsa PKI
-# is gone, and then no account can be created at all. A rebuild
-# creates a NEW certificate authority — every existing client
-# needs a new .ovpn file afterwards, so confirm explicitly.
-clear
-echo "Repair OpenVPN PKI"
-echo "----------------------------------------"
-if ovpn_installed; then
-    # The PKI is complete — go back to the menu instead of
-    # offering a rebuild that would destroy a working CA and kill
-    # every client on one mistaken YES.
-    echo "The PKI looks complete — nothing to repair."
-    echo ""
-    pause
-    exec m-openvpn
-fi
-echo "What is missing:"
-ovpn_pki_status
-echo ""
-echo "Rebuilding creates a NEW certificate authority: the server"
-echo "certificate is re-issued and every existing OpenVPN client"
-echo "stops working until it is re-added with a new .ovpn file."
-read -rp "Rebuild the OpenVPN PKI now? Type YES to confirm: " confirm
-if [[ "$confirm" == "YES" ]]; then
-    echo ""
-    if ovpn_repair_pki; then
+    1)
+        clear
+        bash "$DIR/add-openvpn.sh"
+        ;;
+    2)
+        clear
+        bash "$DIR/del-openvpn.sh"
+        ;;
+    3)
+        clear
+        bash "$DIR/renew-openvpn.sh"
+        ;;
+    4)
+        clear
+        bash "$DIR/list-openvpn.sh"
+        ;;
+    5)
+        clear
+        bash "$DIR/show-openvpn.sh"
+        ;;
+    6)
+        clear
+        systemctl status openvpn-server@server --no-pager
         echo ""
-        theme_ok "OpenVPN PKI rebuilt — re-add every OpenVPN account (their old .ovpn files no longer work)."
-    else
+        echo "Online now (from the OpenVPN status file):"
+        online=$(openvpn_online_users)
+        [[ -z "$online" ]] && echo "  (none)" || printf '  %s\n' "$online"
         echo ""
-        theme_err "PKI rebuild failed — see above."
-    fi
-else
-    echo "Cancelled."
-fi
-echo ""
-pause
-exec m-openvpn
-;;
-9) clear; bash "$DIR/trial-openvpn.sh" ;;
-x) exec menu ;;
-*)
-echo "Invalid option!"
-sleep 1
-exec m-openvpn
-;;
+        pause
+        exec m-openvpn
+        ;;
+    7)
+        clear
+        systemctl restart openvpn-server@server
+        sleep 1
+        if systemctl is-active --quiet openvpn-server@server 2>/dev/null &&
+            ss -uln 2>/dev/null | grep -q ':1194 '; then
+            echo ""
+            theme_ok "OpenVPN restarted and listening on UDP 1194."
+        else
+            echo ""
+            theme_err "OpenVPN did not come back up — check 'systemctl status openvpn-server@server'."
+        fi
+        echo ""
+        pause
+        exec m-openvpn
+        ;;
+    8)
+        # Repair the PKI: the service can be ONLINE while the easy-rsa PKI
+        # is gone, and then no account can be created at all. A rebuild
+        # creates a NEW certificate authority — every existing client
+        # needs a new .ovpn file afterwards, so confirm explicitly.
+        clear
+        echo "Repair OpenVPN PKI"
+        echo "----------------------------------------"
+        if ovpn_installed; then
+            # The PKI is complete — go back to the menu instead of
+            # offering a rebuild that would destroy a working CA and kill
+            # every client on one mistaken YES.
+            echo "The PKI looks complete — nothing to repair."
+            echo ""
+            pause
+            exec m-openvpn
+        fi
+        echo "What is missing:"
+        ovpn_pki_status
+        echo ""
+        echo "Rebuilding creates a NEW certificate authority: the server"
+        echo "certificate is re-issued and every existing OpenVPN client"
+        echo "stops working until it is re-added with a new .ovpn file."
+        read -rp "Rebuild the OpenVPN PKI now? Type YES to confirm: " confirm
+        if [[ "$confirm" == "YES" ]]; then
+            echo ""
+            if ovpn_repair_pki; then
+                echo ""
+                theme_ok "OpenVPN PKI rebuilt — re-add every OpenVPN account (their old .ovpn files no longer work)."
+            else
+                echo ""
+                theme_err "PKI rebuild failed — see above."
+            fi
+        else
+            echo "Cancelled."
+        fi
+        echo ""
+        pause
+        exec m-openvpn
+        ;;
+    9)
+        clear
+        bash "$DIR/trial-openvpn.sh"
+        ;;
+    x) exec menu ;;
+    *)
+        echo "Invalid option!"
+        sleep 1
+        exec m-openvpn
+        ;;
 esac

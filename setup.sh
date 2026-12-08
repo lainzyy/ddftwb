@@ -34,7 +34,10 @@ cd "$SCRIPT_DIR" || exit 1
 
 source "$SCRIPT_DIR/install/common.sh"
 source "$SCRIPT_DIR/theme.sh"
-[[ $EUID -eq 0 ]] || { err "This script must be run as root."; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    err "This script must be run as root."
+    exit 1
+}
 installer_lock || exit 1
 
 # ---------- resume / --force (v2.38) ----------
@@ -46,12 +49,12 @@ INSTALL_RESUME=1
 INSTALL_FORCE=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --force|--reinstall)
+        --force | --reinstall)
             INSTALL_FORCE=1
             INSTALL_RESUME=0
             shift
             ;;
-        --help|-h)
+        --help | -h)
             echo "Usage: ./setup.sh [--force|--reinstall]"
             echo "  (no argument)  Resume a previous install: completed steps"
             echo "                 are skipped, failed / missing steps run."
@@ -66,8 +69,11 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
-if (( INSTALL_FORCE )); then
-    rm -f "$INSTALL_STATE_FILE" || { err "Could not reset install state."; exit 1; }
+if ((INSTALL_FORCE)); then
+    rm -f "$INSTALL_STATE_FILE" || {
+        err "Could not reset install state."
+        exit 1
+    }
 fi
 
 # Never let a dpkg conffile prompt hang the install either: when a
@@ -79,7 +85,7 @@ fi
 # dependencies install on a fresh Hostinger run, after the HAProxy
 # module had rewritten haproxy.cfg.)
 mkdir -p /etc/apt/apt.conf.d
-cat > /etc/apt/apt.conf.d/99-autovpn-pro <<'APTEOF'
+cat >/etc/apt/apt.conf.d/99-autovpn-pro <<'APTEOF'
 Dpkg::Options {
    "--force-confdef";
    "--force-confold";
@@ -94,7 +100,7 @@ APTEOF
 # previous run's log still holds the failure that made the user
 # re-run, and wiping it destroyed the only evidence. run_with_progress
 # appends each step's full output below this header.
-{ printf '\n===== AutoVPN-Pro setup run %s =====\n' "$(date -u +%FT%TZ)"; } >> /root/log-install.txt 2>/dev/null || true
+{ printf '\n===== AutoVPN-Pro setup run %s =====\n' "$(date -u +%FT%TZ)"; } >>/root/log-install.txt 2>/dev/null || true
 start_time=$(date +%s)
 
 # ---------- root check ----------
@@ -127,7 +133,7 @@ if [[ "$INSTALL_FORCE" == "1" ]]; then
     step "Full reinstall requested (--force): ignoring previous install state, every default module will run again."
 elif [[ -f "$INSTALL_STATE_FILE" ]]; then
     RESUMED_DONE="$(install_state_count_done)"
-    if (( RESUMED_DONE > 0 )); then
+    if ((RESUMED_DONE > 0)); then
         echo ""
         echo "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
         echo "  Previous install found — resuming, skipping $RESUMED_DONE completed step(s)."
@@ -173,7 +179,7 @@ hostname_now=$(hostname)
 # v2.52: only add the line when hostname -I actually returned an
 # address — an empty $localip wrote a malformed " hostname" line.
 if [[ -n "$localip" ]] && ! grep -qw "$hostname_now" /etc/hosts 2>/dev/null; then
-    printf '%s %s\n' "$localip" "$hostname_now" >> /etc/hosts
+    printf '%s %s\n' "$localip" "$hostname_now" >>/etc/hosts
 fi
 
 # ---------- directories ----------
@@ -200,8 +206,8 @@ ln -fs /usr/share/zoneinfo/UTC /etc/localtime 2>/dev/null || true
 if install_state_is_done base-packages; then
     step "Base packages already installed — skipping (resume)."
 else
-    run_with_progress "Updating package lists" apt update -y \
-        || warn "apt update failed; continuing."
+    run_with_progress "Updating package lists" apt update -y ||
+        warn "apt update failed; continuing."
     if run_with_progress "Base packages" apt install -y curl wget git screen unzip bzip2 gzip coreutils python3 \
         python3-pip iptables iptables-persistent netfilter-persistent vnstat \
         openssl jq socat cron lsof gnupg ca-certificates qrencode \
@@ -242,17 +248,26 @@ if [[ -n "$domain" ]] && ! valid_domain "$domain"; then
     domain=""
 fi
 if [[ -z "$domain" ]]; then
-    domain="$(setup_domain)" || { err "No valid domain — aborting the install."; exit 1; }
+    domain="$(setup_domain)" || {
+        err "No valid domain — aborting the install."
+        exit 1
+    }
 else
     step "Using saved domain: $domain"
 fi
-save_main_domain "$domain" || { err "Could not synchronize domain settings."; exit 1; }
+save_main_domain "$domain" || {
+    err "Could not synchronize domain settings."
+    exit 1
+}
 step "Domain set: $domain"
 # Early DNS check: a wrong / not-yet-propagated A record is the #1 reason the
 # certificate (and every service that needs it) fails later.
 domain_dns_check "$domain" || warn "Continuing anyway — the installer will retry the certificate and fall back safely if DNS is not ready."
 echo ""
-ns_domain="$(setup_slowdns_domain)" || { err "No valid SlowDNS domain — aborting the install."; exit 1; }
+ns_domain="$(setup_slowdns_domain)" || {
+    err "No valid SlowDNS domain — aborting the install."
+    exit 1
+}
 step "SlowDNS NS domain set: $ns_domain"
 step "Remember: add an NS record at your DNS provider: $ns_domain NS -> $domain"
 sleep 1
@@ -274,49 +289,55 @@ chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 # 19 default modules, including Account Limits, plus 1 each for
 # Web UI / Telegram when enabled. OpenVPN and IKEv2 are menu addons.
 MODULE_TOTAL=19
-[[ "$INSTALL_WEBUI" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
-[[ "$INSTALL_TELEGRAM" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
+[[ "$INSTALL_WEBUI" == "y" ]] && MODULE_TOTAL=$((MODULE_TOTAL + 1))
+[[ "$INSTALL_TELEGRAM" == "y" ]] && MODULE_TOTAL=$((MODULE_TOTAL + 1))
 run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
-run_module "Xray Core + SSL"     "$SCRIPT_DIR/install/xray.sh"
+run_module "Xray Core + SSL" "$SCRIPT_DIR/install/xray.sh"
 run_module "VLESS Reality (TCP 8443)" "$SCRIPT_DIR/install/reality.sh"
-run_module "SSH + WebSocket"     "$SCRIPT_DIR/install/ssh.sh"
+run_module "SSH + WebSocket" "$SCRIPT_DIR/install/ssh.sh"
 run_module "stunnel (raw SSH over TLS)" "$SCRIPT_DIR/install/stunnel.sh"
-run_module "WireGuard"           "$SCRIPT_DIR/install/wg.sh"
-run_module "UDP ZiVPN"           "$SCRIPT_DIR/install/zivpn.sh"
-run_module "SlowDNS (DNSTT)"     "$SCRIPT_DIR/install/slowdns.sh"
+run_module "WireGuard" "$SCRIPT_DIR/install/wg.sh"
+run_module "UDP ZiVPN" "$SCRIPT_DIR/install/zivpn.sh"
+run_module "SlowDNS (DNSTT)" "$SCRIPT_DIR/install/slowdns.sh"
 run_module "DNS Boost (parallel DNSTT + V2Ray)" "$SCRIPT_DIR/install/dnsboost.sh"
 run_module "Slipstream (QUIC over DNS)" "$SCRIPT_DIR/install/slipstream.sh"
 run_module "Hysteria2 (QUIC/UDP)" "$SCRIPT_DIR/install/hysteria.sh"
 run_module "Hysteria1 (QUIC/UDP, obfs)" "$SCRIPT_DIR/install/hysteria1.sh"
-run_module "AnyTLS (sing-box)"   "$SCRIPT_DIR/install/anytls.sh"
-run_module "Juicity (QUIC/UDP)"  "$SCRIPT_DIR/install/juicity.sh"
-run_module "Mieru (obfuscated)"  "$SCRIPT_DIR/install/mieru.sh"
-run_module "TUIC (sing-box)"     "$SCRIPT_DIR/install/tuic.sh"
+run_module "AnyTLS (sing-box)" "$SCRIPT_DIR/install/anytls.sh"
+run_module "Juicity (QUIC/UDP)" "$SCRIPT_DIR/install/juicity.sh"
+run_module "Mieru (obfuscated)" "$SCRIPT_DIR/install/mieru.sh"
+run_module "TUIC (sing-box)" "$SCRIPT_DIR/install/tuic.sh"
 run_module "mKCP + XHTTP-H3 ports" "$SCRIPT_DIR/install/mkcp-xhttp.sh"
-run_module "HAProxy"             "$SCRIPT_DIR/install/haproxy.sh"
+run_module "HAProxy" "$SCRIPT_DIR/install/haproxy.sh"
 if [[ "$INSTALL_WEBUI" == "y" ]]; then
-    run_module "Web UI"          "$SCRIPT_DIR/install/webui.sh"
+    run_module "Web UI" "$SCRIPT_DIR/install/webui.sh"
 fi
 if [[ "$INSTALL_TELEGRAM" == "y" ]]; then
-    run_module "Telegram Bot"    "$SCRIPT_DIR/install/telegram.sh"
+    run_module "Telegram Bot" "$SCRIPT_DIR/install/telegram.sh"
 fi
-run_module "Account Limits"      "$SCRIPT_DIR/install/limits.sh"
+run_module "Account Limits" "$SCRIPT_DIR/install/limits.sh"
 
 # ---------- install menu, sub-menus, tools (ALWAYS, even on failures) ----------
 # (the self-healing pass runs right after, once the menu is in place)
 step "Installing the menu and tools..."
-deploy_script_tree "$SCRIPT_DIR" || { err "Menu/tool deployment failed; previous installed scripts were retained."; exit 1; }
+deploy_script_tree "$SCRIPT_DIR" || {
+    err "Menu/tool deployment failed; previous installed scripts were retained."
+    exit 1
+}
 
 # Menu entry points. These are SYMLINKS to /etc/autoscriptvpn/menu.sh,
 # not copies: a copy goes stale the moment the installed menu is
 # updated (that left /usr/bin/menu on the old layout while the
 # installed menu was already fixed — a real bug found 2026-11-30).
 # A symlink always runs the current installed menu.
-install_menu_links || { err "Menu entry-point deployment failed."; exit 1; }
+install_menu_links || {
+    err "Menu entry-point deployment failed."
+    exit 1
+}
 
 # Verify the copyright line survived in every installed file.
 for f in /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh \
-         /etc/autoscriptvpn/menu.sh /etc/autoscriptvpn/uninstall.sh; do
+    /etc/autoscriptvpn/menu.sh /etc/autoscriptvpn/uninstall.sh; do
     verify_copyright "$f"
 done
 
@@ -327,13 +348,13 @@ heal_services || true
 
 # ---------- install marker ----------
 mkdir -p /etc/vpn
-printf 'AutoVPN-Pro installed %s\n' "$(date -u +%F)" > /etc/vpn/.autovpn-installed
+printf 'AutoVPN-Pro installed %s\n' "$(date -u +%F)" >/etc/vpn/.autovpn-installed
 
 # ---------- auto menu on root login ----------
 # Retain the operator's shell customisations and add our block only once.
 touch /root/.profile || exit 1
 if ! grep -qF '# AutoVPN-Pro login menu' /root/.profile && ! grep -qx menu /root/.profile; then
-    cat >> /root/.profile <<'EOF' || exit 1
+    cat >>/root/.profile <<'EOF' || exit 1
 
 # 2026//ddftwb
 # AutoVPN-Pro login menu
@@ -346,17 +367,17 @@ fi
 
 # ---------- finish ----------
 end_time=$(date +%s)
-elapsed=$(( end_time - start_time ))
+elapsed=$((end_time - start_time))
 
 clear
-if (( ${#FAILED_MODULES[@]} )); then
+if ((${#FAILED_MODULES[@]})); then
     theme_banner "INSTALLATION INCOMPLETE"
 else
     theme_banner "INSTALLATION DONE"
 fi
 echo ""
 echo "  Services (live status — checked just now):"
-print_svc() {  # print_svc UNIT LABEL — live ✔ ACTIVE / ✗ OFFLINE
+print_svc() { # print_svc UNIT LABEL — live ✔ ACTIVE / ✗ OFFLINE
     local unit="$1" label="$2"
     if systemctl is-active --quiet "$unit" 2>/dev/null; then
         printf '  %-44s \033[1;38;5;48m✔ ACTIVE\033[0m\n' "$label"
@@ -372,8 +393,8 @@ print_svc() {  # print_svc UNIT LABEL — live ✔ ACTIVE / ✗ OFFLINE
 print_svc_port() {
     local unit="$1" proto="$2" port="$3" label="$4" flag="-tln"
     [[ "$proto" == "udp" ]] && flag="-uln"
-    if systemctl is-active --quiet "$unit" 2>/dev/null \
-        && ss "$flag" 2>/dev/null | grep -q ":${port} "; then
+    if systemctl is-active --quiet "$unit" 2>/dev/null &&
+        ss "$flag" 2>/dev/null | grep -q ":${port} "; then
         printf '  %-44s \033[1;38;5;48m✔ ACTIVE\033[0m\n' "$label"
     else
         printf '  %-44s \033[1;38;5;203m✗ OFFLINE\033[0m\n' "$label"
@@ -385,8 +406,8 @@ print_svc_port() {
 # enough on its own — the daemon can report RUNNING while TCP 9443 is
 # not listening (v2.54 install) — so ACTIVE also requires the listener.
 print_svc_mieru() {
-    if { mita status 2>/dev/null | grep -qi "RUNNING"; } \
-        || systemctl is-active --quiet mita 2>/dev/null; then
+    if { mita status 2>/dev/null | grep -qi "RUNNING"; } ||
+        systemctl is-active --quiet mita 2>/dev/null; then
         if ss -tln 2>/dev/null | grep -q ':9443 '; then
             printf '  %-44s \033[1;38;5;48m✔ ACTIVE\033[0m\n' "Mieru (obfuscated)"
             return 0
@@ -448,7 +469,7 @@ else
     printf '  %-44s %s\n' "Telegram Bot" "not installed"
 fi
 echo ""
-echo -e " Installation time   : $(( elapsed / 60 )) minutes $(( elapsed % 60 )) seconds"
+echo -e " Installation time   : $((elapsed / 60)) minutes $((elapsed % 60)) seconds"
 echo ""
 print_ports_warning
 if [[ ${#HEALED_REPORT[@]} -gt 0 ]]; then
@@ -483,4 +504,4 @@ echo -e "A reboot is recommended:     reboot"
 echo ""
 
 # A partial install remains resumable, but must not return success to automation.
-(( ${#FAILED_MODULES[@]} == 0 ))
+((${#FAILED_MODULES[@]} == 0))

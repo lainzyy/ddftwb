@@ -1,18 +1,27 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - Mieru menu (same layout as the Hysteria2 menu).
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 # v2.48: pause() lives in lib.sh, not theme.sh — without this the
 # "Check Log" option called an undefined function.
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -d /etc/autoscriptvpn/mieru ]] && DIR=/etc/autoscriptvpn/mieru
 
-MI=$(mita status 2>/dev/null | grep -qi "RUNNING" && echo active || systemctl is-active mita 2>/dev/null)
+MI=$(systemctl is-active mita 2>/dev/null)
+if mita status 2>/dev/null | grep -qi RUNNING; then MI=active; fi
 if [[ "$MI" == "active" ]]; then MI="${GREEN}ONLINE${NC}"; else MI="${RED}OFFLINE${NC}"; fi
 TOTAL=$(grep -vc '^$' /etc/mieru/users.db 2>/dev/null || true)
 [[ -z "$TOTAL" ]] && TOTAL=0
@@ -34,15 +43,34 @@ echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Delete User     ${MAGENTA}❮$
 theme_end
 
 echo ""
-read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt || exit 0
 case $opt in
-1) bash "$DIR/add-mieru.sh" ;;
-2) bash "$DIR/trial-mieru.sh" ;;
-3) bash "$DIR/renew-mieru.sh" ;;
-4) bash "$DIR/del-mieru.sh" ;;
-5) bash "$DIR/list-mieru.sh" ;;
-6) systemctl restart mita; mita start 2>/dev/null; echo ""; echo "Mieru service restarted."; sleep 2; exec "$0" ;;
-7) journalctl -u mita --no-pager -n 50; echo ""; pause; exec "$0" ;;
-x) exec menu ;;
-*) echo "Invalid option!"; sleep 1; exec "$0" ;;
+    1) bash "$DIR/add-mieru.sh" ;;
+    2) bash "$DIR/trial-mieru.sh" ;;
+    3) bash "$DIR/renew-mieru.sh" ;;
+    4) bash "$DIR/del-mieru.sh" ;;
+    5) bash "$DIR/list-mieru.sh" ;;
+    6)
+        if menu_restart_services mita; then
+            if mita start 2>/dev/null && mita status 2>/dev/null | grep -qi RUNNING; then
+                theme_ok "Mieru proxy server started."
+            else
+                theme_err "Mieru proxy failed to start; check mita status."
+            fi
+        fi
+        sleep 2
+        exec bash "$0"
+        ;;
+    7)
+        journalctl -u mita --no-pager -n 50
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    x) exec menu ;;
+    *)
+        echo "Invalid option!"
+        sleep 1
+        exec bash "$0"
+        ;;
 esac

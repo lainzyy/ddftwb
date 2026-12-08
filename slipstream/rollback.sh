@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - slipstream/rollback.sh
 #  One-command rollback: Slipstream off, its branch removed
@@ -17,7 +19,10 @@
 # ==========================================================
 set -u
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 
 echo "Rolling back Slipstream — old SlowDNS + DNS Boost only..."
@@ -45,8 +50,8 @@ systemctl restart dns-router 2>/dev/null || true
 echo ""
 # Verify the actual end state: the router must be active AND its
 # unit must no longer carry the Slipstream branch.
-if systemctl is-active --quiet dns-router 2>/dev/null \
-    && ! grep -q -- "--slip-domain" /etc/systemd/system/dns-router.service 2>/dev/null; then
+if systemctl is-active --quiet dns-router 2>/dev/null &&
+    ! grep -q -- "--slip-domain" /etc/systemd/system/dns-router.service 2>/dev/null; then
     echo "Rollback done: dns-router is ACTIVE (old + new branches only)."
 else
     echo "WARNING: dns-router is not active, or its unit still contains --slip-domain — check 'systemctl status dns-router'."

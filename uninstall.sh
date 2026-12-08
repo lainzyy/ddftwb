@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - uninstall.sh
 #  FULL uninstall: removes everything the installer creates.
@@ -37,7 +39,6 @@
 RED='\033[1;38;5;203m'
 GREEN='\033[0;38;5;48m'
 YELLOW='\033[1;38;5;220m'
-CYAN='\033[1;38;5;51m'
 NC='\033[0m'
 
 if [[ $EUID -ne 0 ]]; then
@@ -47,7 +48,7 @@ fi
 
 info() { echo -e "${GREEN}[INFO]${NC} $1"; }
 warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
-err()  { echo -e "${RED}[ERROR]${NC} $1"; }
+err() { echo -e "${RED}[ERROR]${NC} $1"; }
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$SELF_DIR/install/transaction.sh" ]]; then
@@ -62,10 +63,16 @@ installer_lock || exit 1
 
 # ---------- confirm ----------
 read -rp "Are you sure you want to remove ALL AutoVPN-Pro services and files? [y/N]: " confirm
-[[ "$confirm" =~ ^[Yy]$ ]] || { echo "Uninstall cancelled."; exit 1; }
+[[ "$confirm" =~ ^[Yy]$ ]] || {
+    echo "Uninstall cancelled."
+    exit 1
+}
 
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 clear
 theme_banner "UNINSTALL AUTOVPN-PRO"
@@ -85,7 +92,8 @@ for svc in "${services[@]}"; do
         info "Stopping service: $svc"
         systemctl stop "$svc" >/dev/null 2>&1 || true
         if systemctl is-active --quiet "$svc"; then
-            err "Cannot stop $svc; refusing to remove files from a running service."; exit 1
+            err "Cannot stop $svc; refusing to remove files from a running service."
+            exit 1
         fi
         systemctl disable "$svc" >/dev/null 2>&1 || true
     fi
@@ -93,7 +101,10 @@ done
 
 # ---------- remove iptables rules we added ----------
 info "Removing firewall rules..."
-python3 "$SELF_DIR/tools/firewall-cleanup.py" || { err "Firewall cleanup failed; configurations were retained for recovery."; exit 1; }
+python3 "$SELF_DIR/tools/firewall-cleanup.py" || {
+    err "Firewall cleanup failed; configurations were retained for recovery."
+    exit 1
+}
 # Legacy unscoped MASQUERADE rules cannot be attributed safely. wg-quick
 # normally removes its own PostDown rules; retain ambiguous leftovers.
 netfilter-persistent save >/dev/null 2>&1 || warn "Could not persist firewall cleanup."
@@ -177,9 +188,9 @@ rm -rf /root/accounts /root/backup-autovpn-pro /root/backup-autovpn-pro.zip /roo
 rm -f /etc/sysctl.d/30-wg.conf /etc/sysctl.d/30-openvpn.conf
 # OpenVPN: only the files this project created.
 rm -f /etc/openvpn/server/server.conf /etc/openvpn/server/ca.crt \
-      /etc/openvpn/server/server.crt /etc/openvpn/server/server.key \
-      /etc/openvpn/server/dh.pem /etc/openvpn/server/ta.key \
-      /etc/openvpn/server/ipp.txt /etc/openvpn/server/openvpn-status.log
+    /etc/openvpn/server/server.crt /etc/openvpn/server/server.key \
+    /etc/openvpn/server/dh.pem /etc/openvpn/server/ta.key \
+    /etc/openvpn/server/ipp.txt /etc/openvpn/server/openvpn-status.log
 rm -rf /etc/openvpn/easy-rsa /etc/openvpn/client-template
 rm -f /var/log/openvpn.log
 # HAProxy: remove only our generated config, keep the package.
@@ -192,7 +203,7 @@ rm -f /etc/stunnel/stunnel.conf /etc/default/stunnel4
 info "Restoring defaults..."
 if [[ -d /etc/nginx/sites-available && -d /etc/nginx/sites-enabled && ! -e /etc/nginx/sites-enabled/default && ! -e /etc/nginx/conf.d/default.conf ]]; then
     if [[ ! -f /etc/nginx/sites-available/default ]]; then
-    cat > /etc/nginx/sites-available/default <<'EOF'
+        cat >/etc/nginx/sites-available/default <<'EOF'
 # 2026//ddftwb
 server {
     listen 80 default_server;
@@ -208,16 +219,16 @@ EOF
     fi
     ln -sf /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default 2>/dev/null || true
 fi
-printf 'Welcome to this server.\n' > /etc/issue.net
+printf 'Welcome to this server.\n' >/etc/issue.net
 chmod 644 /etc/issue.net
 
 # ---------- remove menus ----------
 info "Removing menu commands..."
 for bin in menu vpn m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn \
-           m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic \
-           m-ikev2 m-dnsboost m-reality m-slipstream \
-           tools-menu backup.sh speedtest.sh domain.sh running.sh \
-           list-users.sh online.sh usage.sh; do
+    m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic \
+    m-ikev2 m-dnsboost m-reality m-slipstream \
+    tools-menu backup.sh speedtest.sh domain.sh running.sh \
+    list-users.sh online.sh usage.sh; do
     rm -f "/usr/bin/$bin" "/usr/local/bin/$bin"
 done
 
@@ -239,8 +250,11 @@ info "Keeping existing Unix user accounts for operator review."
 if [[ -f /root/.profile ]]; then
     cp -f /root/.profile "/root/.profile.autovpn-backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
     _profile=$(mktemp /root/.profile.XXXXXX) || exit 1
-    sed '/^# AutoVPN-Pro login menu$/,/^# End AutoVPN-Pro login menu$/d; /^menu$/d' /root/.profile > "$_profile" \
-        && cat "$_profile" > /root/.profile || { rm -f "$_profile"; exit 1; }
+    if ! sed '/^# AutoVPN-Pro login menu$/,/^# End AutoVPN-Pro login menu$/d; /^menu$/d' /root/.profile >"$_profile" ||
+        ! cat "$_profile" >/root/.profile; then
+        rm -f "$_profile"
+        exit 1
+    fi
     rm -f "$_profile"
 fi
 

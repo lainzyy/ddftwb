@@ -27,7 +27,7 @@ rm -f "$CADIR"/issuer-*.pem "$CADIR"/ca.pem
 
 _tmp=$(mktemp -d)
 trap 'rm -rf "$_tmp"' EXIT
-awk 'BEGIN{c=0} /-----BEGIN CERTIFICATE-----/{c++} {print > "'$_tmp'/part-" c ".pem"}' "$FULLCHAIN"
+awk 'BEGIN{c=0} /-----BEGIN CERTIFICATE-----/{c++} {print > "'"${_tmp}"'/part-" c ".pem"}' "$FULLCHAIN"
 _n=0
 for _f in "$_tmp"/part-*.pem; do
     # part-1.pem is always the leaf (first BEGIN CERTIFICATE) and
@@ -36,9 +36,9 @@ for _f in "$_tmp"/part-*.pem; do
     # Skipping by filename (not by count) keeps the numbering right
     # even then: part-2.pem -> issuer-1.pem, part-3.pem -> issuer-2.pem.
     case "$_f" in
-        */part-0.pem|*/part-1.pem) continue ;;
+        */part-0.pem | */part-1.pem) continue ;;
     esac
-    _n=$((_n+1))
+    _n=$((_n + 1))
     cp "$_f" "$CADIR/issuer-$_n.pem"
 done
 chmod 644 "$CADIR"/issuer-*.pem 2>/dev/null || true

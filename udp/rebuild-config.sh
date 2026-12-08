@@ -13,7 +13,7 @@ CFG="$_REBUILD_STAGE/config.json"
 [[ -f "$DB" ]] || touch "$DB" || exit 1
 RECORDS=$(config_rebuild_records "$DB" 2) || exit 1
 USERS=$(printf '%s' "$RECORDS" | jq 'map(.[0])') || exit 1
-cat > "$CFG" <<EOF || exit 1
+cat >"$CFG" <<EOF || exit 1
 {
   "listen": ":5667",
   "cert": "/etc/zivpn/zivpn.crt",

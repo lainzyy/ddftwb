@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - tools/usage.sh
 #  Usage / consumption monitoring (CLI): per client, for every
@@ -12,10 +14,16 @@
 #  Usage: usage.sh [set-limit]
 # ==========================================================
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 USAGE_DIR="/etc/vpn/usage"
@@ -23,7 +31,10 @@ USAGE_DIR="/etc/vpn/usage"
 # _gb_used USER -> GB used with 2 decimals
 _gb_used() {
     local file="$USAGE_DIR/$1.json" bytes=0
-    [[ -f "$file" ]] || { echo "0.00"; return; }
+    [[ -f "$file" ]] || {
+        echo "0.00"
+        return
+    }
     bytes=$(grep -o '"used_bytes"[[:space:]]*:[[:space:]]*[0-9]*' "$file" | tail -n 1 | grep -o '[0-9]*$' || echo 0)
     [[ -z "$bytes" ]] && bytes=0
     awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1073741824 }'
@@ -36,10 +47,16 @@ _gb_used() {
 # flag in the usage file decides (missing file = not yet measured).
 _usage_available() {
     case "$2" in
-        ssh|vmess|vless|trojan|ssws|reality) echo 1; return ;;
+        ssh | vmess | vless | trojan | ssws | reality)
+            echo 1
+            return
+            ;;
     esac
     local file="$USAGE_DIR/$1.json"
-    [[ -f "$file" ]] || { echo 0; return; }
+    [[ -f "$file" ]] || {
+        echo 0
+        return
+    }
     grep -q '"usage_available"[[:space:]]*:[[:space:]]*true' "$file" 2>/dev/null && echo 1 || echo 0
 }
 
@@ -73,7 +90,8 @@ show_usage() {
         fi
         used=$(_gb_used "$user")
         if [[ "$gb" == "0" ]]; then
-            left="Unlimited"; status="OK"
+            left="Unlimited"
+            status="OK"
         else
             left=$(awk -v l="$gb" -v u="$used" 'BEGIN { r = l - u; if (r < 0) r = 0; printf "%.2f", r }')
             if awk -v u="$used" -v l="$gb" 'BEGIN { exit (u >= l) ? 0 : 1 }'; then status="LIMIT REACHED"; else status="OK"; fi
@@ -90,18 +108,37 @@ if [[ "${1:-}" == "set-limit" ]]; then
     show_usage
     echo "Set a data limit (GB-limit mode, 0 = Unlimited):"
     echo ""
-    mapfile -t _users < <(for _f in /etc/vpn/users/*.json; do [[ -f "$_f" ]] || continue; basename "$_f" .json; done)
-    if [[ ${#_users[@]} -eq 0 ]]; then theme_err "No users found."; pause; exec menu; fi
+    mapfile -t _users < <(for _f in /etc/vpn/users/*.json; do
+        [[ -f "$_f" ]] || continue
+        basename "$_f" .json
+    done)
+    if [[ ${#_users[@]} -eq 0 ]]; then
+        theme_err "No users found."
+        pause
+        exec menu
+    fi
     i=1
-    for u in "${_users[@]}"; do printf '  %s) %s\n' "$i" "$u"; ((i++)); done
+    for u in "${_users[@]}"; do
+        printf '  %s) %s\n' "$i" "$u"
+        ((i++))
+    done
     echo ""
     read -rp "Number (0 to cancel): " num
-    [[ "$num" =~ ^[0-9]+$ ]] || { theme_err "Invalid number."; exit 1; }
+    [[ "$num" =~ ^[0-9]+$ ]] || {
+        theme_err "Invalid number."
+        exit 1
+    }
     [[ "$num" == "0" ]] && exec menu
-    [[ "$num" -ge 1 && "$num" -le ${#_users[@]} ]] || { theme_err "Number out of range."; exit 1; }
-    user="${_users[$((num-1))]}"
+    [[ "$num" -ge 1 && "$num" -le ${#_users[@]} ]] || {
+        theme_err "Number out of range."
+        exit 1
+    }
+    user="${_users[$((num - 1))]}"
     read -rp "New data limit in GB for $user (0 = Unlimited): " gb
-    [[ "$gb" =~ ^[0-9]+$ ]] || { theme_err "Invalid limit."; exit 1; }
+    [[ "$gb" =~ ^[0-9]+$ ]] || {
+        theme_err "Invalid limit."
+        exit 1
+    }
     proto=$(user_field "$user" protocol)
     uuid=$(user_field "$user" uuid)
     exp=$(user_field "$user" expiry)

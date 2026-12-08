@@ -33,7 +33,7 @@ jq -n --argjson users "$USERS_JSON" '{
   private_key: "/etc/xray/private.key",
   congestion_control: "bbr",
   log_level: "info"
-}' > "$CFG" 2>/dev/null || {
+}' >"$CFG" 2>/dev/null || {
     echo "Failed to write $CFG (jq missing or bad input)." >&2
     exit 1
 }

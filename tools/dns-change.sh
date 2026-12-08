@@ -1,5 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # ==========================================================
 #  AutoVPN-Pro - tools/dns-change.sh
 #  Change the server DNS resolver.
@@ -34,10 +36,16 @@
 #  this tool again and pick another one.
 # ==========================================================
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
-    [[ -f "$_l" ]] && { source "$_l"; break; }
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
 done
 
 DNS_CONF="/etc/vpn/dns.conf"
@@ -103,24 +111,34 @@ DNS_ADBLOCK="no"
 
 case "$opt" in
     1)
-        DNS_PRIMARY="94.140.14.14"; DNS_SECONDARY="94.140.15.15"
-        DNS_NAME="AdGuard DNS - Ad Blocking"; DNS_ADBLOCK="yes"
+        DNS_PRIMARY="94.140.14.14"
+        DNS_SECONDARY="94.140.15.15"
+        DNS_NAME="AdGuard DNS - Ad Blocking"
+        DNS_ADBLOCK="yes"
         ;;
     2)
-        DNS_PRIMARY="94.140.14.15"; DNS_SECONDARY="94.140.15.16"
-        DNS_NAME="AdGuard DNS - Family Protection"; DNS_ADBLOCK="yes"
+        DNS_PRIMARY="94.140.14.15"
+        DNS_SECONDARY="94.140.15.16"
+        DNS_NAME="AdGuard DNS - Family Protection"
+        DNS_ADBLOCK="yes"
         ;;
     3)
-        DNS_PRIMARY="1.1.1.1"; DNS_SECONDARY="1.0.0.1"
-        DNS_NAME="Cloudflare"; DNS_ADBLOCK="no"
+        DNS_PRIMARY="1.1.1.1"
+        DNS_SECONDARY="1.0.0.1"
+        DNS_NAME="Cloudflare"
+        DNS_ADBLOCK="no"
         ;;
     4)
-        DNS_PRIMARY="8.8.8.8"; DNS_SECONDARY="8.8.4.4"
-        DNS_NAME="Google"; DNS_ADBLOCK="no"
+        DNS_PRIMARY="8.8.8.8"
+        DNS_SECONDARY="8.8.4.4"
+        DNS_NAME="Google"
+        DNS_ADBLOCK="no"
         ;;
     5)
-        DNS_PRIMARY="9.9.9.9"; DNS_SECONDARY="149.112.112.112"
-        DNS_NAME="Quad9"; DNS_ADBLOCK="no"
+        DNS_PRIMARY="9.9.9.9"
+        DNS_SECONDARY="149.112.112.112"
+        DNS_NAME="Quad9"
+        DNS_ADBLOCK="no"
         ;;
     6)
         echo ""
@@ -141,7 +159,7 @@ case "$opt" in
         DNS_NAME="Custom ($DNS_PRIMARY${DNS_SECONDARY:+, $DNS_SECONDARY})"
         DNS_ADBLOCK="no"
         ;;
-    x|X)
+    x | X)
         exec menu
         ;;
     *)
@@ -154,7 +172,7 @@ esac
 # ---------- persist the choice ----------
 mkdir -p /etc/vpn
 [[ -s "$DNS_CONF" ]] && cp -f "$DNS_CONF" "$DNS_CONF.bak" 2>/dev/null || true
-cat > "$DNS_CONF" <<EOF
+cat >"$DNS_CONF" <<EOF
 # 2026//ddftwb
 # AutoVPN-Pro server DNS choice (set by tools/dns-change.sh).
 DNS_PRIMARY="$DNS_PRIMARY"
@@ -171,14 +189,14 @@ chmod 600 "$DNS_CONF"
 # in systemd-resolved. A resolved.conf drop-in survives reboot,
 # unlike a runtime-only `resolvectl dns` setting.
 server_dns_changed=0
-if systemctl is-active --quiet systemd-resolved 2>/dev/null \
-        && [[ -L /etc/resolv.conf ]] \
-        && readlink /etc/resolv.conf 2>/dev/null | grep -q 'systemd/resolve'; then
+if systemctl is-active --quiet systemd-resolved 2>/dev/null &&
+    [[ -L /etc/resolv.conf ]] &&
+    readlink /etc/resolv.conf 2>/dev/null | grep -q 'systemd/resolve'; then
     mkdir -p "$RESOLVED_DROPIN_DIR"
     _new_dropin="[Resolve]
 DNS=$DNS_PRIMARY${DNS_SECONDARY:+ $DNS_SECONDARY}"
     if [[ ! -f "$RESOLVED_DROPIN" ]] || [[ "$(cat "$RESOLVED_DROPIN" 2>/dev/null)" != "$_new_dropin" ]]; then
-        printf '%s\n' "$_new_dropin" > "$RESOLVED_DROPIN"
+        printf '%s\n' "$_new_dropin" >"$RESOLVED_DROPIN"
         systemctl restart systemd-resolved 2>/dev/null || true
         server_dns_changed=1
     fi
@@ -192,7 +210,7 @@ else
 nameserver $DNS_SECONDARY"
     if [[ ! -f /etc/resolv.conf ]] || [[ "$(cat /etc/resolv.conf 2>/dev/null)" != "$_new_resolv" ]]; then
         [[ -L /etc/resolv.conf ]] && rm -f /etc/resolv.conf
-        printf '%s\n' "$_new_resolv" > /etc/resolv.conf
+        printf '%s\n' "$_new_resolv" >/etc/resolv.conf
         chmod 644 /etc/resolv.conf
         server_dns_changed=1
     fi
@@ -226,9 +244,9 @@ fi
 # Peer configs are files users download — no service restart
 # needed for them. Restart wg-quick only if wg0.conf itself
 # changed (it normally has no DNS line, so this rarely runs).
-if [[ "$wg_changed" == "1" ]] && [[ -f "$WG_CONF" ]] \
-        && grep -q '^DNS[[:space:]]*=' "$WG_CONF" \
-        && systemctl is-active --quiet wg-quick@wg0 2>/dev/null; then
+if [[ "$wg_changed" == "1" ]] && [[ -f "$WG_CONF" ]] &&
+    grep -q '^DNS[[:space:]]*=' "$WG_CONF" &&
+    systemctl is-active --quiet wg-quick@wg0 2>/dev/null; then
     systemctl restart wg-quick@wg0 2>/dev/null || true
 fi
 
@@ -259,13 +277,13 @@ push \"dhcp-option DNS $DNS_SECONDARY\""
                     print "push \"dhcp-option DNS " p "\""
                     if (s != "") print "push \"dhcp-option DNS " s "\""
                 }
-            }' "$OVPN_CONF" > "$OVPN_CONF.tmp" && mv "$OVPN_CONF.tmp" "$OVPN_CONF"
+            }' "$OVPN_CONF" >"$OVPN_CONF.tmp" && mv "$OVPN_CONF.tmp" "$OVPN_CONF"
         chmod "$_ovpn_mode" "$OVPN_CONF" 2>/dev/null || true
         ovpn_changed=1
     fi
 fi
-if [[ "$ovpn_changed" == "1" ]] \
-        && systemctl is-active --quiet openvpn-server@server 2>/dev/null; then
+if [[ "$ovpn_changed" == "1" ]] &&
+    systemctl is-active --quiet openvpn-server@server 2>/dev/null; then
     systemctl restart openvpn-server@server 2>/dev/null || true
 fi
 
@@ -279,7 +297,7 @@ xray_changed=0
 if [[ -f "$XRAY_CONF" ]] && grep -qE '^[[:space:]]*"dns"[[:space:]]*:' "$XRAY_CONF"; then
     if command -v python3 >/dev/null 2>&1; then
         DNS_PRIMARY="$DNS_PRIMARY" DNS_SECONDARY="$DNS_SECONDARY" \
-        python3 - "$XRAY_CONF" <<'PYEOF' 2>/dev/null && xray_changed=1
+            python3 - "$XRAY_CONF" <<'PYEOF' 2>/dev/null && xray_changed=1
 import json, os, sys
 path = sys.argv[1]
 with open(path) as f:
@@ -300,8 +318,8 @@ PYEOF
         theme_warn "Xray has a dns section but python3 is missing — Xray DNS not updated."
     fi
 fi
-if [[ "$xray_changed" == "1" ]] \
-        && systemctl is-active --quiet xray 2>/dev/null; then
+if [[ "$xray_changed" == "1" ]] &&
+    systemctl is-active --quiet xray 2>/dev/null; then
     systemctl restart xray 2>/dev/null || true
 fi
 

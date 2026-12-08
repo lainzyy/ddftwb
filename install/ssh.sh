@@ -42,13 +42,15 @@ installer_begin "ssh dropbear dropbear-ws stunnel-ws ws-dropbear ws-stunnel udpg
     /etc/systemd/system/udp-custom.service \
     /etc/profile.d/vpn-limit.sh || exit 1
 
-
 BASE_DIR="$SCRIPT_DIR"
 
 DEPS_VERSION="deps-v2"
 RELEASE_URL="https://github.com/PacketBreaker/AutoscriptXRAY/releases/download/${DEPS_VERSION}"
 
-[[ -f "$BASE_DIR/config/issue.net" ]] || { err "issue.net not found in $BASE_DIR/config."; exit 1; }
+[[ -f "$BASE_DIR/config/issue.net" ]] || {
+    err "issue.net not found in $BASE_DIR/config."
+    exit 1
+}
 
 run_with_progress "Updating package lists" apt update -y || warn "apt update failed; continuing."
 run_with_progress "Installing SSH dependencies" apt install -y openssh-server curl wget python3 screen git \
@@ -78,12 +80,12 @@ if [[ "$ARCH" == "amd64" && "$DROPBEAR_READY" == 0 ]]; then
     DB_STAGE=$(mktemp -d) || exit 1
     _INSTALL_CLEANUP_PATHS+=("$DB_STAGE")
     cd "$DB_STAGE" || exit 1
-    if download "${RELEASE_URL}/dropbear-bin_2019.78-2build1_amd64.deb" dropbear-bin.deb \
-       && download "${RELEASE_URL}/dropbear_2019.78-2build1_all.deb" dropbear.deb \
-       && verify_sha256 dropbear-bin.deb "dropbear-bin-amd64" \
-       && verify_sha256 dropbear.deb "dropbear-all" \
-       && run_with_progress "Installing Dropbear (amd64 .deb)" dpkg -i dropbear-bin.deb dropbear.deb \
-       && dropbear -V 2>&1 | grep -qiE 'dropbear v[0-9]'; then
+    if download "${RELEASE_URL}/dropbear-bin_2019.78-2build1_amd64.deb" dropbear-bin.deb &&
+        download "${RELEASE_URL}/dropbear_2019.78-2build1_all.deb" dropbear.deb &&
+        verify_sha256 dropbear-bin.deb "dropbear-bin-amd64" &&
+        verify_sha256 dropbear.deb "dropbear-all" &&
+        run_with_progress "Installing Dropbear (amd64 .deb)" dpkg -i dropbear-bin.deb dropbear.deb &&
+        dropbear -V 2>&1 | grep -qiE 'dropbear v[0-9]'; then
         DROPBEAR_PINNED=1
     else
         warn "The pinned Dropbear 2019.78 package is not usable on this OS — using the distro Dropbear instead."
@@ -93,25 +95,34 @@ if [[ "$ARCH" == "amd64" && "$DROPBEAR_READY" == 0 ]]; then
     cd "$SCRIPT_DIR" || exit 1
     rm -rf -- "$DB_STAGE"
 fi
-if (( DROPBEAR_READY == 0 && DROPBEAR_PINNED == 0 )); then
-    run_with_progress "Installing Dropbear ($ARCH, distro package)" apt install -y dropbear \
-        || run_with_progress "Installing Dropbear (dropbear-bin)" apt install -y dropbear-bin \
-        || { err "Failed to install Dropbear."; exit 1; }
+if ((DROPBEAR_READY == 0 && DROPBEAR_PINNED == 0)); then
+    run_with_progress "Installing Dropbear ($ARCH, distro package)" apt install -y dropbear ||
+        run_with_progress "Installing Dropbear (dropbear-bin)" apt install -y dropbear-bin ||
+        {
+            err "Failed to install Dropbear."
+            exit 1
+        }
 fi
 DROPBEAR_VER=$(dropbear -V 2>&1 || true)
-echo "$DROPBEAR_VER" | grep -qi "dropbear" || { err "Dropbear binary does not run: $DROPBEAR_VER"; exit 1; }
+echo "$DROPBEAR_VER" | grep -qi "dropbear" || {
+    err "Dropbear binary does not run: $DROPBEAR_VER"
+    exit 1
+}
 # The distro package may start/enable its own unit on port 22 — stop it; our unit below owns 109/143.
 systemctl stop dropbear >/dev/null 2>&1 || true
 
 mkdir -p /etc/dropbear || exit 1
-[[ -f /etc/dropbear/dropbear_rsa_host_key ]] || \
-    dropbearkey -t rsa -s 2048 -f /etc/dropbear/dropbear_rsa_host_key >/dev/null 2>&1 || \
+[[ -f /etc/dropbear/dropbear_rsa_host_key ]] ||
+    dropbearkey -t rsa -s 2048 -f /etc/dropbear/dropbear_rsa_host_key >/dev/null 2>&1 ||
     dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key >/dev/null 2>&1 || exit 1
-[[ -f /etc/dropbear/dropbear_ecdsa_host_key ]] || \
+[[ -f /etc/dropbear/dropbear_ecdsa_host_key ]] ||
     dropbearkey -t ecdsa -f /etc/dropbear/dropbear_ecdsa_host_key >/dev/null 2>&1 || exit 1
 for _hostkey in /etc/dropbear/dropbear_{rsa,ecdsa}_host_key; do
-    dropbearkey -y -f "$_hostkey" >/dev/null 2>&1 \
-        || { err "Invalid Dropbear host key: $_hostkey. Restore it from backup."; exit 1; }
+    dropbearkey -y -f "$_hostkey" >/dev/null 2>&1 ||
+        {
+            err "Invalid Dropbear host key: $_hostkey. Restore it from backup."
+            exit 1
+        }
 done
 
 # ---------- SSH banner ----------
@@ -119,13 +130,13 @@ cp "$BASE_DIR/config/issue.net" /etc/issue.net || exit 1
 chmod 644 /etc/issue.net || exit 1
 
 # ---------- Dropbear config + service ----------
-cat > /etc/default/dropbear <<'EOF' || exit 1
+cat >/etc/default/dropbear <<'EOF' || exit 1
 NO_START=0
 DROPBEAR_PORT=109
 DROPBEAR_EXTRA_ARGS="-p 143 -W 65536 -b /etc/issue.net"
 DROPBEAR_RECEIVE_WINDOW=65536
 EOF
-cat > /etc/systemd/system/dropbear.service <<'EOF' || exit 1
+cat >/etc/systemd/system/dropbear.service <<'EOF' || exit 1
 # 2026//ddftwb
 [Unit]
 Description=Dropbear SSH Server
@@ -150,12 +161,12 @@ WS_BUILD_STAGE=$(mktemp -d /usr/local/bin/.ssh-build.XXXXXX) || exit 1
 _INSTALL_CLEANUP_PATHS+=("$WS_BUILD_STAGE")
 if ensure_go && cd "$BASE_DIR/internal/go"; then
     export HOME="${HOME:-/root}" GOFLAGS="-buildvcs=false" CGO_ENABLED=0
-    if run_with_progress "Building dropbearws" go build -ldflags="-s -w" -o "$WS_BUILD_STAGE/dropbearws" ./dropbear-ws \
-       && run_with_progress "Building stunnelws" go build -ldflags="-s -w" -o "$WS_BUILD_STAGE/stunnelws" ./stunnel-ws; then
+    if run_with_progress "Building dropbearws" go build -ldflags="-s -w" -o "$WS_BUILD_STAGE/dropbearws" ./dropbear-ws &&
+        run_with_progress "Building stunnelws" go build -ldflags="-s -w" -o "$WS_BUILD_STAGE/stunnelws" ./stunnel-ws; then
         GO_WS_OK=1
     fi
 fi
-if (( GO_WS_OK == 1 )); then
+if ((GO_WS_OK == 1)); then
     install_binary "$WS_BUILD_STAGE/dropbearws" /usr/local/bin/dropbearws || exit 1
     install_binary "$WS_BUILD_STAGE/stunnelws" /usr/local/bin/stunnelws || exit 1
     cp "$BASE_DIR/internal/go/dropbear-ws.service" /etc/systemd/system/dropbear-ws.service || exit 1
@@ -174,7 +185,13 @@ chmod +x /usr/local/bin/ws-dropbear.py /usr/local/bin/ws-stunnel.py || exit 1
 cp "$BASE_DIR/sshws/ws-dropbear.service" /etc/systemd/system/ws-dropbear.service || exit 1
 cp "$BASE_DIR/sshws/ws-stunnel.service" /etc/systemd/system/ws-stunnel.service || exit 1
 
-if (( GO_WS_OK == 1 )); then WS_DB_UNIT=dropbear-ws; WS_ST_UNIT=stunnel-ws; else WS_DB_UNIT=ws-dropbear; WS_ST_UNIT=ws-stunnel; fi
+if ((GO_WS_OK == 1)); then
+    WS_DB_UNIT=dropbear-ws
+    WS_ST_UNIT=stunnel-ws
+else
+    WS_DB_UNIT=ws-dropbear
+    WS_ST_UNIT=ws-stunnel
+fi
 DB_BIN="$(command -v dropbear 2>/dev/null || echo /usr/sbin/dropbear)"
 sed -i "s#__DROPBEAR_BIN__#$DB_BIN#" /etc/systemd/system/dropbear.service || exit 1
 
@@ -199,7 +216,6 @@ _badvpn_rs_sources() {
     esac
 }
 
-
 # Verify and smoke-test the staged binary before installing it.
 _install_badvpn_rs() {
     local -a sources
@@ -207,7 +223,7 @@ _install_badvpn_rs() {
     mapfile -t sources < <(_badvpn_rs_sources "$ARCH")
     for line in "${sources[@]}"; do
         [[ -n "$line" ]] || continue
-        read -r url key kind <<< "$line"
+        read -r url key kind <<<"$line"
         tmp="$(mktemp -d)" || return 1
         src=""
         if download "$url" "$tmp/asset" && verify_sha256 "$tmp/asset" "$key"; then
@@ -221,8 +237,8 @@ _install_badvpn_rs() {
                 src="$tmp/asset"
             fi
             if [[ -n "$src" && -f "$src" ]] && chmod 755 "$src" &&
-               timeout 10 "$src" --help >/dev/null 2>&1 &&
-               install_binary "$src" /usr/local/bin/badvpn-udpgw; then
+                timeout 10 "$src" --help >/dev/null 2>&1 &&
+                install_binary "$src" /usr/local/bin/badvpn-udpgw; then
                 rm -rf "$tmp"
                 step "badvpn-udpgw installed from $key."
                 return 0
@@ -248,9 +264,9 @@ _install_badvpn() {
     git clone --depth 1 https://github.com/ambrop72/badvpn.git "$build_stage/source" || return 1
     # CMAKE_POLICY_VERSION_MINIMUM: CMake 4.x (Debian 13 / Ubuntu 26) refuses the
     # old cmake_minimum_required(2.8) of BadVPN without it.
-    ( cd "$build_stage/source" && mkdir -p build && cd build && \
-      cmake -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_C_FLAGS="-Wno-error" .. && \
-      make -j"$(nproc)" ) || return 1
+    (cd "$build_stage/source" && mkdir -p build && cd build &&
+        cmake -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_C_FLAGS="-Wno-error" .. &&
+        make -j"$(nproc)") || return 1
     install_binary "$build_stage/source/build/udpgw/badvpn-udpgw" /usr/local/bin/badvpn-udpgw || return 1
     rm -rf -- "$build_stage"
     return 0
@@ -274,10 +290,13 @@ step "Installing UDP Custom..."
 _install_udp_custom() {
     local url key soft=""
     if [[ "$ARCH" == "amd64" ]]; then
-        url="${RELEASE_URL}/udp-custom-linux-amd64"; key="udp-custom-amd64"
+        url="${RELEASE_URL}/udp-custom-linux-amd64"
+        key="udp-custom-amd64"
     elif [[ "$ARCH" == "arm64" ]]; then
         warn "UDP Custom has no official $ARCH build — using third-party arm64 build (powermx/udp-custom-arm64, unverified)..."
-        url="https://raw.githubusercontent.com/powermx/udp-custom-arm64/main/udp-custom-linux-arm64"; key="udp-custom-arm64"; soft="soft"
+        url="https://raw.githubusercontent.com/powermx/udp-custom-arm64/main/udp-custom-linux-arm64"
+        key="udp-custom-arm64"
+        soft="soft"
     else
         warn "UDP Custom has no build for $ARCH — skipping it."
         return 1
@@ -290,7 +309,7 @@ _install_udp_custom() {
     # 35=SSL). verify_sha256 already logs a mismatch itself.
     local _dl_rc=0
     download_verified_binary "$url" /usr/local/bin/udp-custom "$key" "$soft" || _dl_rc=$?
-    if (( _dl_rc != 0 )); then
+    if ((_dl_rc != 0)); then
         warn "UDP Custom download failed (curl exit $_dl_rc) from $url."
         return 1
     fi
@@ -312,7 +331,7 @@ fi
 # udpgw / udp-custom service files are installed on every arch now
 # (amd64 from the old repo, ARM from source / third-party build).
 chmod 644 /etc/systemd/system/dropbear.service /etc/systemd/system/ws-dropbear.service \
-          /etc/systemd/system/ws-stunnel.service || exit 1
+    /etc/systemd/system/ws-stunnel.service || exit 1
 [[ ! -f /etc/systemd/system/dropbear-ws.service ]] || chmod 644 /etc/systemd/system/dropbear-ws.service || exit 1
 [[ ! -f /etc/systemd/system/stunnel-ws.service ]] || chmod 644 /etc/systemd/system/stunnel-ws.service || exit 1
 [[ ! -f /etc/systemd/system/udpgw.service ]] || chmod 644 /etc/systemd/system/udpgw.service || exit 1
@@ -322,7 +341,7 @@ chmod 644 /etc/systemd/system/dropbear.service /etc/systemd/system/ws-dropbear.s
 # Non-root interactive logins run /etc/profile.d/vpn-limit.sh, which
 # blocks the login when the account is over its connection limit.
 # (Root is never blocked.)
-cat > /etc/profile.d/vpn-limit.sh <<'EOF' || exit 1
+cat >/etc/profile.d/vpn-limit.sh <<'EOF' || exit 1
 #!/bin/bash
 # 2026//ddftwb
 # AutoVPN-Pro login guard: enforces the per-account connection limit.
@@ -357,7 +376,10 @@ EOF
 chmod +x /etc/profile.d/vpn-limit.sh || exit 1
 
 # The restart hook must exist before UDP Custom starts.
-configure_udp_gate || { err "Could not install the UDP routing helper."; exit 1; }
+configure_udp_gate "$@" || {
+    err "Could not install the UDP routing helper."
+    exit 1
+}
 
 # ---------- start services ----------
 # udpgw / udp-custom are installed on every arch now.
@@ -365,7 +387,7 @@ SSH_SERVICES=(ssh dropbear "$WS_DB_UNIT" "$WS_ST_UNIT")
 [[ -f /etc/systemd/system/udpgw.service ]] && SSH_SERVICES+=(udpgw)
 [[ -f /etc/systemd/system/udp-custom.service ]] && SSH_SERVICES+=(udp-custom)
 # Only one implementation may own each WS/WSS port after reinstall.
-if (( GO_WS_OK )); then
+if ((GO_WS_OK)); then
     systemctl disable --now ws-dropbear ws-stunnel >/dev/null 2>&1 || true
 else
     systemctl disable --now dropbear-ws stunnel-ws >/dev/null 2>&1 || true
@@ -376,7 +398,10 @@ for svc in "${SSH_SERVICES[@]}"; do
 done
 sleep 2
 for svc in "${SSH_SERVICES[@]}"; do
-    systemctl is-active --quiet "$svc" || { err "Service $svc is not active."; exit 1; }
+    systemctl is-active --quiet "$svc" || {
+        err "Service $svc is not active."
+        exit 1
+    }
 done
 # Verify the listeners — a service can report active while not
 # bound (bind failure, missing dep). One retry per service, then
@@ -410,11 +435,11 @@ fi
 # v2.52: hold the pinned amd64 .deb versions ONLY on amd64. On ARM
 # Dropbear comes from the distro (apt), and holding it there blocked
 # its security updates.
-if (( DROPBEAR_PINNED == 1 )); then
+if ((DROPBEAR_PINNED == 1)); then
     apt-mark hold dropbear dropbear-bin >/dev/null 2>&1 || true
 fi
 
-cat >> /root/log-install.txt <<'EOF'
+cat >>/root/log-install.txt <<'EOF'
 
 ----------------------------------------
 SSH PANEL

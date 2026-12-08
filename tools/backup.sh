@@ -1,8 +1,13 @@
 #!/bin/bash
 # 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
 # AutoVPN-Pro - tools/backup.sh — backup & restore.
 for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
-    [[ -f "$_t" ]] && { source "$_t"; break; }
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
 done
 
 # _validate_backup PATH KIND — Zip Slip guard for restore (v2.52).
@@ -66,81 +71,101 @@ backup_folder="/root/backup-autovpn-pro"
 mkdir -p "$backup_folder"
 
 case $opt in
-1)
-  echo ""
-  echo "Creating backup..."
-  rm -rf "$backup_folder"; mkdir -p "$backup_folder"
-  cp -r /etc/xray "$backup_folder/" 2>/dev/null || true
-  cp -r /etc/vpn "$backup_folder/" 2>/dev/null || true
-  cp -r /etc/wireguard "$backup_folder/" 2>/dev/null || true
-  cp -r /etc/zivpn "$backup_folder/" 2>/dev/null || true
-  cp -r /etc/openvpn "$backup_folder/" 2>/dev/null || true
-  cp -r /etc/nginx/conf.d "$backup_folder/nginx-conf.d" 2>/dev/null || true
-  cd /root || exit 1
-  rm -f backup-autovpn-pro.zip
-  zip -r backup-autovpn-pro.zip backup-autovpn-pro >/dev/null 2>&1 \
-      || tar -czf backup-autovpn-pro.tar.gz backup-autovpn-pro
-  echo ""
-  theme_ok "Backup completed!"
-  ls -lh /root/backup-autovpn-pro.* 2>/dev/null
-  echo "Keep this file to restore later."
-  ;;
-2)
-  read -rp "Enter the path of the backup file (.zip or .tar.gz): " path
-  if [[ -f "$path" ]]; then
-    echo ""
-    echo "Restoring data..."
-    case "$path" in
-      *.zip) _bk_kind=zip ;;
-      *.tar.gz) _bk_kind=tar ;;
-      *) echo "Unknown backup format."; exit 1 ;;
-    esac
-    # Validate BEFORE extracting — a crafted archive must never
-    # reach the filesystem (see _validate_backup above).
-    _validate_backup "$path" "$_bk_kind" \
-        || { echo "Restore aborted: the backup file failed validation."; exit 1; }
-    # Drop any stale extracted tree first: a previous restore could
-    # have left a planted symlink behind for the cp steps to follow.
-    rm -rf /root/backup-autovpn-pro
-    case "$path" in
-      *.zip) unzip -o "$path" -d /root >/dev/null 2>&1 || { theme_err "Could not extract the backup archive."; exit 1; } ;;
-      *.tar.gz) tar -xzf "$path" -C /root >/dev/null 2>&1 || { theme_err "Could not extract the backup archive."; exit 1; } ;;
-      *) echo "Unknown backup format."; exit 1 ;;
-    esac
-    # v2.52: verify the extracted backup before copying anything —
-    # a wrong or empty archive used to "restore" nothing and still
-    # print "Restore completed!".
-    if [[ ! -d /root/backup-autovpn-pro ]]; then
-        theme_err "Backup folder 'backup-autovpn-pro' not found in the archive — not an AutoVPN-Pro backup."
-        exit 1
-    fi
-    for _d in xray vpn; do
-        if [[ ! -d "/root/backup-autovpn-pro/$_d" ]]; then
-            theme_err "Backup is incomplete: missing '$_d' — restore aborted, nothing changed."
-            exit 1
+    1)
+        echo ""
+        echo "Creating backup..."
+        rm -rf "$backup_folder"
+        mkdir -p "$backup_folder"
+        cp -r /etc/xray "$backup_folder/" 2>/dev/null || true
+        cp -r /etc/vpn "$backup_folder/" 2>/dev/null || true
+        cp -r /etc/wireguard "$backup_folder/" 2>/dev/null || true
+        cp -r /etc/zivpn "$backup_folder/" 2>/dev/null || true
+        cp -r /etc/openvpn "$backup_folder/" 2>/dev/null || true
+        cp -r /etc/nginx/conf.d "$backup_folder/nginx-conf.d" 2>/dev/null || true
+        cd /root || exit 1
+        rm -f backup-autovpn-pro.zip
+        zip -r backup-autovpn-pro.zip backup-autovpn-pro >/dev/null 2>&1 ||
+            tar -czf backup-autovpn-pro.tar.gz backup-autovpn-pro
+        echo ""
+        theme_ok "Backup completed!"
+        ls -lh /root/backup-autovpn-pro.* 2>/dev/null
+        echo "Keep this file to restore later."
+        ;;
+    2)
+        read -rp "Enter the path of the backup file (.zip or .tar.gz): " path
+        if [[ -f "$path" ]]; then
+            echo ""
+            echo "Restoring data..."
+            case "$path" in
+                *.zip) _bk_kind=zip ;;
+                *.tar.gz) _bk_kind=tar ;;
+                *)
+                    echo "Unknown backup format."
+                    exit 1
+                    ;;
+            esac
+            # Validate BEFORE extracting — a crafted archive must never
+            # reach the filesystem (see _validate_backup above).
+            _validate_backup "$path" "$_bk_kind" ||
+                {
+                    echo "Restore aborted: the backup file failed validation."
+                    exit 1
+                }
+            # Drop any stale extracted tree first: a previous restore could
+            # have left a planted symlink behind for the cp steps to follow.
+            rm -rf /root/backup-autovpn-pro
+            case "$path" in
+                *.zip) unzip -o "$path" -d /root >/dev/null 2>&1 || {
+                    theme_err "Could not extract the backup archive."
+                    exit 1
+                } ;;
+                *.tar.gz) tar -xzf "$path" -C /root >/dev/null 2>&1 || {
+                    theme_err "Could not extract the backup archive."
+                    exit 1
+                } ;;
+                *)
+                    echo "Unknown backup format."
+                    exit 1
+                    ;;
+            esac
+            # v2.52: verify the extracted backup before copying anything —
+            # a wrong or empty archive used to "restore" nothing and still
+            # print "Restore completed!".
+            if [[ ! -d /root/backup-autovpn-pro ]]; then
+                theme_err "Backup folder 'backup-autovpn-pro' not found in the archive — not an AutoVPN-Pro backup."
+                exit 1
+            fi
+            for _d in xray vpn; do
+                if [[ ! -d "/root/backup-autovpn-pro/$_d" ]]; then
+                    theme_err "Backup is incomplete: missing '$_d' — restore aborted, nothing changed."
+                    exit 1
+                fi
+            done
+            cp -rf /root/backup-autovpn-pro/xray/* /etc/xray/ 2>/dev/null || true
+            cp -rf /root/backup-autovpn-pro/vpn/* /etc/vpn/ 2>/dev/null || true
+            cp -rf /root/backup-autovpn-pro/wireguard/* /etc/wireguard/ 2>/dev/null || true
+            cp -rf /root/backup-autovpn-pro/zivpn/* /etc/zivpn/ 2>/dev/null || true
+            cp -rf /root/backup-autovpn-pro/openvpn/* /etc/openvpn/ 2>/dev/null || true
+            cp -rf /root/backup-autovpn-pro/nginx-conf.d/* /etc/nginx/conf.d/ 2>/dev/null || true
+            # v2.52: restart every service whose files a restore touches, not
+            # just Xray — restored WireGuard/OpenVPN/panel configs do not take
+            # effect until those services restart.
+            systemctl restart xray nginx 2>/dev/null || true
+            systemctl restart wg-quick@wg0 2>/dev/null || true
+            systemctl restart openvpn-server@server 2>/dev/null || true
+            systemctl restart autovpn-webui autovpn-telegram 2>/dev/null || true
+            echo ""
+            theme_ok "Restore completed!"
+        else
+            theme_err "Backup file not found!"
         fi
-    done
-    cp -rf /root/backup-autovpn-pro/xray/* /etc/xray/ 2>/dev/null || true
-    cp -rf /root/backup-autovpn-pro/vpn/* /etc/vpn/ 2>/dev/null || true
-    cp -rf /root/backup-autovpn-pro/wireguard/* /etc/wireguard/ 2>/dev/null || true
-    cp -rf /root/backup-autovpn-pro/zivpn/* /etc/zivpn/ 2>/dev/null || true
-    cp -rf /root/backup-autovpn-pro/openvpn/* /etc/openvpn/ 2>/dev/null || true
-    cp -rf /root/backup-autovpn-pro/nginx-conf.d/* /etc/nginx/conf.d/ 2>/dev/null || true
-    # v2.52: restart every service whose files a restore touches, not
-    # just Xray — restored WireGuard/OpenVPN/panel configs do not take
-    # effect until those services restart.
-    systemctl restart xray nginx 2>/dev/null || true
-    systemctl restart wg-quick@wg0 2>/dev/null || true
-    systemctl restart openvpn-server@server 2>/dev/null || true
-    systemctl restart autovpn-webui autovpn-telegram 2>/dev/null || true
-    echo ""
-    theme_ok "Restore completed!"
-  else
-    theme_err "Backup file not found!"
-  fi
-  ;;
-x) exec menu ;;
-*) echo "Invalid option!"; sleep 1; exec bash "$0" ;;
+        ;;
+    x) exec menu ;;
+    *)
+        echo "Invalid option!"
+        sleep 1
+        exec bash "$0"
+        ;;
 esac
 echo ""
 pause

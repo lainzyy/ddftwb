@@ -34,11 +34,22 @@ installer_begin "xray" \
     /etc/xray/config.json \
     /etc/vpn/reality.conf || exit 1
 
-
-[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
-command -v xray >/dev/null 2>&1 || { err "Xray is not installed. Run install/xray.sh first."; exit 1; }
-command -v jq >/dev/null 2>&1 || { err "jq is missing."; exit 1; }
-[[ -f /etc/xray/config.json ]] || { err "/etc/xray/config.json not found. Run install/xray.sh first."; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    err "Run as root."
+    exit 1
+}
+command -v xray >/dev/null 2>&1 || {
+    err "Xray is not installed. Run install/xray.sh first."
+    exit 1
+}
+command -v jq >/dev/null 2>&1 || {
+    err "jq is missing."
+    exit 1
+}
+[[ -f /etc/xray/config.json ]] || {
+    err "/etc/xray/config.json not found. Run install/xray.sh first."
+    exit 1
+}
 
 step "Installing VLESS Reality (TCP 8443)..."
 
@@ -67,9 +78,9 @@ if [[ -z "${REALITY_PRIVKEY:-}" ]]; then
         REALITY_PRIVKEY=$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=')
         REALITY_PUBKEY=$(xray x25519 -i "$REALITY_PRIVKEY" 2>/dev/null | awk '/PublicKey/{print $NF}' | tr -d '[:space:]')
     fi
-    REALITY_SHORTID=$(tr -dc 'a-f0-9' < /dev/urandom | head -c 8)
+    REALITY_SHORTID=$(tr -dc 'a-f0-9' </dev/urandom | head -c 8)
     mkdir -p /etc/vpn || exit 1
-    cat > /etc/vpn/reality.conf <<EOF || exit 1
+    cat >/etc/vpn/reality.conf <<EOF || exit 1
 # 2026//ddftwb
 REALITY_PRIVATE_KEY="$REALITY_PRIVKEY"
 REALITY_PUBLIC_KEY="$REALITY_PUBKEY"
@@ -83,8 +94,11 @@ fi
 if [[ -n "${REALITY_PRIVKEY:-}" && -z "${REALITY_PUBKEY:-}" ]]; then
     REALITY_PUBKEY=$(xray x25519 -i "$REALITY_PRIVKEY" 2>/dev/null | awk '/PublicKey/{print $NF}' | tr -d '[:space:]')
 fi
-[[ -n "${REALITY_SHORTID:-}" ]] || REALITY_SHORTID=$(tr -dc 'a-f0-9' < /dev/urandom | head -c 8)
-[[ -n "${REALITY_PRIVKEY:-}" ]] || { err "Could not generate the REALITY keypair."; exit 1; }
+[[ -n "${REALITY_SHORTID:-}" ]] || REALITY_SHORTID=$(tr -dc 'a-f0-9' </dev/urandom | head -c 8)
+[[ -n "${REALITY_PRIVKEY:-}" ]] || {
+    err "Could not generate the REALITY keypair."
+    exit 1
+}
 step "REALITY dest       : $REALITY_DEST (SNI $REALITY_SNI)"
 step "REALITY public key : ${REALITY_PUBKEY:-unknown} (give this to clients in the link, never the private key)"
 
@@ -94,9 +108,9 @@ if jq -e '.inbounds[] | select(.tag=="vless-reality")' /etc/xray/config.json >/d
 else
     step "Adding the VLESS Reality inbound (TCP 8443)..."
     tmpcfg=$(mktemp /etc/xray/.inbound.XXXXXX.json) || exit 1
-        _INSTALL_CLEANUP_PATHS+=("$tmpcfg")
+    _INSTALL_CLEANUP_PATHS+=("$tmpcfg")
     if jq --arg priv "$REALITY_PRIVKEY" --arg sid "$REALITY_SHORTID" \
-          --arg dest "$REALITY_DEST" --arg sni "$REALITY_SNI" '
+        --arg dest "$REALITY_DEST" --arg sni "$REALITY_SNI" '
         ((.inbounds[] | select(.tag=="vless-ws-tls") | .settings.clients) // []) as $vless
         | .inbounds += [{
             "listen": "0.0.0.0", "port": 8443, "protocol": "vless",
@@ -110,21 +124,27 @@ else
             },
             "tag": "vless-reality"
           }]
-    ' /etc/xray/config.json > "$tmpcfg" 2>/dev/null \
-       && xray -test -config "$tmpcfg" >/dev/null 2>&1; then
+    ' /etc/xray/config.json >"$tmpcfg" 2>/dev/null &&
+        xray -test -config "$tmpcfg" >/dev/null 2>&1; then
         cp -p /etc/xray/config.json /etc/xray/config.json.bak && chmod 600 /etc/xray/config.json.bak || exit 1
         mv -f "$tmpcfg" /etc/xray/config.json || exit 1
         chmod 600 /etc/xray/config.json || exit 1
-        systemctl restart xray 2>/dev/null || { err "Xray restart failed after adding the Reality inbound."; exit 1; }
+        systemctl restart xray 2>/dev/null || {
+            err "Xray restart failed after adding the Reality inbound."
+            exit 1
+        }
         # v2.52: poll up to ~10s for Xray to come back — the old
         # immediate is-active check fired on a slow start and
         # triggered a spurious backup restore + FAILED.
         _XR_OK=0
         for _i in $(seq 1 10); do
-            if systemctl is-active --quiet xray 2>/dev/null; then _XR_OK=1; break; fi
+            if systemctl is-active --quiet xray 2>/dev/null; then
+                _XR_OK=1
+                break
+            fi
             sleep 1
         done
-        if (( _XR_OK == 0 )); then
+        if ((_XR_OK == 0)); then
             err "Xray failed to start — restoring backup."
             cp -f /etc/xray/config.json.bak /etc/xray/config.json || exit 1
             systemctl restart xray 2>/dev/null || true
@@ -140,7 +160,10 @@ fi
 # ---------- verify (poll: Xray needs a moment to bind after restart) ----------
 _listening=0
 for _i in $(seq 1 10); do
-    if ss -tln 2>/dev/null | grep -q ":8443 "; then _listening=1; break; fi
+    if ss -tln 2>/dev/null | grep -q ":8443 "; then
+        _listening=1
+        break
+    fi
     sleep 1
 done
 if [[ $_listening -eq 1 ]]; then

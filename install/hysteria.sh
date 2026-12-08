@@ -35,12 +35,13 @@ installer_begin "hysteria-server" \
     /etc/hysteria/traffic-stats.secret \
     /etc/systemd/system/hysteria-server.service || exit 1
 
-
-[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+[[ $EUID -eq 0 ]] || {
+    err "Run as root."
+    exit 1
+}
 
 step "Installing Hysteria2..."
 run_with_progress "Updating package lists" apt-get update -y || warn "apt update failed; continuing."
-
 
 step "Downloading Hysteria2 binary..."
 ARCH="$(detect_arch)"
@@ -55,10 +56,16 @@ elif [[ "$ARCH" == "arm64" ]]; then
 else
     HY_URL="https://github.com/HyNetworks/hysteria/releases/download/app/v${HY_VER}/hysteria-linux-arm"
 fi
-download_verified_binary "$HY_URL" /usr/local/bin/hysteria "hysteria-$ARCH" \
-    || { err "Could not download and verify hysteria; the previous binary is retained."; exit 1; }
+download_verified_binary "$HY_URL" /usr/local/bin/hysteria "hysteria-$ARCH" ||
+    {
+        err "Could not download and verify hysteria; the previous binary is retained."
+        exit 1
+    }
 chmod +x /usr/local/bin/hysteria || exit 1
-[[ -f /usr/local/bin/hysteria ]] || { err "Hysteria2 binary missing after download."; exit 1; }
+[[ -f /usr/local/bin/hysteria ]] || {
+    err "Hysteria2 binary missing after download."
+    exit 1
+}
 HY_VER=$(/usr/local/bin/hysteria version 2>/dev/null | head -n1 || echo "unknown")
 
 if ss -ulnp 2>/dev/null | grep -q ":443 "; then
@@ -68,24 +75,30 @@ fi
 mkdir -p /etc/hysteria || exit 1
 systemctl stop hysteria-server >/dev/null 2>&1 || { systemctl is-active --quiet hysteria-server && exit 1; }
 touch /etc/hysteria/users.db || exit 1
-chmod 600 /etc/hysteria/users.db 2>/dev/null || true  # v2.48: user DB holds passwords — root-only
+chmod 600 /etc/hysteria/users.db 2>/dev/null || true # v2.48: user DB holds passwords — root-only
 # No default user is created; a fresh install starts empty.
 
 # UDP buffer tuning (QUIC needs large buffers; same as ZiVPN).
 sysctl -w net.core.rmem_max=16777216 >/dev/null 2>&1 || true
 sysctl -w net.core.wmem_max=16777216 >/dev/null 2>&1 || true
-grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.core.rmem_max=16777216" >> /etc/sysctl.conf
-grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null || \
-    echo "net.core.wmem_max=16777216" >> /etc/sysctl.conf
+grep -q "net.core.rmem_max" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.core.rmem_max=16777216" >>/etc/sysctl.conf
+grep -q "net.core.wmem_max" /etc/sysctl.conf 2>/dev/null ||
+    echo "net.core.wmem_max=16777216" >>/etc/sysctl.conf
 sysctl -p >/dev/null 2>&1 || true
 
 # Write the base config (users are filled in by rebuild-config.sh).
 # v2.55 (E1): -f, not -x — a fresh `git clone` leaves the builder mode 664.
-[[ -f "$SCRIPT_DIR/hysteria/rebuild-config.sh" ]] || { err "Config builder is missing."; exit 1; }
+[[ -f "$SCRIPT_DIR/hysteria/rebuild-config.sh" ]] || {
+    err "Config builder is missing."
+    exit 1
+}
 if [[ -f "$SCRIPT_DIR/hysteria/rebuild-config.sh" ]]; then
-    bash "$SCRIPT_DIR/hysteria/rebuild-config.sh" --no-restart \
-        || { err "hysteria config rebuild failed; previous installation will be restored."; exit 1; }
+    bash "$SCRIPT_DIR/hysteria/rebuild-config.sh" --no-restart ||
+        {
+            err "hysteria config rebuild failed; previous installation will be restored."
+            exit 1
+        }
 fi
 # Fallback: if the config is still missing (rebuild script absent or
 # failed), write a minimal one directly so the service can start.
@@ -98,15 +111,15 @@ fi
 # It exists only so Hysteria2 starts with a non-empty auth list on a
 # fresh install with zero users.
 if [[ ! -f /etc/hysteria/config.yaml ]]; then
-    _ph=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
+    _ph=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)
     # Traffic Stats API secret (v2.49) — same file the rebuild script
     # uses, so the fallback config and the rebuilt config agree.
     _hy_secret=""
     if [[ -s /etc/hysteria/traffic-stats.secret ]]; then
         _hy_secret=$(cat /etc/hysteria/traffic-stats.secret 2>/dev/null | tr -d '[:space:]')
     else
-        _hy_secret=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32)
-        printf '%s\n' "$_hy_secret" > /etc/hysteria/traffic-stats.secret 2>/dev/null || _hy_secret=""
+        _hy_secret=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)
+        printf '%s\n' "$_hy_secret" >/etc/hysteria/traffic-stats.secret 2>/dev/null || _hy_secret=""
         chmod 600 /etc/hysteria/traffic-stats.secret 2>/dev/null || true
     fi
     {
@@ -132,11 +145,11 @@ if [[ ! -f /etc/hysteria/config.yaml ]]; then
         echo "  proxy:"
         echo "    url: https://www.bing.com/"
         echo "    rewriteHost: true"
-    } > /etc/hysteria/config.yaml
+    } >/etc/hysteria/config.yaml
     chmod 600 /etc/hysteria/config.yaml || exit 1
 fi
 
-cat > /etc/systemd/system/hysteria-server.service <<'EOF' || exit 1
+cat >/etc/systemd/system/hysteria-server.service <<'EOF' || exit 1
 # 2026//ddftwb
 [Unit]
 Description=Hysteria2 VPN Server
@@ -161,8 +174,8 @@ chmod 644 /etc/systemd/system/hysteria-server.service || exit 1
 # never reach hysteria. ACCEPT stops PREROUTING here, so the packet
 # goes to hysteria untouched. (Same pattern as v2.21 for 5667/51820/1194.)
 iptables -t nat -D PREROUTING -p udp --dport 443 -j ACCEPT 2>/dev/null || true
-iptables -t nat -C PREROUTING -p udp --dport 443 -j ACCEPT 2>/dev/null || \
-iptables -t nat -I PREROUTING 1 -p udp --dport 443 -j ACCEPT 2>/dev/null || true
+iptables -t nat -C PREROUTING -p udp --dport 443 -j ACCEPT 2>/dev/null ||
+    iptables -t nat -I PREROUTING 1 -p udp --dport 443 -j ACCEPT 2>/dev/null || true
 netfilter-persistent save >/dev/null 2>&1 || true
 
 # Hysteria2 needs the Let's Encrypt cert (the config references
@@ -182,11 +195,14 @@ enable_service hysteria-server || exit 1
 # fail loudly instead of printing ok for a dead service.
 _HY_OK=0
 for _i in 1 2 3; do
-    if ss -uln 2>/dev/null | grep -q ':443 '; then _HY_OK=1; break; fi
+    if ss -uln 2>/dev/null | grep -q ':443 '; then
+        _HY_OK=1
+        break
+    fi
     sleep 2
     systemctl restart hysteria-server >/dev/null 2>&1 || true
 done
-if (( _HY_OK == 0 )); then
+if ((_HY_OK == 0)); then
     warn "Hysteria2 is not listening on UDP 443 after 3 attempts — check 'systemctl status hysteria-server'."
     exit 1
 fi
