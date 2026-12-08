@@ -4,6 +4,9 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+installer_lock || exit 1
+gateway_lock || exit 1
 domain=""
 extra=""
 force=0
@@ -21,6 +24,12 @@ while (( $# )); do
     shift
 done
 [[ -n "$domain" ]] || domain="$(cat /etc/xray/domain 2>/dev/null)"
+domain=$(normalize_domain "$domain")
+valid_domain "$domain" || { err "Invalid main domain name."; exit 1; }
+if [[ -n "$extra" ]]; then
+    extra=$(normalize_domain "$extra")
+    valid_domain "$extra" || { err "Invalid additional domain name."; exit 1; }
+fi
 [[ -f ~/.acme.sh/acme.sh ]] || { echo "acme.sh is not installed. Run install/xray.sh first." >&2; exit 1; }
 install_gateway_helper || exit 1
 names=$(python3 /etc/autoscriptvpn/tools/gateway.py domains "$domain" "$extra") || exit 1
@@ -43,6 +52,9 @@ install_certificate "$domain" || { echo "Certificate deployment failed; check th
 echo "Certificate deployed for:"
 printf '%s\n' "$names"
 openssl x509 -in /etc/xray/cert.crt -noout -dates
+exec 8>&-
+exec 9>&-
+unset AUTOVPN_GATEWAY_LOCK_HELD AUTOVPN_INSTALL_LOCK_HELD
 if (( ! no_menu )) && [[ -t 0 ]]; then
     if command -v pause >/dev/null 2>&1; then pause; else read -n 1 -s -r -p "Press any key to continue..."; echo ""; fi
     exec menu

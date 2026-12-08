@@ -1464,46 +1464,18 @@ def change_webui_password():
 @app.route("/tools/domain", methods=["POST"])
 @login_required
 def edit_domain():
-    domain = request.form.get("domain", "").strip().lower()
-    if not re.match(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", domain):
+    domain = request.form.get("domain", "").strip().lower().rstrip(".")
+    if len(domain) > 253 or not re.fullmatch(
+            r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+", domain):
         flash("Invalid domain name.", "error")
         return redirect(url_for("tools_page"))
-    try:
-        with open(DOMAIN_FILE, "w", encoding="utf-8") as fh:
-            fh.write(domain + "\n")
-        # v2.48: installers read /root/domain, the panel read
-        # /etc/xray/domain — changing only one left the two out of
-        # sync and the next install re-issued for the old domain.
-        with open("/root/domain", "w", encoding="utf-8") as fh:
-            fh.write(domain + "\n")
-    except OSError as exc:
-        flash("Could not write the domain file: %s" % exc, "error")
-        return redirect(url_for("tools_page"))
-    # v2.52: update nginx server_name too (CLI domain.sh does this;
-    # the panel never did, so nginx kept answering the old name).
-    try:
-        with open("/etc/nginx/conf.d/xray.conf", "r", encoding="utf-8") as fh:
-            nginx_conf = fh.read()
-        nginx_conf = re.sub(r"server_name [^;]*;",
-                            "server_name %s;" % domain, nginx_conf)
-        with open("/etc/nginx/conf.d/xray.conf", "w", encoding="utf-8") as fh:
-            fh.write(nginx_conf)
-    except OSError:
-        pass
-    # v2.48: offer/trigger a certificate renewal for the new domain
-    # — without it Xray keeps serving the old domain's cert.
-    # v2.52: renew BEFORE restarting, and restart only on success —
-    # the old code restarted unconditionally even when renewal failed.
-    _found, _ok, _out = run_cli_tool("cert-renew.sh", [domain])
-    if _found and not _ok:
-        flash("Domain changed to %s, but the certificate renewal failed (%s). Xray and Nginx were NOT restarted — run Tools > Renew Certificate." % (domain, _out.strip()), "error")
-        return redirect(url_for("tools_page"))
-    service_action("xray", "restart")
-    service_action("nginx", "restart")
-    if _found and _ok:
-        flash("Domain changed to %s. Certificate renewed; Xray and Nginx restarted." % domain, "success")
+    found, ok, output = run_cli_tool("domain.sh", [domain, "--no-menu"], timeout=600)
+    if not found:
+        flash("Domain tool is missing. Update the installed scripts before changing the domain.", "error")
+    elif not ok:
+        flash("Domain change failed. Review the recovery diagnostic: %s" % output, "error")
     else:
-        flash("Domain changed to %s. Xray and Nginx restarted (cert-renew.sh not found — renew the certificate manually)." % domain, "success")
+        flash("Main domain changed to %s. Certificate deployment completed. Update client endpoints and DNS records as needed." % domain, "success")
     return redirect(url_for("tools_page"))
 
 

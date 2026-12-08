@@ -10,6 +10,9 @@ reinstall, config rebuild, updater, uninstall and managed service startup.
 | Flow | Checked behaviour |
 | --- | --- |
 | Optional addons | OpenVPN and IKEv2 are excluded from default setup/resume/reinstall. CLI menus 14/23 install them explicitly; existing accounts and service management remain available. |
+| Interactive setup | Domain labels/lengths and SlowDNS values are validated. Invalid main/AnyTLS input can be corrected; EOF fails without looping when no valid main domain exists. Resume synchronizes main-domain aliases with recovery if a write fails. DNS Boost/Slipstream reject invalid saved domains before generating configs. Full yes/no words work; AnyTLS retains a chosen subdomain across module retries. Closed custom-resolver prompts stop before persisting a partial choice. |
+| Domain changes | CLI, Web UI and Telegram invoke tools/domain.sh. The installer lock and inherited gateway lock cover managed snapshots, domain/site edits and certificate deployment. Reported failures restore managed identity, TLS copies and prior service state; incomplete recovery retains its private snapshot. Existing client files, DNS tunnel delegations and IKEv2 RSA identity are not rewritten. |
+| Management credentials | Telegram validates token/chat syntax and authenticates before replacing settings, with installer rollback on startup failure. Credential cancellation preserves prior settings. Web UI generated passwords are private and never logged; incomplete existing credentials and failed secret generation fail explicitly. |
 | Installation concurrency | setup, managed module transactions, update and uninstall share an inherited flock. Child installers reuse the lock; independent operations fail before mutation. |
 | Module failure/retry | Managed paths and prior active/enabled service states are snapshotted privately before modification. Normal failures restore bytes, modes, ownership and symlinks; failed recovery retains its backup and reports its location. Exit 3 is unsupported, not success. |
 | Downloads/builds | Replacement binaries are staged before promotion. Working Dropbear and host keys are reused. Failed optional UDP downloads retain existing binaries/units. |
@@ -46,6 +49,11 @@ tree or overwrite newer accounts with old account backups.
 
 ## Automated coverage
 
+- tests/test_interactive_setup.py exercises actual prompt/domain scripts
+  with remapped files and fake services, including invalid input/EOF,
+  cancellation, resume aliases, inherited gateway locking, AnyTLS retry,
+  certificate/service rollback and credential failures. Extracted Web UI
+  and Telegram handlers verify delegation to the same domain transaction.
 - tests/test_install_lifecycle.py executes the real transaction/deployment
   helpers and rebuild/updater scripts with filesystem remapping and fake
   services. Cases include missing/changed paths, nested key permissions,
@@ -79,6 +87,15 @@ Native gateway tests require GATE_NATIVE_BIN_DIR for HAProxy/NGINX/stunnel
 and XRAY_TEST_BINARY for Xray. GATE_SLOW_TEST=1 includes the >60-second
 idle connection probe. Without these inputs the corresponding tests skip;
 a skipped test is not proof of interoperability.
+
+Validation for the interactive/domain audit: the complete native-enabled
+suite passed 185 tests, including authenticated Xray WS/WSS/gRPC and the
+65-second idle probe. The final focused interactive suite passed 37 tests,
+including later alias-write recovery and DNS tunnel validation cases. Go
+tests/vet, 32 Python SSH transport tests, whole-tree Bash syntax and
+ShellCheck error checks passed. An earlier full run returned one HTTP 502
+at the idle probe handshake; the isolated Xray-to-idle sequence and the
+subsequent complete run passed. Its intermittent cause is not established.
 
 ## Required fresh-VPS checks
 

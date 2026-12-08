@@ -20,9 +20,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 
 [[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+installer_lock || exit 1
 
-DOMAIN=$(cat /etc/xray/domain 2>/dev/null || cat /root/domain 2>/dev/null || echo "")
-[[ -n "$DOMAIN" ]] || { err "Main domain not found (/etc/xray/domain). Install Xray first."; exit 1; }
+DOMAIN=$(normalize_domain "$(cat /etc/xray/domain 2>/dev/null || cat /root/domain 2>/dev/null || echo "")")
+valid_domain "$DOMAIN" || { err "Valid main domain not found (/etc/xray/domain). Install Xray first."; exit 1; }
 echo ""
 echo "AnyTLS needs its own subdomain (a DNS A record pointing at"
 echo "this server), so HAProxy can route it on port 443."
@@ -31,15 +32,30 @@ ANYTLS_DOMAIN=""
 if [[ -s /etc/vpn/anytls.conf ]]; then
     ANYTLS_DOMAIN="$(grep -oP '^ANYTLS_DOMAIN=\K.+' /etc/vpn/anytls.conf 2>/dev/null | tr -d '[:space:]')"
 fi
+if [[ -z "$ANYTLS_DOMAIN" && -s "${AUTOVPN_PROMPT_STATE_FILE:-}" ]]; then
+    ANYTLS_DOMAIN=$(cat "$AUTOVPN_PROMPT_STATE_FILE")
+fi
 if [[ -z "$ANYTLS_DOMAIN" && "${AUTOVPN_RETRY:-0}" != "1" ]]; then
-    read -rp "AnyTLS domain [anytls.$DOMAIN]: " ANYTLS_DOMAIN || true  # v2.48: EOF on a non-TTY must not abort (set -u)
+    while true; do
+        ANYTLS_DOMAIN=""
+        read -rp "AnyTLS domain [anytls.$DOMAIN]: " ANYTLS_DOMAIN || {
+            ANYTLS_DOMAIN="anytls.$DOMAIN"
+            break
+        }
+        ANYTLS_DOMAIN=$(normalize_domain "${ANYTLS_DOMAIN:-anytls.$DOMAIN}")
+        if valid_domain "$ANYTLS_DOMAIN" && [[ "$ANYTLS_DOMAIN" != "$DOMAIN" ]]; then break; fi
+        err "AnyTLS requires a valid domain distinct from the main domain."
+    done
 fi
 ANYTLS_DOMAIN="$(normalize_domain "${ANYTLS_DOMAIN:-}")"
 [[ -z "$ANYTLS_DOMAIN" ]] && ANYTLS_DOMAIN="anytls.$DOMAIN"
 
-if [[ "$ANYTLS_DOMAIN" == "$DOMAIN" ]] || ! printf '%s' "$ANYTLS_DOMAIN" | grep -qE '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'; then
+if [[ "$ANYTLS_DOMAIN" == "$DOMAIN" ]] || ! valid_domain "$ANYTLS_DOMAIN"; then
     err "AnyTLS requires a valid domain distinct from the main domain."
     exit 1
+fi
+if [[ -n "${AUTOVPN_PROMPT_STATE_FILE:-}" ]]; then
+    printf '%s\n' "$ANYTLS_DOMAIN" > "$AUTOVPN_PROMPT_STATE_FILE" || exit 1
 fi
 
 step "Installing AnyTLS (sing-box) on $ANYTLS_DOMAIN..."

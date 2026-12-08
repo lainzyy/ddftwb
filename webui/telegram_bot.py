@@ -1146,52 +1146,23 @@ def handle_create_step(chat_id, message_id, text):
         return True
 
     if step == "domain":
-        if not re.match(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$",
-                        text.lower()):
+        domain = text.strip().lower().rstrip(".")
+        if len(domain) > 253 or not re.fullmatch(
+                r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+", domain):
             edit_message(chat_id, message_id,
                          "Invalid domain name. Send it again:",
                          keyboard([[("Cancel", "menu:main")]]))
             return True
-        domain = text.lower()
-        try:
-            with open(DOMAIN_FILE, "w", encoding="utf-8") as fh:
-                fh.write(domain + "\n")
-            # v2.48: keep /root/domain in sync (installers read it)
-            with open("/root/domain", "w", encoding="utf-8") as fh:
-                fh.write(domain + "\n")
-        except OSError as exc:
-            show_error(chat_id, message_id, "Could not write the domain file: %s" % exc,
-                       "menu:tools")
-            STATES.pop(chat_id, None)
-            return True
-        # v2.52: update nginx server_name too (CLI domain.sh does
-        # this; the bot never did, so nginx kept the old name).
-        try:
-            with open("/etc/nginx/conf.d/xray.conf", "r", encoding="utf-8") as fh:
-                nginx_conf = fh.read()
-            nginx_conf = re.sub(r"server_name [^;]*;",
-                                "server_name %s;" % domain, nginx_conf)
-            with open("/etc/nginx/conf.d/xray.conf", "w", encoding="utf-8") as fh:
-                fh.write(nginx_conf)
-        except OSError:
-            pass
-        # v2.48: trigger a certificate renewal for the new domain.
-        # v2.52: renew BEFORE restarting, and restart only on success.
-        _found, _ok, _out = run_cli_tool("cert-renew.sh", [domain])
+        found, ok, output = run_cli_tool("domain.sh", [domain, "--no-menu"], timeout=600)
         STATES.pop(chat_id, None)
-        if _found and not _ok:
-            edit_message(chat_id, message_id,
-                         "Domain changed to %s, but the certificate renewal failed. "
-                         "Xray and Nginx were NOT restarted — run Tools > Renew Certificate."
-                         % esc(domain), BACK_KEYBOARD)
-            return True
-        service_action("xray", "restart")
-        service_action("nginx", "restart")
-        if _found and _ok:
-            note = "Domain changed to %s. Certificate renewed; Xray and Nginx restarted."
+        if not found:
+            show_error(chat_id, message_id, "Domain tool is missing. Update the installed scripts before changing the domain.", "menu:tools")
+        elif not ok:
+            show_error(chat_id, message_id, "Domain change failed. Review the recovery diagnostic: %s" % output, "menu:tools")
         else:
-            note = "Domain changed to %s. Xray and Nginx restarted (cert-renew.sh not found)."
-        edit_message(chat_id, message_id, note % esc(domain), BACK_KEYBOARD)
+            edit_message(chat_id, message_id,
+                         "Main domain changed to %s. Certificate deployment completed. Update client endpoints and DNS records as needed." % esc(domain),
+                         BACK_KEYBOARD)
         return True
 
     return False

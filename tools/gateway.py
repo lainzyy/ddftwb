@@ -471,7 +471,12 @@ backend stunnel-raw
     def execute(self, action, candidate=None):
         lock = self.path("/run/lock/autovpn-gateway.lock")
         lock.parent.mkdir(parents=True, exist_ok=True)
-        with lock.open("a") as stream:
+        inherited = os.environ.get("AUTOVPN_GATEWAY_LOCK_HELD") == "1"
+        try:
+            inherited = inherited and os.path.samestat(os.stat(lock), os.fstat(8))
+        except OSError:
+            inherited = False
+        with (os.fdopen(os.dup(8), "a") if inherited else lock.open("a")) as stream:
             os.chmod(lock, 0o600)
             deadline = time.monotonic() + 15
             while True:

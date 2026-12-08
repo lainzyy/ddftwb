@@ -75,8 +75,8 @@ command -v jq >/dev/null 2>&1 || {
 }
 
 # ---------- domains ----------
-DOMAIN="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
-[[ -n "$DOMAIN" ]] || { err "File /root/domain not found. Run setup.sh first."; exit 1; }
+DOMAIN=$(normalize_domain "$(cat /root/domain 2>/dev/null)")
+valid_domain "$DOMAIN" || { err "Valid /root/domain is required. Run setup.sh first."; exit 1; }
 BASE_DOMAIN="$DOMAIN"
 if [[ "$DOMAIN" == *.*.* ]]; then
     BASE_DOMAIN="${DOMAIN#*.}"
@@ -89,6 +89,10 @@ if [[ -s /etc/vpn/dnsboost.conf ]]; then
     SAVED=$(grep -oP '^DNSBOOST_NS_DOMAIN="\K[^"]+' /etc/vpn/dnsboost.conf 2>/dev/null || true)
     [[ -n "$SAVED" ]] && NS2_DOMAIN="$SAVED"
 fi
+NS_DOMAIN=$(normalize_domain "$NS_DOMAIN")
+NS2_DOMAIN=$(normalize_domain "$NS2_DOMAIN")
+valid_domain "$NS_DOMAIN" && valid_domain "$NS2_DOMAIN" && [[ "$NS_DOMAIN" != "$NS2_DOMAIN" ]] \
+    || { err "DNS Boost needs two valid, distinct saved tunnel domains. Repair the domain settings before reinstalling."; exit 1; }
 step "Old SlowDNS NS domain : $NS_DOMAIN"
 step "DNS Boost NS domain  : $NS2_DOMAIN"
 warn "DNS Boost needs an NS record at your DNS provider: $NS2_DOMAIN NS -> $DOMAIN — without it, no client can reach the new tunnel."

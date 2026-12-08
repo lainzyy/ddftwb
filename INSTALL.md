@@ -79,6 +79,30 @@ Example: `vpn.example.com` → `203.0.113.10`.
   run `bash /etc/autoscriptvpn/tools/cert-renew.sh`.
 - To change the domain later: menu → Tools → Change XRAY Domain
   (this also re-issues the certificate).
+  CLI, Web UI and Telegram use the same locked domain tool. On reported
+  certificate or service failures it restores the previous managed domain,
+  site, live TLS files and service state. If recovery itself fails, retain
+  the private recovery directory named in the diagnostic.
+- Input accepts mixed case, a trailing dot and pasted HTTP(S) URLs in the
+  CLI. Invalid names are rejected; setup allows correction at the same
+  prompt. Resume synchronizes the three main-domain files.
+- Changing the main domain does not rewrite existing client files or saved
+  DNS tunnel delegations. Update DNS records and client endpoints yourself.
+  AnyTLS retains its dedicated SNI. IKEv2 retains its separate RSA identity;
+  reinstall that addon for the new domain before changing IKEv2 clients.
+
+Setup accepts `y`/`yes` and `n`/`no` for management choices, ignoring case.
+Empty input or closed stdin uses the displayed default. A fresh main-domain
+prompt fails on closed stdin if no valid saved domain exists. SlowDNS may
+use its displayed valid default.
+
+Telegram configuration requires a token and numeric chat ID. The token is
+hidden during entry and authenticated before settings are saved. Cancelling
+Tools → Telegram Settings or a reported authentication/startup failure keeps
+the previous settings. Empty token input during initial setup skips bot
+configuration; configure it later from Tools. A noninteractive Web UI setup
+saves its generated password privately in
+`/root/accounts/webui-admin-password.txt`; it is not printed in the log.
 
 ### SlowDNS NS domain
 

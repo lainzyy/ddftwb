@@ -49,9 +49,6 @@ while [[ $# -gt 0 ]]; do
         --force|--reinstall)
             INSTALL_FORCE=1
             INSTALL_RESUME=0
-            # v2.47: --force never reset the install-state file, so a
-            # "fresh" run still skipped DONE modules. Remove it.
-            rm -f "$INSTALL_STATE_FILE" 2>/dev/null || true
             shift
             ;;
         --help|-h)
@@ -69,6 +66,9 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+if (( INSTALL_FORCE )); then
+    rm -f "$INSTALL_STATE_FILE" || { err "Could not reset install state."; exit 1; }
+fi
 
 # Never let a dpkg conffile prompt hang the install either: when a
 # package ships a config the script already rewrote (e.g. the
@@ -239,7 +239,6 @@ domain="$(normalize_domain "$(cat /etc/xray/domain 2>/dev/null)")"
 # setup_domain(), which prompts (or reuses a valid /root/domain).
 if [[ -n "$domain" ]] && ! valid_domain "$domain"; then
     warn "Saved domain '$domain' in /etc/xray/domain is not a valid domain — ignoring it."
-    rm -f /etc/xray/domain /root/domain
     domain=""
 fi
 if [[ -z "$domain" ]]; then
@@ -247,28 +246,20 @@ if [[ -z "$domain" ]]; then
 else
     step "Using saved domain: $domain"
 fi
+save_main_domain "$domain" || { err "Could not synchronize domain settings."; exit 1; }
 step "Domain set: $domain"
 # Early DNS check: a wrong / not-yet-propagated A record is the #1 reason the
 # certificate (and every service that needs it) fails later.
 domain_dns_check "$domain" || warn "Continuing anyway — the installer will retry the certificate and fall back safely if DNS is not ready."
 echo ""
-ns_domain="$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)"
-if [[ -z "$ns_domain" ]]; then
-    ns_domain="$(setup_slowdns_domain)"
-else
-    step "Using saved SlowDNS NS domain: $ns_domain"
-fi
+ns_domain="$(setup_slowdns_domain)" || { err "No valid SlowDNS domain — aborting the install."; exit 1; }
 step "SlowDNS NS domain set: $ns_domain"
 step "Remember: add an NS record at your DNS provider: $ns_domain NS -> $domain"
 sleep 1
 
 # ---------- ask about Web UI and Telegram ----------
-INSTALL_WEBUI="y"
-INSTALL_TELEGRAM="y"
-read -rp "Install the Web UI (login panel)? [Y/n]: " _ans || true
-[[ "${_ans,,}" == "n" ]] && INSTALL_WEBUI="n"
-read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || true
-[[ "${_ans,,}" == "n" ]] && INSTALL_TELEGRAM="n"
+INSTALL_WEBUI="$(ask_yes_no "Install the Web UI (login panel)? [Y/n]:" y)" || exit 1
+INSTALL_TELEGRAM="$(ask_yes_no "Install the Telegram bot (needs a bot token later)? [Y/n]:" y)" || exit 1
 
 # ---------- run installer modules ----------
 # Repo checkouts lose the exec bit: make every module executable first,

@@ -37,13 +37,7 @@ mkdir -p /etc/vpn /etc/slowdns || exit 1
 # Asked up front by setup.sh (setup_slowdns_domain) so the installer
 # prompts for it like the main domain. This module only asks when it
 # is run standalone and no saved domain exists.
-NS_DOMAIN=""
-if [[ -s /etc/vpn/slowdns.conf ]]; then
-    NS_DOMAIN=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
-fi
-if [[ -z "$NS_DOMAIN" ]]; then
-    NS_DOMAIN="$(setup_slowdns_domain)" || exit 1
-fi
+NS_DOMAIN="$(setup_slowdns_domain)" || exit 1
 step "SlowDNS NS domain: $NS_DOMAIN"
 warn "SlowDNS needs an NS record at your DNS provider: $NS_DOMAIN NS -> $(cat /root/domain 2>/dev/null | tr -d '[:space:]') — without it, no client can reach the tunnel."
 

@@ -94,7 +94,7 @@ theme_item "6" "Custom DNS (type your own)"
 theme_item "x" "Back to main menu"
 theme_footer
 echo ""
-read -rp "Select option: " opt
+read -rp "Select option: " opt || exit 1
 
 DNS_PRIMARY=""
 DNS_SECONDARY=""
@@ -124,14 +124,14 @@ case "$opt" in
         ;;
     6)
         echo ""
-        read -rp "Primary DNS IPv4 address: " DNS_PRIMARY
+        read -rp "Primary DNS IPv4 address: " DNS_PRIMARY || exit 1
         DNS_PRIMARY=$(printf '%s' "$DNS_PRIMARY" | tr -d '[:space:]')
         if ! valid_ipv4 "$DNS_PRIMARY"; then
             theme_err "Invalid IPv4 address: '$DNS_PRIMARY'. DNS not changed."
             pause
             exec menu
         fi
-        read -rp "Secondary DNS IPv4 address (Enter to skip): " DNS_SECONDARY
+        read -rp "Secondary DNS IPv4 address (Enter to skip): " DNS_SECONDARY || exit 1
         DNS_SECONDARY=$(printf '%s' "$DNS_SECONDARY" | tr -d '[:space:]')
         if [[ -n "$DNS_SECONDARY" ]] && ! valid_ipv4 "$DNS_SECONDARY"; then
             theme_err "Invalid IPv4 address: '$DNS_SECONDARY'. DNS not changed."

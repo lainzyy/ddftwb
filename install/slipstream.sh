@@ -65,8 +65,8 @@ done
 }
 
 # ---------- domains ----------
-DOMAIN="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
-[[ -n "$DOMAIN" ]] || { err "File /root/domain not found. Run setup.sh first."; exit 1; }
+DOMAIN=$(normalize_domain "$(cat /root/domain 2>/dev/null)")
+valid_domain "$DOMAIN" || { err "Valid /root/domain is required. Run setup.sh first."; exit 1; }
 BASE_DOMAIN="$DOMAIN"
 if [[ "$DOMAIN" == *.*.* ]]; then
     BASE_DOMAIN="${DOMAIN#*.}"
@@ -76,6 +76,8 @@ if [[ -s /etc/vpn/slipstream.conf ]]; then
     SAVED=$(grep -oP '^SLIPSTREAM_NS_DOMAIN="\K[^"]+' /etc/vpn/slipstream.conf 2>/dev/null || true)
     [[ -n "$SAVED" ]] && SLIP_DOMAIN="$SAVED"
 fi
+SLIP_DOMAIN=$(normalize_domain "$SLIP_DOMAIN")
+valid_domain "$SLIP_DOMAIN" || { err "Invalid Slipstream tunnel domain. Repair slipstream.conf before reinstalling."; exit 1; }
 step "Slipstream NS domain : $SLIP_DOMAIN"
 warn "Slipstream needs an NS record at your DNS provider: $SLIP_DOMAIN NS -> $DOMAIN — without it, no client can reach the tunnel."
 

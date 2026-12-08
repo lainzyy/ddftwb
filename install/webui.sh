@@ -9,6 +9,7 @@
 #  127.0.0.1 on an internal port; Nginx proxies /panel/ to it.
 # ==========================================================
 set -u
+umask 077
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 installer_begin "autovpn-webui nginx" \
@@ -42,6 +43,12 @@ fi
 chmod 755 /etc/autoscriptvpn/webui/app.py /etc/autoscriptvpn/webui/telegram_bot.py 2>/dev/null || true
 
 # ---------- admin credentials (asked, never defaulted) ----------
+if [[ -f /etc/vpn/webui.conf ]]; then
+    grep -qE "^WEBUI_USER=.+" /etc/vpn/webui.conf \
+        && grep -qE "^WEBUI_PASS_HASH=.+" /etc/vpn/webui.conf \
+        || { err "Existing Web UI credentials are incomplete. Repair webui.conf before reinstalling."; exit 1; }
+    chmod 600 /etc/vpn/webui.conf || exit 1
+fi
 if [[ ! -f /etc/vpn/webui.conf ]]; then
     WEBUI_USER="admin"
     # v2.52: validate the username — a name with spaces breaks the
@@ -113,8 +120,10 @@ EOF
 fi
 
 # ---------- secret key ----------
-if [[ ! -f /etc/vpn/webui-secret ]]; then
-    python3 -c "import secrets; print(secrets.token_hex(32))" > /etc/vpn/webui-secret 2>/dev/null || true
+if [[ ! -s /etc/vpn/webui-secret ]]; then
+    python3 -c "import secrets; print(secrets.token_hex(32))" > /etc/vpn/webui-secret 2>/dev/null \
+        || { err "Could not generate the Web UI secret key."; exit 1; }
+    [[ -s /etc/vpn/webui-secret ]] || { err "Web UI secret key is empty."; exit 1; }
     chmod 600 /etc/vpn/webui-secret || exit 1
 fi
 

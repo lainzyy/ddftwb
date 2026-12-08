@@ -31,9 +31,9 @@ done
 
 # Telegram not configured yet -> nothing to send to.
 [[ -f "$TG_CONF" ]] || exit 0
-# shellcheck disable=SC1090
-source "$TG_CONF" 2>/dev/null || exit 0
-[[ -n "${BOT_TOKEN:-}" && -n "${CHAT_ID:-}" ]] || exit 0
+BOT_TOKEN=$(sed -n 's/^BOT_TOKEN=//p' "$TG_CONF")
+CHAT_ID=$(sed -n 's/^CHAT_ID=//p' "$TG_CONF")
+[[ "$BOT_TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]+$ && "$CHAT_ID" =~ ^-?[0-9]+$ ]] || exit 0
 
 mkdir -p "$STATE_DIR"
 

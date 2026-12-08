@@ -267,15 +267,28 @@ print_ports_warning() {
 # valid_domain DOMAIN -> 0 when it is a plausible FQDN (same shape as
 # the Web UI regex in webui/app.py edit_domain()). v2.48.
 valid_domain() {
-    [[ "$1" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]
+    (( ${#1} <= 253 )) && [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]]
 }
 
-# normalize_domain STR -> lower-case host: strips spaces, http(s)://, paths, ports
+# normalize_domain STR -> lower-case host: trims outer spaces, http(s)://, paths, ports
 # and a trailing dot (users paste URLs and mixed-case names; valid_domain is
 # strictly lower-case).
 normalize_domain() {
-    printf '%s' "$1" | tr -d '[:space:]' | tr 'A-Z' 'a-z' | sed -E 's#^[a-z]+://##; s#/.*$##; s#:[0-9]+$##; s#\.$##'
+    printf '%s' "$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | tr 'A-Z' 'a-z' | sed -E 's#^https?://##; s#/.*$##; s#:[0-9]+$##; s#\.$##'
 }
+
+save_main_domain() (
+    local domain="$1" path
+    valid_domain "$domain" || return 1
+    mkdir -p /etc/xray /etc/v2ray || return 1
+    # A subshell keeps this small snapshot independent of an outer module
+    # transaction and restores earlier aliases if a later write fails.
+    installer_begin "" /root/domain /etc/xray/domain /etc/v2ray/domain /root/scdomain || return 1
+    for path in /root/domain /etc/xray/domain /etc/v2ray/domain; do
+        printf '%s\n' "$domain" > "$path" || { err "Could not save the domain to $path."; return 1; }
+    done
+    [[ -s /root/scdomain ]] || printf '%s\n' "$domain" > /root/scdomain
+)
 
 # setup_domain -> prints ONLY the domain on stdout; all logs to stderr.
 # Reads /root/domain if present, otherwise asks the user.
@@ -283,9 +296,10 @@ setup_domain() {
     local domain=""
     if [[ -s /root/domain ]]; then
         domain=$(normalize_domain "$(cat /root/domain)")
-        step "Using saved domain: $domain"
+        if valid_domain "$domain"; then step "Using saved domain: $domain";
+        else warn "Ignoring an invalid saved main domain."; domain=""; fi
     fi
-    while [[ -z "$domain" ]]; do
+    while ! valid_domain "$domain"; do
         # read fails (non-zero) on EOF — with no terminal that means
         # nobody can answer, so fail fast instead of spinning forever.
         if ! read -rp "Enter your domain: " domain >&2; then
@@ -293,17 +307,9 @@ setup_domain() {
             return 1
         fi
         domain=$(normalize_domain "$domain")
-        [[ -z "$domain" ]] && err "Domain must not be empty."
+        valid_domain "$domain" || err "Use a valid fully-qualified domain name (e.g. vpn.example.com)."
     done
-    if ! valid_domain "$domain"; then
-        err "Invalid domain name: '$domain'. Use a fully-qualified domain name (e.g. vpn.example.com)."
-        return 1
-    fi
-    mkdir -p /etc/xray /etc/v2ray
-    printf '%s\n' "$domain" > /root/domain
-    printf '%s\n' "$domain" > /etc/xray/domain
-    printf '%s\n' "$domain" > /etc/v2ray/domain
-    printf '%s\n' "$domain" > /root/scdomain 2>/dev/null || true
+    save_main_domain "$domain" || return 1
     printf '%s\n' "$domain"
 }
 
@@ -318,28 +324,131 @@ setup_domain() {
 # Reads /etc/vpn/slowdns.conf if it already exists, so a re-run or
 # a standalone slowdns.sh never asks twice.
 setup_slowdns_domain() {
-    local ns="" domain="" base_domain=""
+    local ns="" domain base_domain def input candidate
     if [[ -s /etc/vpn/slowdns.conf ]]; then
         ns=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
-        if [[ -n "$ns" ]]; then
+        ns=$(normalize_domain "$ns")
+        if valid_domain "$ns"; then
             step "Using saved SlowDNS NS domain: $ns"
-            printf '%s\n' "$ns"
-            return 0
+        else
+            warn "Ignoring invalid saved SlowDNS domain settings."
+            ns=""
         fi
     fi
-    domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
-    base_domain="$domain"
-    if [[ "$domain" == *.*.* ]]; then
-        base_domain="${domain#*.}"
+    if [[ -z "$ns" ]]; then
+        domain=$(normalize_domain "$(cat /root/domain 2>/dev/null)")
+        base_domain="$domain"
+        [[ "$domain" != *.*.* ]] || base_domain="${domain#*.}"
+        def="dns.$base_domain"
+        valid_domain "$domain" && valid_domain "$def" || def=""
+        while ! valid_domain "$ns"; do
+            input=""
+            if ! read -rp "SlowDNS NS domain${def:+ [$def]}: " input >&2; then
+                [[ -n "$def" ]] || { err "No valid SlowDNS domain and stdin is closed."; return 1; }
+                ns="$def"
+            else
+                ns=$(normalize_domain "${input:-$def}")
+            fi
+            valid_domain "$ns" || err "Use a valid fully-qualified SlowDNS NS domain."
+        done
     fi
-    local def="dns.$base_domain"
-    read -rp "SlowDNS NS domain (e.g. $def) [$def]: " _ns >&2 || true
-    ns="${_ns:-$def}"
-    ns=$(printf '%s' "$ns" | tr -d '[:space:]')
-    mkdir -p /etc/vpn
-    printf 'NS_DOMAIN="%s"\n' "$ns" > /etc/vpn/slowdns.conf
-    chmod 600 /etc/vpn/slowdns.conf
+    mkdir -p /etc/vpn || return 1
+    candidate=$(mktemp /etc/vpn/.slowdns.XXXXXX) || return 1
+    {
+        printf '# %s\n' "$COPYRIGHT_LINE"
+        [[ ! -f /etc/vpn/slowdns.conf ]] || grep -vE '^(NS_DOMAIN=|# 2026//ddftwb$)' /etc/vpn/slowdns.conf
+        printf 'NS_DOMAIN="%s"\n' "$ns"
+    } > "$candidate"
+    if ! chmod 600 "$candidate" || ! mv -f "$candidate" /etc/vpn/slowdns.conf; then
+        rm -f "$candidate"; return 1
+    fi
     printf '%s\n' "$ns"
+}
+
+# Closed stdin uses the displayed default; malformed answers are retried.
+ask_yes_no() {
+    local prompt="$1" default="${2:-y}" answer
+    while true; do
+        answer=""
+        read -rp "$prompt " answer >&2 || answer="$default"
+        answer="${answer,,}"
+        case "${answer:-$default}" in
+            y|yes) printf 'y\n'; return 0 ;;
+            n|no) printf 'n\n'; return 0 ;;
+            *) err "Please answer yes or no." ;;
+        esac
+    done
+}
+
+# Hold the gateway lock across issuance/domain snapshots and the ACME hook.
+# Python reuses the inherited descriptor instead of deadlocking on its parent.
+gateway_lock() {
+    local lock_file=/run/lock/autovpn-gateway.lock
+    if [[ "${AUTOVPN_GATEWAY_LOCK_HELD:-0}" == 1 && -e /proc/$$/fd/8 && "$lock_file" -ef /proc/$$/fd/8 ]]; then return 0; fi
+    mkdir -p "$(dirname "$lock_file")" || return 1
+    (umask 077; touch "$lock_file") || return 1
+    exec 8>>"$lock_file" || return 1
+    flock -w 15 8 || { err "Another gateway/certificate update is running."; return 1; }
+    export AUTOVPN_GATEWAY_LOCK_HELD=1
+}
+
+valid_telegram_token() { [[ "$1" =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]]; }
+valid_telegram_chat() { [[ "$1" =~ ^-?[0-9]+$ ]]; }
+
+# Read configuration as data. Never source token/chat values as shell code.
+configure_telegram() {
+    local token="" chat="" input candidate
+    if [[ -f /etc/vpn/telegram.conf ]]; then
+        token=$(sed -n 's/^BOT_TOKEN=//p' /etc/vpn/telegram.conf)
+        chat=$(sed -n 's/^CHAT_ID=//p' /etc/vpn/telegram.conf)
+    fi
+    if [[ "${AUTOVPN_TELEGRAM_RECONFIGURE:-0}" == 1 ]] || ! valid_telegram_token "$token" || ! valid_telegram_chat "$chat"; then
+        if [[ "${AUTOVPN_RETRY:-0}" == 1 ]]; then
+            err "Telegram credentials are not ready. Configure them explicitly from Tools > Telegram Settings."
+            return 1
+        fi
+        while true; do
+            input=""
+            if ! read -rsp "Telegram bot token (empty to skip/cancel): " input; then
+                echo "" >&2
+                [[ -z "$input" ]] || { err "Token input was interrupted."; return 1; }
+            fi
+            echo "" >&2
+            if [[ -z "$input" ]]; then
+                if [[ "${AUTOVPN_TELEGRAM_RECONFIGURE:-0}" == 1 ]]; then
+                    err "Telegram settings cancelled; existing settings were retained."; return 1
+                fi
+                warn "Telegram is not configured. Set it later in Tools > Telegram Settings."
+                return 2
+            fi
+            valid_telegram_token "$input" && { token="$input"; break; }
+            err "Invalid bot token format."
+        done
+        while true; do
+            input=""
+            read -rp "Telegram chat ID${chat:+ (Enter to keep current)}: " input || { err "Chat ID input is closed; settings were not saved."; return 1; }
+            input="${input:-$chat}"
+            valid_telegram_chat "$input" && { chat="$input"; break; }
+            err "Chat ID must be a signed or unsigned integer."
+        done
+    fi
+    # Token travels over stdin, never argv or log output.
+    if ! printf '%s' "$token" | python3 -c '
+import json, sys, urllib.request
+try:
+    with urllib.request.urlopen("https://api.telegram.org/bot" + sys.stdin.read() + "/getMe", timeout=15) as response:
+        valid = json.load(response).get("ok") is True
+except Exception:
+    valid = False
+sys.exit(0 if valid else 1)'; then
+        err "Telegram authentication failed; settings were not replaced."; return 1
+    fi
+    mkdir -p /etc/vpn || return 1
+    candidate=$(mktemp /etc/vpn/.telegram.XXXXXX) || return 1
+    if ! printf '# %s\nBOT_TOKEN=%s\nCHAT_ID=%s\n' "$COPYRIGHT_LINE" "$token" "$chat" > "$candidate" \
+        || ! chmod 600 "$candidate" || ! mv -f "$candidate" /etc/vpn/telegram.conf; then
+        rm -f "$candidate"; return 1
+    fi
 }
 
 # ---------- certificate paths ----------
@@ -445,7 +554,9 @@ run_module() {
         # transient mirror error / apt lock / flaky download does not leave the
         # module FAILED. Exit code 3 = "not supported on this server" (e.g.
         # Mieru on armv7): recorded SKIPPED, not retried, not counted as failed.
-        local attempt=1 max_attempts="${AUTOVPN_MODULE_ATTEMPTS:-3}" rc=0
+        local attempt=1 max_attempts="${AUTOVPN_MODULE_ATTEMPTS:-3}" rc=0 prompt_state
+        prompt_state=$(mktemp) || { FAILED_MODULES+=("$name"); install_state_set "$key" FAILED; return 1; }
+        export AUTOVPN_PROMPT_STATE_FILE="$prompt_state"
         while :; do
             bash "$script"; rc=$?
             (( rc == 0 || rc == 3 )) && break
@@ -457,6 +568,8 @@ run_module() {
             export AUTOVPN_RETRY=1
         done
         unset AUTOVPN_RETRY
+        rm -f "$prompt_state"
+        unset AUTOVPN_PROMPT_STATE_FILE
         if (( rc == 0 )); then
             printf '\033[1;38;5;48m✔ %s installed.\033[0m\n' "$name" >&2
             install_state_set "$key" DONE

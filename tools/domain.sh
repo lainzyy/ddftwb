@@ -1,77 +1,66 @@
 #!/bin/bash
 # 2026//ddftwb
-# AutoVPN-Pro - tools/domain.sh — change the Xray domain.
-# Changing the domain also re-issues the certificate, because
-# the certificate is bound to the domain name.
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+# Change the managed main domain with installer locking and recovery.
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install/common.sh"
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh "$SCRIPT_DIR/theme.sh"; do
     [[ -f "$_t" ]] && { source "$_t"; break; }
 done
-
-clear
-theme_banner "CHANGE XRAY DOMAIN"
-echo ""
-echo "Current domain: $(cat /etc/xray/domain 2>/dev/null || echo N/A)"
-echo ""
-read -rp "Enter the new domain: " new_domain
-if [[ -z "$new_domain" ]]; then
-    theme_err "Domain must not be empty!"
-    exit 1
-fi
-new_domain=$(printf '%s' "$new_domain" | tr -d '[:space:]')
-# v2.52: validate before writing anything — a domain containing "/"
-# used to break the sed below, and the panel's regex is the standard.
-if ! printf '%s' "$new_domain" | grep -qE '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'; then
-    theme_err "Invalid domain name: $new_domain"
-    exit 1
-fi
-
-# Preserve the current identity until issuance and deployment succeed.
-_domain_backup=$(mktemp -d /etc/vpn/.domain-change.XXXXXX) || exit 1
-_domain_paths=(/etc/xray/domain /etc/v2ray/domain /root/domain /etc/nginx/conf.d/xray.conf)
-for _i in "${!_domain_paths[@]}"; do
-    if [[ -f "${_domain_paths[$_i]}" ]] && ! cp -p "${_domain_paths[$_i]}" "$_domain_backup/$_i"; then
-        theme_err "Could not back up the current domain settings."
-        rm -rf "$_domain_backup"
-        exit 1
-    fi
+no_menu=0
+new_domain=""
+while (( $# )); do
+    case "$1" in
+        --no-menu) no_menu=1 ;;
+        --*) err "Unknown option: $1"; exit 1 ;;
+        *) [[ -z "$new_domain" ]] || { err "Only one domain is allowed."; exit 1; }; new_domain="$1" ;;
+    esac
+    shift
 done
-_domain_finish() {
-    local rc="$1" i failed=0
-    if (( rc != 0 )); then
-        for i in "${!_domain_paths[@]}"; do
-            if [[ -f "$_domain_backup/$i" ]]; then
-                cp -p "$_domain_backup/$i" "${_domain_paths[$i]}" || failed=1
-            else
-                rm -f "${_domain_paths[$i]}" || failed=1
-            fi
-        done
-        if (( failed )); then
-            theme_err "Domain rollback incomplete; recovery files: $_domain_backup"
-            return
-        fi
-        theme_warn "The previous domain settings were restored."
-    fi
-    rm -rf "$_domain_backup"
-}
-trap '_domain_finish $?' EXIT
-
-printf '%s\n' "$new_domain" > /etc/xray/domain || exit 1
-printf '%s\n' "$new_domain" > /etc/v2ray/domain 2>/dev/null || true
-printf '%s\n' "$new_domain" > /root/domain || exit 1
-sed -i "s/server_name [^;]*;/server_name $new_domain;/" /etc/nginx/conf.d/xray.conf || exit 1
-
-echo ""
-echo "Preparing domain change to $new_domain."
-echo "Re-issuing the certificate (this can take a minute)..."
-# v2.52: a failed renewal used to be swallowed (|| true) and the
-# script printed success anyway — abort instead, without restarting.
-if ! bash "$(dirname "${BASH_SOURCE[0]}")/cert-renew.sh" "$new_domain" --no-menu; then
-    theme_err "Certificate renewal failed for $new_domain. Restoring the previous domain settings."
-    exit 1
+[[ $EUID -eq 0 ]] || { err "Run as root."; exit 1; }
+if [[ -z "$new_domain" ]]; then
+    [[ ! -t 1 ]] || clear
+    theme_banner "CHANGE MAIN DOMAIN"
+    echo "Current domain: $(cat /etc/xray/domain 2>/dev/null || echo N/A)"
+    read -rp "Enter the new domain (empty to cancel): " new_domain || exit 1
+    [[ -n "$new_domain" ]] || { echo "Domain change cancelled."; exit 0; }
 fi
-trap - EXIT
-rm -rf "$_domain_backup"
-echo ""
-theme_ok "Domain changed successfully: $new_domain"
-pause
-exec menu
+new_domain=$(normalize_domain "$new_domain")
+valid_domain "$new_domain" || { err "Invalid domain name."; exit 1; }
+installer_lock || exit 1
+gateway_lock || exit 1
+installer_begin "nginx haproxy stunnel4 stunnel-ws ws-stunnel xray sing-box hysteria-server hysteria1-server juicity-server" \
+    /etc/xray/domain /etc/v2ray/domain /root/domain /root/scdomain \
+    /etc/nginx/conf.d /etc/xray/cert.crt /etc/xray/private.key \
+    /etc/ssl/certs/vpn.crt /etc/ssl/private/vpn.key \
+    /etc/haproxy/haproxy.cfg /etc/haproxy/vpn.pem /etc/haproxy/backend-ca.pem \
+    /etc/vpn/tls /etc/vpn/cert-selfsigned || exit 1
+save_main_domain "$new_domain" || exit 1
+if [[ -f /etc/vpn/anytls.conf ]]; then
+    # Reject a collision before ACME changes any external state.
+    install_gateway_helper || exit 1
+    python3 /etc/autoscriptvpn/tools/gateway.py domains "$new_domain" >/dev/null || exit 1
+fi
+sed -i -E "s/server_name[[:space:]]+[^;]*;/server_name $new_domain;/g" /etc/nginx/conf.d/xray.conf || exit 1
+echo "Preparing certificate deployment for $new_domain..."
+bash "$SCRIPT_DIR/tools/cert-renew.sh" "$new_domain" --no-menu || {
+    err "Domain change failed. Restoring the previous managed identity and services."
+    exit 1
+}
+ok "Main domain changed successfully: $new_domain"
+echo "Existing client files and DNS tunnel delegations keep their saved endpoints."
+echo "Update client endpoints and DNS records when moving to the new domain."
+if [[ -f /etc/ipsec.conf && -f /etc/ikev2/users.db ]]; then
+    warn "IKEv2 uses a separate RSA certificate. Its existing server identity is unchanged; reinstall the addon for the new domain before changing IKEv2 clients."
+fi
+# Release the transaction and inherited lock before returning to the menu.
+installer_finish 0
+trap - EXIT HUP INT TERM
+exec 9>&-
+exec 8>&-
+unset AUTOVPN_INSTALL_LOCK_HELD AUTOVPN_GATEWAY_LOCK_HELD
+if (( ! no_menu )) && [[ -t 0 ]]; then
+    read -n 1 -s -r -p "Press any key to continue..." || true
+    echo ""
+    exec menu
+fi
