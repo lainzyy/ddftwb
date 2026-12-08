@@ -4,7 +4,7 @@
 # Preserve other inbounds and settings; validate before replacing live files.
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for _backend in "$SCRIPT_DIR/../tools/singbox-users.py" /etc/autoscriptvpn/tools/singbox-users.py; do
+for _backend in "$SCRIPT_DIR/../tools/singbox-users.py" /etc/ddftwb/tools/singbox-users.py; do
     if [[ -f "$_backend" ]]; then
         exec python3 "$_backend" rebuild tuic "$@"
     fi

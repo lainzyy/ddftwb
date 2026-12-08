@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - tools/notify.sh
+#  ddftwb - tools/notify.sh
 #  Sends Telegram alerts to the admin when a user is about to
 #  hit a limit or expire. Run by cron (see install/limits.sh).
 #
@@ -27,7 +27,7 @@ USERS_DIR="/etc/vpn/users"
 USAGE_DIR="/etc/vpn/usage"
 STATE_DIR="/etc/vpn/notify-state"
 TG_CONF="/etc/vpn/telegram.conf"
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break

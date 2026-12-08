@@ -3,14 +3,14 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - tools/slowdns-info.sh
+#  ddftwb - tools/slowdns-info.sh
 #  Shows the SlowDNS (DNSTT) connection details a client needs:
 #  NS domain, public key, UDP port and service status, plus the
 #  NS record the DNS provider must have for the tunnel to work.
 #  Menu option 15 runs this instead of a bare systemctl status,
 #  which never showed the domain or the public key.
 # ==========================================================
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break

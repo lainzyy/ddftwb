@@ -1,10 +1,10 @@
 #!/bin/bash
 # 2026//ddftwb
-# AutoVPN-Pro - tools/uninstall.sh — wrapper: runs the installed
-# uninstaller (/etc/autoscriptvpn/uninstall.sh) or the repo copy.
+# ddftwb - tools/uninstall.sh — wrapper: runs the installed
+# uninstaller (/etc/ddftwb/uninstall.sh) or the repo copy.
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -f /etc/autoscriptvpn/uninstall.sh ]]; then
-    exec bash /etc/autoscriptvpn/uninstall.sh "$@"
+if [[ -f /etc/ddftwb/uninstall.sh ]]; then
+    exec bash /etc/ddftwb/uninstall.sh "$@"
 elif [[ -f "$DIR/../uninstall.sh" ]]; then
     exec bash "$DIR/../uninstall.sh" "$@"
 else

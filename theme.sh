@@ -1,20 +1,20 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - THEME
+#  ddftwb - THEME
 #  Shared palette + UI helpers (256-colour terminals)
-#  Installed to /etc/autoscriptvpn/theme.sh by setup.sh
+#  Installed to /etc/ddftwb/theme.sh by setup.sh
 # ==========================================================
 
 THEME_OWNER="Eng. Abdelrahman Rabie"
-THEME_NAME="AutoVPN-Pro"
+THEME_NAME="ddftwb"
 # Real installed version for the banner (was a static "V2.0" even as the
 # script moved on to 2.49/2.50). Read from the installed VERSION file,
 # fall back to the repo checkout, then to "unknown". Normalized to the
 # "vX.Y" display form (the VERSION file holds e.g. "2.50").
 _read_version() {
     local _v="" _f
-    for _f in /etc/autoscriptvpn/VERSION /root/AutoVPN-Pro/VERSION ./VERSION; do
+    for _f in /etc/ddftwb/VERSION /root/ddftwb/VERSION ./VERSION; do
         if [[ -f "$_f" ]]; then
             _v=$(tr -d ' \t\r\n' <"$_f" 2>/dev/null)
             [[ -n "$_v" ]] && break
@@ -207,7 +207,7 @@ theme_info() { printf '%b[ i ]%b %s\n' "$AQUA" "$NC" "$1"; }
 #   4. ipapi.co    GET https://ipapi.co/{ip}/org/
 #      Plain text: the organisation name, one line.
 # ==========================================================
-CACHE_DIR="/etc/autoscriptvpn/cache"
+CACHE_DIR="/etc/ddftwb/cache"
 
 _cache_read() { # _cache_read FILE MAX_AGE_SECONDS
     [[ -s "$1" ]] || return 1

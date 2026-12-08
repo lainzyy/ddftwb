@@ -109,7 +109,7 @@ verify_listener() { return 0; }
             before = {p: (p.read_bytes(), p.stat().st_mode & 0o777) if p.exists() else None for p in paths}
             accounts = {p: p.read_bytes() for p in (system / "etc/sing-box").glob("*.db")}
             env = dict(os.environ, PATH=str(bindir) + os.pathsep + str(binary.parent) + os.pathsep + os.environ["PATH"],
-                       AUTOVPN_INSTALL_LOCK_FILE=str(work / "install.lock"),
+                       DDFTWB_INSTALL_LOCK_FILE=str(work / "install.lock"),
                        INSTALL_STATE=str(state), INSTALL_ARCHIVE=str(archive), INSTALL_REAL_CAT=shutil.which("cat"),
                        INSTALL_FAIL=(failure or ("gate" if protocol == "anytls" else "start")) if fail else "")
             result = subprocess.run(["bash", str(project / "install" / (protocol + ".sh"))],

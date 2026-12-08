@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - openvpn/ovpn-lib.sh
+#  ddftwb - openvpn/ovpn-lib.sh
 #  Shared helpers for the OpenVPN account scripts
 #  (add/del/list/renew/show). Sourced, never run directly.
 #
@@ -246,7 +246,7 @@ ovpn_build_bundle() {
 
     # Header: how to connect (also shown on screen by add-openvpn.sh).
     {
-        printf '# OpenVPN config — AutoVPN-Pro\n'
+        printf '# OpenVPN config — ddftwb\n'
         printf '# 2026//ddftwb Telegram: @PacketBreaker\n'
         printf '#\n'
         printf '# HOW TO CONNECT:\n'
@@ -549,7 +549,7 @@ ovpn_repair_pki() {
     if [[ ! -f "$OVPN_TEMPLATE" ]]; then
         mkdir -p "$(dirname "$OVPN_TEMPLATE")"
         _d=$(ovpn_domain)
-        [[ -n "$_d" ]] || _d="autovpn-pro"
+        [[ -n "$_d" ]] || _d="ddftwb"
         cat >"$OVPN_TEMPLATE" <<EOF
 client
 dev tun

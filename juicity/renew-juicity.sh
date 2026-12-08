@@ -2,19 +2,19 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - juicity/renew-juicity.sh — renew a Juicity user by days.
+# ddftwb - juicity/renew-juicity.sh — renew a Juicity user by days.
 # Rule: new expiry = current expiry + days. If the account is already
 # expired, new expiry = today + days.
 DB="/etc/juicity/users.db"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/juicity ]] && DIR=/etc/autoscriptvpn/juicity
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+[[ -d /etc/ddftwb/juicity ]] && DIR=/etc/ddftwb/juicity
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break

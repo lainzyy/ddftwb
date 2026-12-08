@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - tools/check-limits.sh
+#  ddftwb - tools/check-limits.sh
 #  Enforces data + connection limits every 10 minutes (cron).
 #
 #  Honest mechanism (see docs/REFERENCE.md):
@@ -40,7 +40,7 @@ set -u
 USERS_DIR="/etc/vpn/users"
 USAGE_DIR="/etc/vpn/usage"
 XRAY_CONFIG="/etc/xray/config.json"
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -148,8 +148,8 @@ _db_rebuild() {
         ikev2) script="ikev2/rebuild-config.sh" ;;
         *) return 0 ;;
     esac
-    bash "/etc/autoscriptvpn/$script" 2>/dev/null ||
-        bash "/root/AutoVPN-Pro/$script" 2>/dev/null || true
+    bash "/etc/ddftwb/$script" 2>/dev/null ||
+        bash "/root/ddftwb/$script" 2>/dev/null || true
 }
 # _ikev2_terminate USER — drop the user's live IKE_SAs so a lock
 # bites immediately. Removing the secret alone only stops the next

@@ -1,7 +1,7 @@
-# AutoVPN-Pro - Telegram Bot
+# ddftwb - Telegram Bot
 # 2026//ddftwb
 #
-# Telegram bot for AutoVPN-Pro. Python standard library ONLY
+# Telegram bot for ddftwb. Python standard library ONLY
 # (urllib + json, getUpdates long polling). No extra packages.
 # Token and chat ID come from /etc/vpn/telegram.conf (mode 600).
 # The token is never logged or printed. Only the configured CHAT_ID
@@ -21,7 +21,7 @@ from urllib import request as urlrequest
 from urllib.error import URLError, HTTPError
 
 COPYRIGHT = "2026//ddftwb"
-PRODUCT = "AutoVPN-Pro"
+PRODUCT = "ddftwb"
 
 TELEGRAM_CONF = "/etc/vpn/telegram.conf"
 XRAY_CONFIG = "/etc/xray/config.json"
@@ -33,7 +33,7 @@ BANNER_FILE = "/etc/issue.net"
 XRAY_ACCESS_LOG = "/var/log/xray/access.log"
 WG_CONF = "/etc/wireguard/wg0.conf"
 OPENVPN_STATUS = "/etc/openvpn/server/openvpn-status.log"
-BACKUP_ZIP = "/root/backup-autovpn-pro.zip"
+BACKUP_ZIP = "/root/backup-ddftwb.zip"
 # Directories a backup covers (v2.52): the same set as the CLI
 # backup.sh and the panel — the bot used to cover only xray/vpn/
 # wireguard, so OpenVPN PKI, ZiVPN users and the nginx config had
@@ -59,7 +59,7 @@ SERVICES = [
     "hysteria-server", "hysteria1-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
     "openvpn-server@server", "slowdns", "slowdns2", "slowdns-xray", "dns-router", "slipstream", "haproxy",
-    "autovpn-webui", "autovpn-telegram",
+    "ddftwb-webui", "ddftwb-telegram",
 ]
 
 XRAY_PROTOCOLS = {
@@ -102,7 +102,7 @@ def load_telegram_config():
     if not os.path.exists(TELEGRAM_CONF):
         sys.stderr.write(
             "Telegram config file is missing: %s. "
-            "Run the AutoVPN-Pro setup to create it.\n" % TELEGRAM_CONF)
+            "Run the ddftwb setup to create it.\n" % TELEGRAM_CONF)
         sys.exit(1)
     cfg = read_kv_file(TELEGRAM_CONF)
     if not cfg.get("BOT_TOKEN") or not cfg.get("CHAT_ID"):
@@ -425,9 +425,9 @@ def delete_ssh_fallback(username):
 
 
 def find_cli_tool(name):
-    for base in ("/etc/autoscriptvpn/ssh", "/etc/autoscriptvpn/tools",
-                 "/etc/autoscriptvpn/xray", "/etc/autoscriptvpn/wg",
-                 "/etc/autoscriptvpn/udp"):
+    for base in ("/etc/ddftwb/ssh", "/etc/ddftwb/tools",
+                 "/etc/ddftwb/xray", "/etc/ddftwb/wg",
+                 "/etc/ddftwb/udp"):
         path = os.path.join(base, name)
         if os.path.isfile(path):
             return path
@@ -683,7 +683,7 @@ def v2ray_menu(chat_id, message_id):
     records = load_user_records()
     v2ray = [r for r in records.values()
              if r.get("protocol") in XRAY_PROTOCOLS]
-    lines = ["<b>Xray Users</b>", "", "Core: AutoVPN-Pro Xray", ""]
+    lines = ["<b>Xray Users</b>", "", "Core: ddftwb Xray", ""]
     if not v2ray:
         lines.append("No V2Ray users yet.")
     for rec in sorted(v2ray, key=lambda r: r["username"]):
@@ -1193,10 +1193,10 @@ def finish_create(chat_id, message_id):
         password = str(uuid.uuid4())[:12]
         # v2.52: the password travels in the environment, not argv —
         # argv is visible in `ps` to local users. addssh.sh reads
-        # AUTOVPN_SSH_PASSWORD when the password argument is "-".
+        # DDFTWB_SSH_PASSWORD when the password argument is "-".
         found, ok, out = run_cli_tool(
             "addssh.sh", [username, "-", days, data_gb, conn_limit],
-            env={"AUTOVPN_SSH_PASSWORD": password})
+            env={"DDFTWB_SSH_PASSWORD": password})
         if found and not ok:
             show_error(chat_id, message_id,
                        "Could not create SSH user %s: %s" % (username, out),
@@ -1634,7 +1634,7 @@ def handle_message(message):
 
 
 def main():
-    print("AutoVPN-Pro Telegram bot started. Polling for updates...")
+    print("ddftwb Telegram bot started. Polling for updates...")
     sys.stdout.flush()
     offset = 0
     backoff = 1

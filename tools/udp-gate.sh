@@ -4,7 +4,7 @@
 # shellcheck disable=SC1090,SC1091
 # Restore direct UDP exceptions after ZiVPN or UDP Custom changes NAT.
 set -u
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
@@ -56,7 +56,7 @@ main() {
         }
     fi
     mkdir -p /run/lock
-    exec 9>/run/lock/autovpn-udp-gate.lock
+    exec 9>/run/lock/ddftwb-udp-gate.lock
     flock -w 15 9 || {
         echo "Another UDP gate update is running." >&2
         return 1

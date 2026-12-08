@@ -2,8 +2,8 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - DNS Boost menu (parallel DNSTT + V2Ray over DNS).
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+# ddftwb - DNS Boost menu (parallel DNSTT + V2Ray over DNS).
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
@@ -11,14 +11,14 @@ for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
 done
 # lib.sh defines pause() (theme.sh does not) — source it like m-ssh
 # and m-wg do, so the pauses below actually wait for a keypress.
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
     }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/dnsboost ]] && DIR=/etc/autoscriptvpn/dnsboost
+[[ -d /etc/ddftwb/dnsboost ]] && DIR=/etc/ddftwb/dnsboost
 
 S1=$(systemctl is-active slowdns 2>/dev/null)
 S2=$(systemctl is-active slowdns2 2>/dev/null)

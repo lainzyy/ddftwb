@@ -68,14 +68,14 @@ class AccountLifecycleTests(LifecycleSandbox):
         for name in ("clear", "menu", "m-zivpn", "m-ssh", "m-wg", "qrencode",
                      "chpasswd", "chage", "usermod"):
             self.tool(name, STUB)
-        installed = self.system / "etc/autoscriptvpn"
+        installed = self.system / "etc/ddftwb"
         installed.mkdir(parents=True, exist_ok=True)
         (installed / "theme.sh").write_text(THEME)
         (installed / "lib.sh").write_text(self.copy("lib.sh").read_text())
 
     def stage(self, relative, sub):
         """Copy a real script with its absolute paths redirected into the sandbox."""
-        folder = self.system / "etc/autoscriptvpn" / sub
+        folder = self.system / "etc/ddftwb" / sub
         folder.mkdir(parents=True, exist_ok=True)
         text = self.scoped((ROOT / relative).read_text())
         text = text.replace("[[ $EUID -eq 0 ]]", "true")

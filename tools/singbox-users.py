@@ -126,7 +126,7 @@ class Manager:
 
     @staticmethod
     def write_private(path, data, suffix=".tmp"):
-        fd, name = tempfile.mkstemp(prefix=".autovpn-", suffix=suffix, dir=path.parent)
+        fd, name = tempfile.mkstemp(prefix=".ddftwb-", suffix=suffix, dir=path.parent)
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(data)
@@ -389,7 +389,7 @@ def main():
             req = vars(parser.parse_args())
             if req["days"] is None:
                 req.pop("days")
-            req["password"] = os.environ.get("AUTOVPN_SINGBOX_PASSWORD", "")
+            req["password"] = os.environ.get("DDFTWB_SINGBOX_PASSWORD", "")
         result = Manager().execute(req)
     except (AccountError, OSError, ValueError, TypeError) as exc:
         result = {"ok": False, "message": str(exc)}

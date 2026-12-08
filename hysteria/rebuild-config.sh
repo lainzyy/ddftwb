@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026//ddftwb
-# AutoVPN-Pro - hysteria/rebuild-config.sh — rebuilds
+# ddftwb - hysteria/rebuild-config.sh — rebuilds
 # /etc/hysteria/config.yaml from /etc/hysteria/users.db
 # (lines: "username password expiry") and restarts the service.
 # The TLS certificate is the Let's Encrypt cert at
@@ -38,7 +38,7 @@ HY_USERPASS_LINES=$(printf '%s' "$RECORDS" | jq -r '.[] | "    \(.[0] | @json): 
 
 {
     echo "# 2026//ddftwb"
-    echo "# AutoVPN-Pro - Hysteria2 server config (generated — do not edit by hand)."
+    echo "# ddftwb - Hysteria2 server config (generated — do not edit by hand)."
     echo "listen: :443"
     echo "tls:"
     echo "  cert: /etc/xray/cert.crt"

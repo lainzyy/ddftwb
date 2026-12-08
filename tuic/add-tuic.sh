@@ -2,16 +2,16 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - tuic/add-tuic.sh — add a TUIC user.
+# ddftwb - tuic/add-tuic.sh — add a TUIC user.
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/tuic ]] && DIR=/etc/autoscriptvpn/tuic
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+[[ -d /etc/ddftwb/tuic ]] && DIR=/etc/ddftwb/tuic
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -19,7 +19,7 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh;
 done
 
 # Both interactive menus and the bot use the same locked account operations.
-for _manager in /etc/autoscriptvpn/tools/singbox-users.sh "$DIR/../tools/singbox-users.sh"; do
+for _manager in /etc/ddftwb/tools/singbox-users.sh "$DIR/../tools/singbox-users.sh"; do
     if [[ -f "$_manager" ]]; then
         bash "$_manager" --interactive create tuic
         exit $?

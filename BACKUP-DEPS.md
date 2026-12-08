@@ -1,12 +1,12 @@
 <!-- 2026//ddftwb -->
-# Third-party sources used by AutoVPN-Pro — backup manifest
+# Third-party sources used by ddftwb — backup manifest
 
 External sources used by the installers, including pinned versions and
 explicit floating sources, for backups if an upstream becomes unavailable.
 
 `install/checksums.sha256` maps checksum keys to hashes, not asset filenames.
 The Rust UDPGW and Go toolchain downloads use hard checksum checks. UDP Custom arm64 and ZiVPN
-ARM use warn-only (`soft`) checks unless `AUTOVPN_STRICT_CHECKSUMS=1`; the
+ARM use warn-only (`soft`) checks unless `DDFTWB_STRICT_CHECKSUMS=1`; the
 Slipstream fallback has no checksum. Source clones and the acme.sh archive
 are not covered by binary pins. A matching hash verifies the recorded bytes,
 not authorship, safety or whether a repository is the original upstream.
@@ -71,7 +71,7 @@ URL pattern: `https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>`
 
 ## Quick mirror script
 
-Run this with Bash from the AutoVPN-Pro repository root. Downloads or
+Run this with Bash from the ddftwb repository root. Downloads or
 checksum failures stop the script with a nonzero status. Existing source
 clone directories must be handled before running it again. The script
 checks the four Rust UDPGW assets against local pins; verify the other

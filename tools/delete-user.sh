@@ -2,13 +2,13 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - tools/delete-user.sh — delete any user fully.
+# ddftwb - tools/delete-user.sh — delete any user fully.
 # Usage: delete-user.sh <protocol> <username>
 # SSH: sessions killed, system user removed, record removed.
 # Xray: client removed from every inbound, record removed.
 # ZiVPN: line removed from users.db, config rebuilt.
 # WireGuard: peer removed from wg0.conf, client files removed.
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -78,7 +78,7 @@ case "$proto" in
         # connect. The shared cleanup below (record + usage file +
         # lock marker) runs again harmlessly on success.
         _ovpn_del=""
-        [[ -f /etc/autoscriptvpn/openvpn/del-openvpn.sh ]] && _ovpn_del=/etc/autoscriptvpn/openvpn/del-openvpn.sh
+        [[ -f /etc/ddftwb/openvpn/del-openvpn.sh ]] && _ovpn_del=/etc/ddftwb/openvpn/del-openvpn.sh
         [[ -z "$_ovpn_del" && -f ./openvpn/del-openvpn.sh ]] && _ovpn_del=./openvpn/del-openvpn.sh
         if [[ -z "$_ovpn_del" ]]; then
             echo "del-openvpn.sh not found — cannot revoke the OpenVPN certificate for $user." >&2

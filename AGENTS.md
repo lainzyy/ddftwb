@@ -1,5 +1,5 @@
 <!-- 2026//ddftwb -->
-# AGENTS.md — AutoVPN-Pro
+# AGENTS.md — ddftwb
 
 Bash/Go/Python VPN installer for Debian/Ubuntu VPS (improved copy of
 AutoscriptXRAY). Focused Go/Python transport tests; no CI or lint config.
@@ -77,7 +77,7 @@ static review plus a fresh-VPS install (`screen -S setup ./setup.sh`).
   `verify_sha256`, `verify_listener`, `heal_services`, `detect_arch`).
   `install/<module>.sh` are the modules; one per protocol/feature.
 - `menu.sh` + `theme.sh` + `lib.sh` — CLI menu, palette, shared logic.
-  Installed to `/etc/autoscriptvpn/` and symlinked: `menu` / `vpn`.
+  Installed to `/etc/ddftwb/` and symlinked: `menu` / `vpn`.
 - `webui/app.py` (Flask) and `webui/telegram_bot.py` (stdlib only) —
   they shell out only to the allowlisted tools in CONTRACT.md.
 - Protocol dirs (`xray/`, `ssh/`, `udp/`, `hysteria1/`, …) hold the
@@ -94,9 +94,9 @@ FAILED and retried up to 3× with `repair_environment` in between.
   scripts (`run_module` invokes them via `bash`). This exact bug left a
   real install with a menu and zero services.
 - **Scripts run from two locations**: the repo checkout and the installed
-  copy under `/etc/autoscriptvpn/`. Every script starts with the
-  theme/lib fallback loop (`for _t in /etc/autoscriptvpn/theme.sh
-  /root/AutoVPN-Pro/theme.sh ./theme.sh; …`) — keep that pattern when
+  copy under `/etc/ddftwb/`. Every script starts with the
+  theme/lib fallback loop (`for _t in /etc/ddftwb/theme.sh
+  /root/ddftwb/theme.sh ./theme.sh; …`) — keep that pattern when
   adding a script.
 - **`install/checksums.sha256`**: every downloaded binary needs a pinned
   64-char hash keyed `<binary>-<arch>` (`amd64|arm64|armv7` from

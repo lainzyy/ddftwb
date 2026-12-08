@@ -47,7 +47,7 @@ and the commands to debug a running box.
   everything the menu does. **Telegram bot.** Inline buttons only
   (`/start` is the only command), restricted to the configured chat ID.
 - **HAProxy, OpenVPN, SlowDNS.** These three are original modules written
-  for AutoVPN-Pro — the AutoscriptXRAY base has no HAProxy, OpenVPN or
+  for ddftwb — the AutoscriptXRAY base has no HAProxy, OpenVPN or
   DNSTT/SlowDNS at all. All downloads still use the old repo's exact
   release URLs (see [Downloads](#downloads)); no release version or URL
   was changed.
@@ -87,9 +87,9 @@ and the commands to debug a running box.
   16493) — Xray's replacement for the old standalone QUIC transport,
   which was removed in Xray v24.9.30. All six are documented with
   their app in [INSTALL.md](../INSTALL.md) section 7.
-- **One-command update.** Tools → Update AutoVPN-Pro downloads the
+- **One-command update.** Tools → Update ddftwb downloads the
   latest release, backs up the current install, and replaces the
-  scripts in `/etc/autoscriptvpn` and refreshes managed transports,
+  scripts in `/etc/ddftwb` and refreshes managed transports,
   gateway listeners and the certificate deployment hook. Existing account
   records are retained; the backup includes managed service configurations.
   Files and prior service states are recovered on reported failures; package,
@@ -264,14 +264,14 @@ The shared implementation is tools/singbox-users.sh plus its standard
 library Python backend. Noninteractive examples on an installed server:
 
 ```bash
-bash /etc/autoscriptvpn/tools/singbox-users.sh list anytls
-bash /etc/autoscriptvpn/tools/singbox-users.sh trial tuic
-bash /etc/autoscriptvpn/tools/singbox-users.sh renew anytls alice 30
-bash /etc/autoscriptvpn/tools/singbox-users.sh show anytls alice
+bash /etc/ddftwb/tools/singbox-users.sh list anytls
+bash /etc/ddftwb/tools/singbox-users.sh trial tuic
+bash /etc/ddftwb/tools/singbox-users.sh renew anytls alice 30
+bash /etc/ddftwb/tools/singbox-users.sh show anytls alice
 ```
 
 The bot sends JSON over stdin; an optional CLI password uses
-AUTOVPN_SINGBOX_PASSWORD rather than argv. Account operations, expiry and
+DDFTWB_SINGBOX_PASSWORD rather than argv. Account operations, expiry and
 both rebuild wrappers share /etc/sing-box/.users.lock with a bounded wait.
 Each writer rereads state while locked. Config candidates, DB changes and
 metadata are staged privately; validation runs before installing the
@@ -352,7 +352,7 @@ validation and are refused by this HTTP-01 flow rather than silently removed.
 The installer self-signed fallback also preserves managed DNS SANs and uses
 this deployment transaction; clients still need an explicitly trusted certificate.
 
-Gateway and certificate operations share /run/lock/autovpn-gateway.lock.
+Gateway and certificate operations share /run/lock/ddftwb-gateway.lock.
 Reported validation/apply failures restore previous files and service state;
 a failed restore retains private recovery files and reports their location.
 This is not power-loss recovery. Run installers, domain changes and manual
@@ -419,7 +419,7 @@ systemctl status udpgw
 Check usage collection:
 
 ```bash
-bash /etc/autoscriptvpn/tools/usage-collect.sh
+bash /etc/ddftwb/tools/usage-collect.sh
 cat /etc/vpn/usage/*.json
 ```
 

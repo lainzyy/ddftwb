@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/mkcp-xhttp.sh
+#  ddftwb - install/mkcp-xhttp.sh
 #  Firewall rules for the Xray mKCP and XHTTP-H3 inbounds.
 #
 #  VMess-mKCP (UDP 16491), VLESS-mKCP (UDP 16492) and

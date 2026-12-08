@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 2026//ddftwb
-"""Remove recognisable AutoVPN rules without deleting unrelated host NAT."""
+"""Remove recognisable ddftwb rules without deleting unrelated host NAT."""
 import shlex
 import subprocess
 import sys
@@ -23,7 +23,7 @@ def managed_rule(table, args):
     chain = args[1]
     jump = value(args, "-j")
     source, dest = value(args, "-s"), value(args, "-d")
-    if value(args, "--comment") == "autovpn-torrent-block":
+    if value(args, "--comment") == "ddftwb-torrent-block":
         return table == "filter" and chain in {"FORWARD", "OUTPUT"}
     if table == "filter":
         if chain == "OUTPUT" and jump == "VPNACCT":

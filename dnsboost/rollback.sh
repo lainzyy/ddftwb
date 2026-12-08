@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - dnsboost/rollback.sh
+#  ddftwb - dnsboost/rollback.sh
 #  One-command rollback: DNS Boost off, old SlowDNS tunnel back
 #  on UDP 5300 exactly as it was before v2.34.
 #
@@ -14,10 +14,10 @@
 #  SOCKS inbound are kept, so re-installing DNS Boost later is a
 #  single installer run (install/dnsboost.sh is idempotent).
 #
-#  Run: bash /etc/autoscriptvpn/dnsboost/rollback.sh
+#  Run: bash /etc/ddftwb/dnsboost/rollback.sh
 # ==========================================================
 set -u
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
@@ -61,4 +61,4 @@ if systemctl is-active --quiet slowdns 2>/dev/null &&
 else
     echo "WARNING: slowdns is not active on UDP 5300 — check 'systemctl status slowdns' and 'ss -uln'."
 fi
-echo "DNS Boost is off. Re-install any time with: bash /etc/autoscriptvpn/install/dnsboost.sh"
+echo "DNS Boost is off. Re-install any time with: bash /etc/ddftwb/install/dnsboost.sh"

@@ -2,19 +2,19 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - ssh/editssh.sh — edit an SSH account: password,
+# ddftwb - ssh/editssh.sh — edit an SSH account: password,
 # data limit (GB), max connections, or expiry (remaining days).
 # Passwords are hashed, so the current one cannot be shown — only
 # replaced. Limits live in /etc/vpn/users/<user>.json (shared with
 # the Web UI and Telegram bot); expiry is also applied to the
 # system account with chage so logins actually stop on that date.
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break

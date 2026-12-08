@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/hysteria.sh
+#  ddftwb - install/hysteria.sh
 #  Installs Hysteria2 (QUIC/UDP proxy) on UDP port 443.
 #
 #  Hysteria2 is UDP-only, so it does NOT conflict with HAProxy
@@ -124,7 +124,7 @@ if [[ ! -f /etc/hysteria/config.yaml ]]; then
     fi
     {
         echo "# 2026//ddftwb"
-        echo "# AutoVPN-Pro - Hysteria2 server config (generated — do not edit by hand)."
+        echo "# ddftwb - Hysteria2 server config (generated — do not edit by hand)."
         echo "listen: :443"
         echo "tls:"
         echo "  cert: /etc/xray/cert.crt"

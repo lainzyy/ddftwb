@@ -1,5 +1,5 @@
 # 2026//ddftwb
-# Shared contract — AutoVPN-Pro v2 (read this first, follow it exactly)
+# Shared contract — ddftwb v2 (read this first, follow it exactly)
 
 Project: fresh VPS VPN script, violet-to-magenta theme, English ONLY (zero
 non-English words anywhere), copyright in EVERY file:
@@ -111,11 +111,11 @@ unified cross-core quota enforcement.
   Installer failure restores the core binary, config, unit, protocol settings
   and previous service state. Account DBs are never restored from stale
   installer snapshots; run installers serially without concurrent account edits.
-  Passwords travel through stdin JSON or AUTOVPN_SINGBOX_PASSWORD, never
+  Passwords travel through stdin JSON or DDFTWB_SINGBOX_PASSWORD, never
   argv. One username still identifies one protocol record, not a combined
   cross-core account. No 3x-ui files or bundled core are managed here.
 - Gateway: tools/gateway.py owns validated HAProxy/site changes and staged
-  certificate deployment under /run/lock/autovpn-gateway.lock. Public TCP
+  certificate deployment under /run/lock/ddftwb-gateway.lock. Public TCP
   80/443 terminate at HAProxy. AnyTLS has a distinct SNI passthrough route
   to 127.0.0.1:14443. Other TLS goes through 127.0.0.1:10445 for application
   dispatch: HTTP/1/2 to NGINX TLS 10443, raw SSH to stunnel TLS 10444 and
@@ -126,9 +126,9 @@ unified cross-core quota enforcement.
   and reloads/restarts active TLS consumers with failure rollback.
 - UDP routing: tools/udp-gate.sh installs direct port exceptions ahead of
   catch-all NAT after ZiVPN changes and UDP Custom starts/restarts. Its
-  shared lock is /run/lock/autovpn-udp-gate.lock. User/account records and
+  shared lock is /run/lock/ddftwb-udp-gate.lock. User/account records and
   the existing protocol listener ports do not change.
-- Domain file: /etc/xray/domain (single line). Public IP cache: /etc/autoscriptvpn/cache/ip
+- Domain file: /etc/xray/domain (single line). Public IP cache: /etc/ddftwb/cache/ip
 - User records (single source of truth for metadata): /etc/vpn/users/<username>.json
   {"username": "...", "protocol": "vmess|vless|trojan|ssws|reality|ssh|wireguard|zivpn|anytls|tuic",
    "uuid": "<uuid or empty>", "expiry": "YYYY-MM-DD or \"unlimited\"",
@@ -152,7 +152,7 @@ unified cross-core quota enforcement.
 - Services (systemd unit names, exact): xray, nginx, ssh, dropbear,
   ws-dropbear, ws-stunnel, dropbear-ws, stunnel-ws, udpgw, udp-custom,
   wg-quick@wg0, zivpn, openvpn-server@server, slowdns, haproxy,
-  autovpn-webui, autovpn-telegram, sing-box (AnyTLS + TUIC), hysteria-server,
+  ddftwb-webui, ddftwb-telegram, sing-box (AnyTLS + TUIC), hysteria-server,
   hysteria1-server, juicity-server, mita (Mieru), strongswan-starter, dns-router, slipstream,
   slowdns-xray (SlowDNS-Xray: dnstt-server on 127.0.0.1:5304 forwarding
   to the dnstt-entry inbound on 127.0.0.1:14018; its NS domain is
@@ -173,7 +173,7 @@ unified cross-core quota enforcement.
 - English only. No Arabic, Indonesian, Malay, Tagalog or any other language.
 - The web UI and bot must shell out ONLY to: systemctl (status/start/stop/
   restart), jq, xray -test, and the shared CLI tools in
-  /etc/autoscriptvpn/tools/ and /etc/autoscriptvpn/xray|ssh|wg|udp/*.sh
+  /etc/ddftwb/tools/ and /etc/ddftwb/xray|ssh|wg|udp/*.sh
   when they exist; otherwise do the JSON/config edits directly in Python
   (read /etc/xray/config.json with json, edit, validate, write back, run
   `xray -test -config /etc/xray/config.json`, then `systemctl restart xray`).

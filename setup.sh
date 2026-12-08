@@ -1,10 +1,10 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - setup.sh
+#  ddftwb - setup.sh
 #  Main installer. Run as root on a fresh VPS:
-#    git clone https://github.com/PacketBreaker/AutoVPN-Pro.git
-#    cd AutoVPN-Pro && chmod +x setup.sh && ./setup.sh
+#    git clone https://github.com/lainzyy/ddftwb.git
+#    cd ddftwb && chmod +x setup.sh && ./setup.sh
 #
 #  Design rules learned from real installs:
 #   - every module runs through run_module(): a failed module warns
@@ -85,7 +85,7 @@ fi
 # dependencies install on a fresh Hostinger run, after the HAProxy
 # module had rewritten haproxy.cfg.)
 mkdir -p /etc/apt/apt.conf.d
-cat >/etc/apt/apt.conf.d/99-autovpn-pro <<'APTEOF'
+cat >/etc/apt/apt.conf.d/99-ddftwb <<'APTEOF'
 Dpkg::Options {
    "--force-confdef";
    "--force-confold";
@@ -100,7 +100,7 @@ APTEOF
 # previous run's log still holds the failure that made the user
 # re-run, and wiping it destroyed the only evidence. run_with_progress
 # appends each step's full output below this header.
-{ printf '\n===== AutoVPN-Pro setup run %s =====\n' "$(date -u +%FT%TZ)"; } >>/root/log-install.txt 2>/dev/null || true
+{ printf '\n===== ddftwb setup run %s =====\n' "$(date -u +%FT%TZ)"; } >>/root/log-install.txt 2>/dev/null || true
 start_time=$(date +%s)
 
 # ---------- root check ----------
@@ -123,7 +123,7 @@ step "Detected OS: ${OS_ID:-?} ${OS_VER:-?} (${OS_CODENAME:-?})."
 clear
 theme_banner "INSTALLATION"
 echo ""
-step "AutoVPN-Pro installer starting."
+step "ddftwb installer starting."
 step "Repository: $REPO_URL"
 
 # ---------- resume banner (v2.38) ----------
@@ -153,7 +153,7 @@ fi
 ARCH="$(detect_arch)"
 CLOUD="$(detect_cloud)"
 if [[ "$ARCH" == "unknown" ]]; then
-    err "Unsupported CPU architecture ($(uname -m)). AutoVPN-Pro supports x86_64 (amd64), aarch64 (arm64) and armv7."
+    err "Unsupported CPU architecture ($(uname -m)). ddftwb supports x86_64 (amd64), aarch64 (arm64) and armv7."
     exit 1
 fi
 step "Detected architecture: $(uname -m) ($ARCH)."
@@ -183,7 +183,7 @@ if [[ -n "$localip" ]] && ! grep -qw "$hostname_now" /etc/hosts 2>/dev/null; the
 fi
 
 # ---------- directories ----------
-mkdir -p /etc/xray /etc/v2ray /etc/vpn/users /var/lib /etc/autoscriptvpn/cache
+mkdir -p /etc/xray /etc/v2ray /etc/vpn/users /var/lib /etc/ddftwb/cache
 for f in domain scdomain; do
     touch "/etc/xray/$f" "/etc/v2ray/$f" "/root/$f" 2>/dev/null || true
 done
@@ -326,7 +326,7 @@ deploy_script_tree "$SCRIPT_DIR" || {
     exit 1
 }
 
-# Menu entry points. These are SYMLINKS to /etc/autoscriptvpn/menu.sh,
+# Menu entry points. These are SYMLINKS to /etc/ddftwb/menu.sh,
 # not copies: a copy goes stale the moment the installed menu is
 # updated (that left /usr/bin/menu on the old layout while the
 # installed menu was already fixed — a real bug found 2026-11-30).
@@ -337,8 +337,8 @@ install_menu_links || {
 }
 
 # Verify the copyright line survived in every installed file.
-for f in /etc/autoscriptvpn/theme.sh /etc/autoscriptvpn/lib.sh \
-    /etc/autoscriptvpn/menu.sh /etc/autoscriptvpn/uninstall.sh; do
+for f in /etc/ddftwb/theme.sh /etc/ddftwb/lib.sh \
+    /etc/ddftwb/menu.sh /etc/ddftwb/uninstall.sh; do
     verify_copyright "$f"
 done
 
@@ -349,20 +349,20 @@ heal_services || true
 
 # ---------- install marker ----------
 mkdir -p /etc/vpn
-printf 'AutoVPN-Pro installed %s\n' "$(date -u +%F)" >/etc/vpn/.autovpn-installed
+printf 'ddftwb installed %s\n' "$(date -u +%F)" >/etc/vpn/.ddftwb-installed
 
 # ---------- auto menu on root login ----------
 # Retain the operator's shell customisations and add our block only once.
 touch /root/.profile || exit 1
-if ! grep -qF '# AutoVPN-Pro login menu' /root/.profile && ! grep -qx menu /root/.profile; then
+if ! grep -qF '# ddftwb login menu' /root/.profile && ! grep -qx menu /root/.profile; then
     cat >>/root/.profile <<'EOF' || exit 1
 
 # 2026//ddftwb
-# AutoVPN-Pro login menu
+# ddftwb login menu
 if [ -t 0 ] && command -v menu >/dev/null 2>&1; then
     menu
 fi
-# End AutoVPN-Pro login menu
+# End ddftwb login menu
 EOF
 fi
 
@@ -461,12 +461,12 @@ print_svc xray "mKCP + XHTTP-H3 (in Xray)"
 # service had failed to start. Now they show the live service state
 # when installed, and "not installed" when skipped.
 if [[ "$INSTALL_WEBUI" == "y" ]]; then
-    print_svc autovpn-webui "Web UI (Flask panel)"
+    print_svc ddftwb-webui "Web UI (Flask panel)"
 else
     printf '  %-44s %s\n' "Web UI (Flask panel)" "not installed"
 fi
 if [[ "$INSTALL_TELEGRAM" == "y" ]]; then
-    print_svc autovpn-telegram "Telegram Bot"
+    print_svc ddftwb-telegram "Telegram Bot"
 else
     printf '  %-44s %s\n' "Telegram Bot" "not installed"
 fi
@@ -487,7 +487,7 @@ fi
 if [[ -f /etc/vpn/cert-selfsigned ]]; then
     warn "A SELF-SIGNED certificate is in use (Let's Encrypt could not validate $domain)."
     echo "  Make sure the DNS A record points to this server (DNS only / grey cloud) and ports 80/443 are open,"
-    echo "  then run:  bash /etc/autoscriptvpn/tools/cert-renew.sh --force"
+    echo "  then run:  bash /etc/ddftwb/tools/cert-renew.sh --force"
     echo ""
 fi
 if [[ ${#FAILED_MODULES[@]} -gt 0 ]]; then

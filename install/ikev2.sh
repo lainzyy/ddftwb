@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/ikev2.sh
+#  ddftwb - install/ikev2.sh
 #  Installs IKEv2/IPsec (StrongSwan) on UDP 500 + 4500.
 #
 #  IKEv2 is the only protocol here that needs NO app at
@@ -60,7 +60,7 @@ installer_begin "strongswan-starter strongswan" \
     /etc/ipsec.d/private/privkey.pem \
     /etc/ipsec.d/cacerts \
     /etc/vpn/ikev2-selfsigned \
-    /etc/autoscriptvpn/ikev2/deploy-cert.sh || exit 1
+    /etc/ddftwb/ikev2/deploy-cert.sh || exit 1
 
 [[ $EUID -eq 0 ]] || {
     err "Run as root."
@@ -100,15 +100,15 @@ sysctl -p >/dev/null 2>&1 || true
 # without any certificate (the v2.39 live bug).
 mkdir -p /etc/ipsec.d/certs /etc/ipsec.d/private /etc/ipsec.d/cacerts || exit 1
 # Install the chain-split helper where acme.sh --reloadcmd can find it.
-mkdir -p /etc/autoscriptvpn/ikev2 || exit 1
-cp -f "$SCRIPT_DIR/ikev2/deploy-cert.sh" /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
-chmod +x /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
+mkdir -p /etc/ddftwb/ikev2 || exit 1
+cp -f "$SCRIPT_DIR/ikev2/deploy-cert.sh" /etc/ddftwb/ikev2/deploy-cert.sh 2>/dev/null || true
+chmod +x /etc/ddftwb/ikev2/deploy-cert.sh 2>/dev/null || true
 if [[ -f /etc/ipsec.d/certs/fullchain.pem ]] &&
     openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -checkend 0 2>/dev/null &&
     openssl x509 -in /etc/ipsec.d/certs/fullchain.pem -noout -text 2>/dev/null | grep -q "DNS:$DOMAIN"; then
     echo "RSA certificate already covers $DOMAIN."
     # Make sure the chain is split even when the cert already exists.
-    bash /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || true
+    bash /etc/ddftwb/ikev2/deploy-cert.sh 2>/dev/null || true
 else
     step "Issuing an RSA certificate for $DOMAIN (IKEv2 needs RSA; the main cert is ECC)..."
     if [[ -x ~/.acme.sh/acme.sh ]]; then
@@ -118,10 +118,10 @@ else
             --key-file /etc/ipsec.d/private/privkey.pem \
             --fullchain-file /etc/ipsec.d/certs/fullchain.pem \
             --ca-file /etc/ipsec.d/cacerts/ca.pem \
-            --reloadcmd "/etc/autoscriptvpn/ikev2/deploy-cert.sh" ||
+            --reloadcmd "/etc/ddftwb/ikev2/deploy-cert.sh" ||
             warn "RSA certificate install failed."
         # Split the CA chain into one file per cert (see deploy-cert.sh).
-        bash /etc/autoscriptvpn/ikev2/deploy-cert.sh 2>/dev/null || warn "CA chain split failed."
+        bash /etc/ddftwb/ikev2/deploy-cert.sh 2>/dev/null || warn "CA chain split failed."
     else
         warn "acme.sh not found — cannot issue the RSA certificate. Install Xray first."
     fi
@@ -271,7 +271,7 @@ if [[ ! -s /etc/ipsec.d/certs/fullchain.pem ]] ||
     fi
 fi
 if [[ ! -s /etc/ipsec.d/certs/fullchain.pem || ! -s /etc/ipsec.d/private/privkey.pem ]]; then
-    warn "IKEv2 RSA certificate is missing, expired, or does not cover $DOMAIN — strongSwan cannot authenticate clients. Re-issue it with: ~/.acme.sh/acme.sh --issue -d $DOMAIN --webroot /var/www/html --keylength 2048 && bash /etc/autoscriptvpn/ikev2/deploy-cert.sh, then run 'systemctl start strongswan-starter'."
+    warn "IKEv2 RSA certificate is missing, expired, or does not cover $DOMAIN — strongSwan cannot authenticate clients. Re-issue it with: ~/.acme.sh/acme.sh --issue -d $DOMAIN --webroot /var/www/html --keylength 2048 && bash /etc/ddftwb/ikev2/deploy-cert.sh, then run 'systemctl start strongswan-starter'."
     exit 1
 fi
 

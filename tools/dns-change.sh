@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - tools/dns-change.sh
+#  ddftwb - tools/dns-change.sh
 #  Change the server DNS resolver.
 #
 #  The choice is saved in /etc/vpn/dns.conf and applied to:
@@ -35,13 +35,13 @@
 #  resolver. If a chosen server turns out unreachable, run
 #  this tool again and pick another one.
 # ==========================================================
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh ../theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -54,7 +54,7 @@ WG_CLIENTS_DIR="/etc/wireguard/clients"
 OVPN_CONF="/etc/openvpn/server/server.conf"
 XRAY_CONF="/etc/xray/config.json"
 RESOLVED_DROPIN_DIR="/etc/systemd/resolved.conf.d"
-RESOLVED_DROPIN="$RESOLVED_DROPIN_DIR/99-autovpn-dns.conf"
+RESOLVED_DROPIN="$RESOLVED_DROPIN_DIR/99-ddftwb-dns.conf"
 
 # Strict IPv4: four octets, each 0-255. Rejects anything else
 # (hostnames, IPv6, trailing text, out-of-range octets).
@@ -174,7 +174,7 @@ mkdir -p /etc/vpn
 [[ -s "$DNS_CONF" ]] && cp -f "$DNS_CONF" "$DNS_CONF.bak" 2>/dev/null || true
 cat >"$DNS_CONF" <<EOF
 # 2026//ddftwb
-# AutoVPN-Pro server DNS choice (set by tools/dns-change.sh).
+# ddftwb server DNS choice (set by tools/dns-change.sh).
 DNS_PRIMARY="$DNS_PRIMARY"
 DNS_SECONDARY="$DNS_SECONDARY"
 DNS_NAME="$DNS_NAME"

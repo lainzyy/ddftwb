@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/webui.sh
+#  ddftwb - install/webui.sh
 #  Installs the Web UI (Flask) behind Nginx at /panel/.
 #  Asks for the admin username/password (never writes a
 #  default password). The password is stored as a werkzeug
@@ -12,11 +12,11 @@ set -u
 umask 077
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
-installer_begin "autovpn-webui nginx" \
-    /etc/autoscriptvpn/webui \
+installer_begin "ddftwb-webui nginx" \
+    /etc/ddftwb/webui \
     /etc/vpn/webui.conf \
     /etc/vpn/webui-secret \
-    /etc/systemd/system/autovpn-webui.service \
+    /etc/systemd/system/ddftwb-webui.service \
     /root/accounts/webui-admin-password.txt \
     /etc/nginx/conf.d/xray.conf || exit 1
 
@@ -40,11 +40,11 @@ python3 -c "import flask" 2>/dev/null || {
     exit 1
 }
 
-mkdir -p /etc/autoscriptvpn/webui /etc/vpn || exit 1
-if [[ "$SCRIPT_DIR/webui" != /etc/autoscriptvpn/webui ]]; then
-    cp -a "$SCRIPT_DIR/webui/." /etc/autoscriptvpn/webui/ || exit 1
+mkdir -p /etc/ddftwb/webui /etc/vpn || exit 1
+if [[ "$SCRIPT_DIR/webui" != /etc/ddftwb/webui ]]; then
+    cp -a "$SCRIPT_DIR/webui/." /etc/ddftwb/webui/ || exit 1
 fi
-chmod 755 /etc/autoscriptvpn/webui/app.py /etc/autoscriptvpn/webui/telegram_bot.py 2>/dev/null || true
+chmod 755 /etc/ddftwb/webui/app.py /etc/ddftwb/webui/telegram_bot.py 2>/dev/null || true
 
 # ---------- admin credentials (asked, never defaulted) ----------
 if [[ -f /etc/vpn/webui.conf ]]; then
@@ -143,13 +143,13 @@ if [[ ! -s /etc/vpn/webui-secret ]]; then
 fi
 
 # ---------- service ----------
-cp "$SCRIPT_DIR/webui/autovpn-webui.service" /etc/systemd/system/autovpn-webui.service || exit 1
-chmod 644 /etc/systemd/system/autovpn-webui.service || exit 1
+cp "$SCRIPT_DIR/webui/ddftwb-webui.service" /etc/systemd/system/ddftwb-webui.service || exit 1
+chmod 644 /etc/systemd/system/ddftwb-webui.service || exit 1
 
 # ---------- Nginx /panel/ location (TLS server block only) ----------
 ensure_panel_location || exit 1
 
-enable_service autovpn-webui || exit 1
+enable_service ddftwb-webui || exit 1
 # Verify the listener — enable_service only checks is-active,
 # and a service can report active while not bound.
 # v2.55 (E8): patient listener wait. Flask's first start (imports
@@ -161,9 +161,9 @@ enable_service autovpn-webui || exit 1
 if ! verify_listener tcp 127.0.0.1 18080 30; then
     # One restart, then a short second wait, in case the first start
     # died before binding.
-    systemctl restart autovpn-webui >/dev/null 2>&1 || true
+    systemctl restart ddftwb-webui >/dev/null 2>&1 || true
     if ! verify_listener tcp 127.0.0.1 18080 10; then
-        warn "Web UI is not listening on 127.0.0.1:18080 after 30s (+10s after one restart) — check 'systemctl status autovpn-webui'."
+        warn "Web UI is not listening on 127.0.0.1:18080 after 30s (+10s after one restart) — check 'systemctl status ddftwb-webui'."
         exit 1
     fi
 fi

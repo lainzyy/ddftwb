@@ -3,14 +3,14 @@
 # Stage a complete installed script tree before replacing the live directory.
 # Called by setup and update; the caller holds the installer lock.
 deploy_script_tree() {
-    local source="$1" defer="${2:-}" target=/etc/autoscriptvpn stage candidate name
+    local source="$1" defer="${2:-}" target=/etc/ddftwb stage candidate name
     local -a directories=(ssh xray wg udp openvpn hysteria hysteria1 anytls juicity mieru tuic ikev2 dnsboost dnstt reality slipstream tools webui install config internal/go sshws)
     local -a files=(theme.sh lib.sh menu.sh uninstall.sh VERSION)
     [[ "$source" != "$target" ]] || {
         err "Run setup/update from a separate source checkout."
         return 1
     }
-    stage=$(mktemp -d /etc/.autovpn-deploy.XXXXXX) || return 1
+    stage=$(mktemp -d /etc/.ddftwb-deploy.XXXXXX) || return 1
     candidate="$stage/new"
     mkdir -p "$candidate" || {
         rm -rf -- "$stage"
@@ -65,12 +65,12 @@ deploy_script_tree() {
 # Use links for every entry point so an update never leaves stale copied menus.
 install_menu_links() {
     local m d src t
-    ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu || return 1
-    ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn || return 1
+    ln -sf /etc/ddftwb/menu.sh /usr/bin/menu || return 1
+    ln -sf /etc/ddftwb/menu.sh /usr/local/bin/vpn || return 1
     for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-dnstt m-reality m-slipstream tools-menu; do
         src=""
         for d in ssh xray wg udp openvpn hysteria hysteria1 anytls juicity mieru tuic ikev2 dnsboost dnstt reality slipstream tools; do
-            [[ ! -f "/etc/autoscriptvpn/$d/$m" ]] || src="/etc/autoscriptvpn/$d/$m"
+            [[ ! -f "/etc/ddftwb/$d/$m" ]] || src="/etc/ddftwb/$d/$m"
         done
         [[ -n "$src" ]] || {
             err "Missing menu entry: $m"
@@ -79,18 +79,18 @@ install_menu_links() {
         ln -sf "$src" "/usr/bin/$m" || return 1
     done
     for t in backup.sh speedtest.sh domain.sh running.sh list-users.sh online.sh; do
-        [[ -f "/etc/autoscriptvpn/tools/$t" ]] || return 1
-        ln -sf "/etc/autoscriptvpn/tools/$t" "/usr/bin/$t" || return 1
+        [[ -f "/etc/ddftwb/tools/$t" ]] || return 1
+        ln -sf "/etc/ddftwb/tools/$t" "/usr/bin/$t" || return 1
     done
 }
 
 install_mieru_start() {
-    install -m 755 "$1/tools/mieru-start.sh" /usr/local/sbin/autovpn-mieru-start || return 1
+    install -m 755 "$1/tools/mieru-start.sh" /usr/local/sbin/ddftwb-mieru-start || return 1
     mkdir -p /etc/systemd/system/mita.service.d || return 1
-    cat >/etc/systemd/system/mita.service.d/autovpn-start.conf <<'EOF' || return 1
+    cat >/etc/systemd/system/mita.service.d/ddftwb-start.conf <<'EOF' || return 1
 # 2026//ddftwb
 [Service]
-ExecStartPost=/usr/local/sbin/autovpn-mieru-start
+ExecStartPost=/usr/local/sbin/ddftwb-mieru-start
 EOF
     # Superseded by ExecStartPost, which also runs on an ordinary restart.
     systemctl disable --now mita-start.service >/dev/null 2>&1 || true

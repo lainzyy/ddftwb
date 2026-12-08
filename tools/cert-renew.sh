@@ -58,7 +58,7 @@ fi
     exit 1
 }
 install_gateway_helper || exit 1
-names=$(python3 /etc/autoscriptvpn/tools/gateway.py domains "$domain" "$extra") || exit 1
+names=$(python3 /etc/ddftwb/tools/gateway.py domains "$domain" "$extra") || exit 1
 issue_args=(--issue --webroot /var/www/html --keylength ec-256)
 missing=0
 while IFS= read -r name; do
@@ -87,7 +87,7 @@ printf '%s\n' "$names"
 openssl x509 -in /etc/xray/cert.crt -noout -dates
 exec 8>&-
 exec 9>&-
-unset AUTOVPN_GATEWAY_LOCK_HELD AUTOVPN_INSTALL_LOCK_HELD
+unset DDFTWB_GATEWAY_LOCK_HELD DDFTWB_INSTALL_LOCK_HELD
 if ((! no_menu)) && [[ -t 0 ]]; then
     if command -v pause >/dev/null 2>&1; then pause; else
         read -n 1 -s -r -p "Press any key to continue..."

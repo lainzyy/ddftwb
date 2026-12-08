@@ -2,15 +2,15 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - Tools menu (same layout as AutoscriptXRAY).
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+# ddftwb - Tools menu (same layout as AutoscriptXRAY).
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/tools ]] && DIR=/etc/autoscriptvpn/tools
+[[ -d /etc/ddftwb/tools ]] && DIR=/etc/ddftwb/tools
 
 clear
 theme_banner "MENU TOOLS"
@@ -23,7 +23,7 @@ theme_item "6" "Set User Limits"
 theme_item "7" "HAProxy Front Door"
 theme_item "8" "Update Certificate"
 theme_item "9" "Telegram Settings"
-theme_item "10" "Update AutoVPN-Pro"
+theme_item "10" "Update ddftwb"
 theme_item "11" "Change Server DNS"
 theme_item "12" "Torrent Support (Enable/Disable)"
 theme_item "x" "Back to main menu"

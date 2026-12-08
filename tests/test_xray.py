@@ -41,7 +41,7 @@ def web_functions(path):
 
 class Sandbox(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="autovpn-xray-")
+        self.temp = tempfile.TemporaryDirectory(prefix="ddftwb-xray-")
         self.addCleanup(self.temp.cleanup)
         self.work = Path(self.temp.name)
         self.records = self.work / "users"
@@ -352,7 +352,7 @@ class LinkBuilderTests(Sandbox):
                          "v2ray-plugin%3Bpath%3D%2Fss-ws#alice-dnstt")
 
     def ns_status(self, probe, ns="dnstt.example.com", main="vpn.example.com"):
-        code = "AUTOVPN_NS_CHECK_CMD=%s ns_record_status %s %s" % (
+        code = "DDFTWB_NS_CHECK_CMD=%s ns_record_status %s %s" % (
             shlex.quote(probe), ns, main)
         return self.shell(code).stdout.strip()
 

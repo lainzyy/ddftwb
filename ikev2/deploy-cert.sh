@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - ikev2/deploy-cert.sh
+#  ddftwb - ikev2/deploy-cert.sh
 #  Split the RSA cert chain into separate CA files and reload
 #  strongSwan. Called by acme.sh on every RSA cert renewal
 #  (via --install-cert --reloadcmd) and once during install.

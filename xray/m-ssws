@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026//ddftwb
-# AutoVPN-Pro - ssws menu (wrapper).
+# ddftwb - ssws menu (wrapper).
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/xray ]] && DIR=/etc/autoscriptvpn/xray
+[[ -d /etc/ddftwb/xray ]] && DIR=/etc/ddftwb/xray
 exec bash "$DIR/menu-proto.sh" ssws

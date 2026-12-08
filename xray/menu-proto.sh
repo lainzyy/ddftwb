@@ -2,18 +2,18 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - xray/menu-proto.sh — shared submenu for one Xray
+# ddftwb - xray/menu-proto.sh — shared submenu for one Xray
 # protocol. Called as: menu-proto.sh vmess|vless|trojan|ssws
 PROTO="${1:-vmess}"
 TITLE="$(echo "$PROTO" | tr '[:lower:]' '[:upper:]')"
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh ../theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/xray ]] && DIR=/etc/autoscriptvpn/xray
+[[ -d /etc/ddftwb/xray ]] && DIR=/etc/ddftwb/xray
 
 clear
 theme_banner "MENU $TITLE XRAY"

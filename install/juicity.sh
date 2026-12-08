@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/juicity.sh
+#  ddftwb - install/juicity.sh
 #  Installs Juicity (QUIC/UDP proxy) on UDP port 8443.
 #
 #  Juicity is a QUIC-based proxy protocol, similar to

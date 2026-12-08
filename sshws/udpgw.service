@@ -1,6 +1,6 @@
 # 2026//ddftwb
 [Unit]
-Description=AutoVPN-Pro BadVPN UDPGW
+Description=ddftwb BadVPN UDPGW
 After=network.target
 
 [Service]

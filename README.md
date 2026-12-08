@@ -1,7 +1,7 @@
 <!-- 2026//ddftwb -->
 <div align="center">
 
-# ✦ AutoVPN-Pro ✦
+# ✦ ddftwb ✦
 
 **Install and manage a multi-protocol VPN server from one colorful terminal menu.**
 
@@ -14,7 +14,7 @@
 
 </div>
 
-AutoVPN-Pro is an improved copy of AutoscriptXRAY: Bash installers and small
+ddftwb (formerly AutoVPN-Pro) is an improved copy of AutoscriptXRAY: Bash installers and small
 Go/Python services that set up SSH over WebSocket-style/SSL transports, an
 Xray core (VMess, VLESS, Trojan, Shadowsocks), WireGuard, SlowDNS
 (DNSTT), UDP tunnels and an HAProxy front door on a fresh VPS, and manage
@@ -146,8 +146,8 @@ apt update -y && apt upgrade -y
 apt install git curl screen sudo -y
 
 # clone the repo
-git clone https://github.com/PacketBreaker/AutoVPN-Pro.git
-cd AutoVPN-Pro
+git clone https://github.com/lainzyy/ddftwb.git
+cd ddftwb
 
 # run the main installer
 chmod +x setup.sh
@@ -190,7 +190,7 @@ screen -S setup ./setup.sh
 ## Theme
 
 All screens share one palette defined in `theme.sh` (installed to
-`/etc/autoscriptvpn/theme.sh`). Change the colours once and every menu
+`/etc/ddftwb/theme.sh`). Change the colours once and every menu
 follows. Requires a 256-colour terminal.
 
 ## Credits

@@ -2,20 +2,20 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - SlowDNS-Xray menu: reach Xray through a DNSTT DNS tunnel.
+# ddftwb - SlowDNS-Xray menu: reach Xray through a DNSTT DNS tunnel.
 #
 # This submenu manages a TRANSPORT, not a protocol. Every existing
 # VMess / VLESS / Trojan / Shadowsocks account already rides this
 # tunnel, so there is deliberately no add/del user entry here - those
 # stay in the normal VMESS / VLESS / TROJAN / SSWS menus.
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
 # lib.sh defines pause() and menu_restart_services() (theme.sh does not).
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break

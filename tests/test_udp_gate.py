@@ -75,7 +75,7 @@ class UDPGateTests(unittest.TestCase):
         match = re.search(r'local tcp="([^"]+)" udp="([^"]+)"', common)
         self.assertTrue({"2082", "2096"}.issubset(match[1].split()))
         self.assertIn("2005", match[2].split())
-        self.assertIn("ExecStartPost=/bin/bash /usr/local/sbin/autovpn-udp-gate --custom-start", (ROOT / "sshws/udp-custom.service").read_text())
+        self.assertIn("ExecStartPost=/bin/bash /usr/local/sbin/ddftwb-udp-gate --custom-start", (ROOT / "sshws/udp-custom.service").read_text())
 
 
 if __name__ == "__main__":

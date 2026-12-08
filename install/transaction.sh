@@ -3,8 +3,8 @@
 # Managed-file rollback for installer failures; package changes are not undone.
 # Account DBs must not be included. Run account changes and installers serially.
 installer_lock() {
-    local lock_file="${AUTOVPN_INSTALL_LOCK_FILE:-/run/lock/autovpn-install.lock}"
-    if [[ "${AUTOVPN_INSTALL_LOCK_HELD:-0}" == 1 && -e /proc/$$/fd/9 && "$lock_file" -ef /proc/$$/fd/9 ]]; then return 0; fi
+    local lock_file="${DDFTWB_INSTALL_LOCK_FILE:-/run/lock/ddftwb-install.lock}"
+    if [[ "${DDFTWB_INSTALL_LOCK_HELD:-0}" == 1 && -e /proc/$$/fd/9 && "$lock_file" -ef /proc/$$/fd/9 ]]; then return 0; fi
     command -v flock >/dev/null 2>&1 || {
         err "flock (util-linux) is required for safe installation."
         return 1
@@ -15,7 +15,7 @@ installer_lock() {
         err "Another install, update or uninstall is running. Try again after it finishes."
         return 1
     }
-    export AUTOVPN_INSTALL_LOCK_HELD=1
+    export DDFTWB_INSTALL_LOCK_HELD=1
 }
 
 installer_begin() {
@@ -26,8 +26,8 @@ installer_begin() {
         return 1
     }
     installer_lock || return 1
-    mkdir -p "${AUTOVPN_INSTALL_BACKUP_ROOT:-/etc/vpn}" || return 1
-    _INSTALL_BACKUP=$(mktemp -d "${AUTOVPN_INSTALL_BACKUP_ROOT:-/etc/vpn}/.module-install.XXXXXX") || return 1
+    mkdir -p "${DDFTWB_INSTALL_BACKUP_ROOT:-/etc/vpn}" || return 1
+    _INSTALL_BACKUP=$(mktemp -d "${DDFTWB_INSTALL_BACKUP_ROOT:-/etc/vpn}/.module-install.XXXXXX") || return 1
     _INSTALL_PATHS=("$@")
     _INSTALL_UNITS=()
     _INSTALL_ACTIVE=()

@@ -50,7 +50,7 @@
     </div>
     <div class="card-body stack">
       <span class="badge {{ 'badge-success' if telegram_configured else 'badge-muted' }}">{{ 'Configured' if telegram_configured else 'Not configured' }}</span>
-      <p class="note">Stored in <span class="mono">/etc/vpn/telegram.conf</span> with mode 600. The saved token is never displayed. Saving restarts <span class="mono">autovpn-telegram</span> only when a token is configured.</p>
+      <p class="note">Stored in <span class="mono">/etc/vpn/telegram.conf</span> with mode 600. The saved token is never displayed. Saving restarts <span class="mono">ddftwb-telegram</span> only when a token is configured.</p>
       <form method="post" action="{{ url_for('edit_telegram') }}" class="stack" data-confirm="Save Telegram settings? The Telegram bot service will restart if a bot token is configured.">
         <div class="field">
           <label for="bot_token">Bot token</label>

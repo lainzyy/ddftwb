@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - tools/online.sh
+#  ddftwb - tools/online.sh
 #  Real online users per protocol (see lib.sh for the method).
 #  SSH: live sshd sessions (who). Xray: distinct emails with
 #  traffic in the last 15 minutes (access log). WireGuard:
@@ -11,13 +11,13 @@
 #  rows in the status file. ZiVPN / UDP Custom / BadVPN /
 #  SlowDNS have no per-user session data and show "—".
 # ==========================================================
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break

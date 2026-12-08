@@ -8,16 +8,16 @@
   <meta name="color-scheme" content="dark light">
   <title>{% block title %}Dashboard{% endblock %} · {{ PRODUCT }}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='brand.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/autovpn.css', v='2.56-redesign-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/ddftwb.css', v='2.56-redesign-1') }}">
   <noscript><link rel="stylesheet" href="{{ url_for('static', filename='css/nojs.css', v='2.56-redesign-1') }}"></noscript>
-  <script src="{{ url_for('static', filename='js/autovpn.js', v='2.56-redesign-1') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/ddftwb.js', v='2.56-redesign-1') }}" defer></script>
 </head>
 <body class="{% if not session.get('logged_in') %}logged-out{% endif %}">
 <a class="skip-link" href="#main-content">Skip to content</a>
 <div class="shell">
 {% if session.get('logged_in') %}
   <aside class="sidebar" id="sidebar" aria-label="Main navigation">
-    <a class="brand" href="{{ url_for('dashboard') }}" aria-label="AutoVPN-Pro dashboard"><span class="brand-mark">{{ icon('shield') }}</span><span><span class="brand-name">AutoVPN<span class="brand-pro">-Pro</span></span><span class="brand-sub">SERVER MANAGEMENT</span></span></a>
+    <a class="brand" href="{{ url_for('dashboard') }}" aria-label="ddftwb dashboard"><span class="brand-mark">{{ icon('shield') }}</span><span><span class="brand-name">ddftwb</span><span class="brand-sub">SERVER MANAGEMENT</span></span></a>
     <div class="workspace"><span class="status-dot"></span><span>Admin workspace</span><span class="version">v2.56</span></div>
     <nav class="nav">
       <div class="nav-label">OVERVIEW</div>

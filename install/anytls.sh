@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/anytls.sh
+#  ddftwb - install/anytls.sh
 #  Installs AnyTLS (TLS-based proxy) on TCP port 443, behind
 #  HAProxy, on a dedicated subdomain SNI.
 #
@@ -38,10 +38,10 @@ ANYTLS_DOMAIN=""
 if [[ -s /etc/vpn/anytls.conf ]]; then
     ANYTLS_DOMAIN="$(grep -oP '^ANYTLS_DOMAIN=\K.+' /etc/vpn/anytls.conf 2>/dev/null | tr -d '[:space:]')"
 fi
-if [[ -z "$ANYTLS_DOMAIN" && -s "${AUTOVPN_PROMPT_STATE_FILE:-}" ]]; then
-    ANYTLS_DOMAIN=$(cat "$AUTOVPN_PROMPT_STATE_FILE")
+if [[ -z "$ANYTLS_DOMAIN" && -s "${DDFTWB_PROMPT_STATE_FILE:-}" ]]; then
+    ANYTLS_DOMAIN=$(cat "$DDFTWB_PROMPT_STATE_FILE")
 fi
-if [[ -z "$ANYTLS_DOMAIN" && "${AUTOVPN_RETRY:-0}" != "1" ]]; then
+if [[ -z "$ANYTLS_DOMAIN" && "${DDFTWB_RETRY:-0}" != "1" ]]; then
     while true; do
         ANYTLS_DOMAIN=""
         read -rp "AnyTLS domain [anytls.$DOMAIN]: " ANYTLS_DOMAIN || {
@@ -60,8 +60,8 @@ if [[ "$ANYTLS_DOMAIN" == "$DOMAIN" ]] || ! valid_domain "$ANYTLS_DOMAIN"; then
     err "AnyTLS requires a valid domain distinct from the main domain."
     exit 1
 fi
-if [[ -n "${AUTOVPN_PROMPT_STATE_FILE:-}" ]]; then
-    printf '%s\n' "$ANYTLS_DOMAIN" >"$AUTOVPN_PROMPT_STATE_FILE" || exit 1
+if [[ -n "${DDFTWB_PROMPT_STATE_FILE:-}" ]]; then
+    printf '%s\n' "$ANYTLS_DOMAIN" >"$DDFTWB_PROMPT_STATE_FILE" || exit 1
 fi
 
 step "Installing AnyTLS (sing-box) on $ANYTLS_DOMAIN..."

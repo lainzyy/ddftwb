@@ -1,6 +1,6 @@
 # 2026//ddftwb
 [Unit]
-Description=AutoVPN-Pro SSH WSS (Stunnel)
+Description=ddftwb SSH WSS (Stunnel)
 After=network.target dropbear.service
 Requires=dropbear.service
 

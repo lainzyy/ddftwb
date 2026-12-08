@@ -2,12 +2,12 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - udp/monitor-zivpn.sh — ZiVPN online users.
+# ddftwb - udp/monitor-zivpn.sh — ZiVPN online users.
 # Honest note: ZiVPN exposes no per-user session table, so this
 # counts users with a successful authentication in the ZiVPN
 # service log in the last 15 minutes. If the log has no such
 # entries, it reports zero — it never invents a number.
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break

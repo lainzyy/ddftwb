@@ -1,6 +1,6 @@
 # 2026//ddftwb
 [Unit]
-Description=AutoVPN-Pro SSH WS (Go, Dropbear)
+Description=ddftwb SSH WS (Go, Dropbear)
 After=network.target dropbear.service
 Requires=dropbear.service
 

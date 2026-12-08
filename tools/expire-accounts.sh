@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - tools/expire-accounts.sh
+#  ddftwb - tools/expire-accounts.sh
 #  Removes expired accounts. Usage:
 #    expire-accounts.sh           (all protocols)
 #    expire-accounts.sh ssh       (SSH only)
@@ -27,7 +27,7 @@ case "$SCOPE" in
 esac
 USERS_DIR="/etc/vpn/users"
 XRAY_CONFIG="/etc/xray/config.json"
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -227,7 +227,7 @@ if [[ -n "${_OVPN_EXPIRE:-}" ]]; then
     # Return codes: 0 ok, 1 revoke/CRL failed, 2 CRL installed but
     # the service did not restart.
     _ovpn_lib=""
-    for _l in /etc/autoscriptvpn/openvpn/ovpn-lib.sh /root/AutoVPN-Pro/openvpn/ovpn-lib.sh ./openvpn/ovpn-lib.sh; do
+    for _l in /etc/ddftwb/openvpn/ovpn-lib.sh /root/ddftwb/openvpn/ovpn-lib.sh ./openvpn/ovpn-lib.sh; do
         [[ -f "$_l" ]] && {
             _ovpn_lib="$_l"
             break

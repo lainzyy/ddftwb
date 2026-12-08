@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - install/common.sh
+#  ddftwb - install/common.sh
 #  Shared helpers for every installer module.
 #  Sourced by setup.sh and by install/*.sh — never run directly.
 # ==========================================================
@@ -13,9 +13,9 @@ COPYRIGHT_LINE="2026//ddftwb"
 # unattended install. Make it automatic / silent.
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1 UCF_FORCE_CONFFOLD=1
 # shellcheck disable=SC2034  # read by setup.sh after sourcing this file.
-REPO_URL="https://github.com/PacketBreaker/AutoVPN-Pro"
+REPO_URL="https://github.com/lainzyy/ddftwb"
 # shellcheck disable=SC2034
-REPO_DIR="/root/AutoVPN-Pro"
+REPO_DIR="/root/ddftwb"
 
 # ---------- logging (all installer chatter goes to stderr) ----------
 # IMPORTANT: setup_domain() output is captured with $(...) by callers.
@@ -42,7 +42,7 @@ err() { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 # terminal, and it hid the real progress so a slow step looked stuck.
 # Streaming the real output is honest and works on any terminal.
 # v2.38: apt/apt-get commands are bounded with `timeout` (15 min by
-# default, AUTOVPN_APT_TIMEOUT to tune it) — a stalled mirror used
+# default, DDFTWB_APT_TIMEOUT to tune it) — a stalled mirror used
 # to block apt forever with no output at all. Other commands (git
 # clone, go build) are left unbounded: a slow ARM build must not be
 # killed for being slow. A timeout ends with rc 124 and a clear
@@ -58,7 +58,7 @@ err() { printf '\033[1;38;5;203m[ERROR]\033[0m %s\n' "$*" >&2; }
 # libc-bin", with apt sitting in state T and load 0.00. With stdin
 # from /dev/null no read can ever block or stop the install.
 INSTALL_LOG="${INSTALL_LOG:-/root/log-install.txt}"
-AUTOVPN_APT_TIMEOUT="${AUTOVPN_APT_TIMEOUT:-900}"
+DDFTWB_APT_TIMEOUT="${DDFTWB_APT_TIMEOUT:-900}"
 _run_with_progress_once() {
     local label="$1"
     shift
@@ -72,7 +72,7 @@ _run_with_progress_once() {
         # v2.48: dpkg gets the same bound as apt — a direct dpkg -i
         # (Mieru, SSH) could stall forever on a broken package the
         # same way apt used to.
-        case "${1:-}" in apt | apt-get | dpkg) cmd_timeout="$AUTOVPN_APT_TIMEOUT" ;; esac
+        case "${1:-}" in apt | apt-get | dpkg) cmd_timeout="$DDFTWB_APT_TIMEOUT" ;; esac
     fi
     # Never let a package prompt hang the install: iptables-persistent
     # (and others) ask via debconf, and with the output hidden the
@@ -543,8 +543,8 @@ ask_yes_no() {
 # Hold the gateway lock across issuance/domain snapshots and the ACME hook.
 # Python reuses the inherited descriptor instead of deadlocking on its parent.
 gateway_lock() {
-    local lock_file=/run/lock/autovpn-gateway.lock
-    if [[ "${AUTOVPN_GATEWAY_LOCK_HELD:-0}" == 1 && -e /proc/$$/fd/8 && "$lock_file" -ef /proc/$$/fd/8 ]]; then return 0; fi
+    local lock_file=/run/lock/ddftwb-gateway.lock
+    if [[ "${DDFTWB_GATEWAY_LOCK_HELD:-0}" == 1 && -e /proc/$$/fd/8 && "$lock_file" -ef /proc/$$/fd/8 ]]; then return 0; fi
     mkdir -p "$(dirname "$lock_file")" || return 1
     (
         umask 077
@@ -555,7 +555,7 @@ gateway_lock() {
         err "Another gateway/certificate update is running."
         return 1
     }
-    export AUTOVPN_GATEWAY_LOCK_HELD=1
+    export DDFTWB_GATEWAY_LOCK_HELD=1
 }
 
 valid_telegram_token() { [[ "$1" =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]]; }
@@ -568,8 +568,8 @@ configure_telegram() {
         token=$(sed -n 's/^BOT_TOKEN=//p' /etc/vpn/telegram.conf)
         chat=$(sed -n 's/^CHAT_ID=//p' /etc/vpn/telegram.conf)
     fi
-    if [[ "${AUTOVPN_TELEGRAM_RECONFIGURE:-0}" == 1 ]] || ! valid_telegram_token "$token" || ! valid_telegram_chat "$chat"; then
-        if [[ "${AUTOVPN_RETRY:-0}" == 1 ]]; then
+    if [[ "${DDFTWB_TELEGRAM_RECONFIGURE:-0}" == 1 ]] || ! valid_telegram_token "$token" || ! valid_telegram_chat "$chat"; then
+        if [[ "${DDFTWB_RETRY:-0}" == 1 ]]; then
             err "Telegram credentials are not ready. Configure them explicitly from Tools > Telegram Settings."
             return 1
         fi
@@ -584,7 +584,7 @@ configure_telegram() {
             fi
             echo "" >&2
             if [[ -z "$input" ]]; then
-                if [[ "${AUTOVPN_TELEGRAM_RECONFIGURE:-0}" == 1 ]]; then
+                if [[ "${DDFTWB_TELEGRAM_RECONFIGURE:-0}" == 1 ]]; then
                     err "Telegram settings cancelled; existing settings were retained."
                     return 1
                 fi
@@ -679,7 +679,7 @@ install_state_set() { # install_state_set KEY DONE|FAILED — atomic
     tmp="$(mktemp "$dir/.install-state.XXXXXX" 2>/dev/null)" || return 0
     {
         [[ -f "$INSTALL_STATE_FILE" ]] ||
-            printf '# AutoVPN-Pro install state — KEY STATUS UNIX-TIME\n'
+            printf '# ddftwb install state — KEY STATUS UNIX-TIME\n'
         # Drop only the exact key (first field), never a substring of
         # another key.
         awk -v k="$key" '$1 != k' "$INSTALL_STATE_FILE" 2>/dev/null || true
@@ -735,13 +735,13 @@ run_module() {
         # transient mirror error / apt lock / flaky download does not leave the
         # module FAILED. Exit code 3 = "not supported on this server" (e.g.
         # Mieru on armv7): recorded SKIPPED, not retried, not counted as failed.
-        local attempt=1 max_attempts="${AUTOVPN_MODULE_ATTEMPTS:-3}" rc=0 prompt_state
+        local attempt=1 max_attempts="${DDFTWB_MODULE_ATTEMPTS:-3}" rc=0 prompt_state
         prompt_state=$(mktemp) || {
             FAILED_MODULES+=("$name")
             install_state_set "$key" FAILED
             return 1
         }
-        export AUTOVPN_PROMPT_STATE_FILE="$prompt_state"
+        export DDFTWB_PROMPT_STATE_FILE="$prompt_state"
         while :; do
             bash "$script"
             rc=$?
@@ -751,11 +751,11 @@ run_module() {
             repair_environment
             sleep 10
             attempt=$((attempt + 1))
-            export AUTOVPN_RETRY=1
+            export DDFTWB_RETRY=1
         done
-        unset AUTOVPN_RETRY
+        unset DDFTWB_RETRY
         rm -f "$prompt_state"
-        unset AUTOVPN_PROMPT_STATE_FILE
+        unset DDFTWB_PROMPT_STATE_FILE
         if ((rc == 0)); then
             printf '\033[1;38;5;48m✔ %s installed.\033[0m\n' "$name" >&2
             install_state_set "$key" DONE
@@ -810,7 +810,7 @@ download_verified_binary() {
 
 # ---------- SHA-256 verification (v2.47 supply-chain) ----------
 # CHECKSUMS_FILE — install/checksums.sha256 in the repo (installed to
-# /etc/autoscriptvpn/install/ by setup.sh / update.sh). Lines:
+# /etc/ddftwb/install/ by setup.sh / update.sh). Lines:
 #   <sha256>  <key>        (pinned, verified against the upstream bytes)
 #   TODO <key>             (hash not yet verified — warn only, see below)
 # verify_sha256 FILE KEY — 0 when the file matches its pinned hash,
@@ -821,7 +821,7 @@ download_verified_binary() {
 # but the warning names the key so it gets pinned before the next
 # release. Callers must check the return code and exit 1 on failure.
 CHECKSUMS_FILE=""
-for _cf in "${SCRIPT_DIR:-}/install/checksums.sha256" "/etc/autoscriptvpn/install/checksums.sha256" "/root/AutoVPN-Pro/install/checksums.sha256"; do
+for _cf in "${SCRIPT_DIR:-}/install/checksums.sha256" "/etc/ddftwb/install/checksums.sha256" "/root/ddftwb/install/checksums.sha256"; do
     [[ -f "$_cf" ]] && {
         CHECKSUMS_FILE="$_cf"
         break
@@ -831,7 +831,7 @@ done
 # url (releases/latest, a git branch): upstream may legitimately publish a new
 # build, so a hash mismatch warns instead of aborting the install (the old
 # behaviour broke ZiVPN / UDP Custom on ARM whenever upstream updated). Set
-# AUTOVPN_STRICT_CHECKSUMS=1 to make soft checks fatal again.
+# DDFTWB_STRICT_CHECKSUMS=1 to make soft checks fatal again.
 verify_sha256() {
     local file="$1" key="$2" soft="${3:-}" want="" got=""
     [[ -f "$file" ]] || {
@@ -854,7 +854,7 @@ verify_sha256() {
         step "SHA-256 verified for $key."
         return 0
     fi
-    if [[ "$soft" == "soft" && "${AUTOVPN_STRICT_CHECKSUMS:-0}" != "1" ]]; then
+    if [[ "$soft" == "soft" && "${DDFTWB_STRICT_CHECKSUMS:-0}" != "1" ]]; then
         warn "SHA-256 differs for $key (floating upstream URL, newer build?) — expected $want, got ${got:-?}. Installing it anyway."
         return 0
     fi
@@ -879,7 +879,7 @@ ensure_panel_location() {
 # untouched.
 import re
 path = "/etc/nginx/conf.d/xray.conf"
-snippet = """    # AutoVPN-Pro Web UI (HTTPS only — never on port 80)
+snippet = """    # ddftwb Web UI (HTTPS only — never on port 80)
     location /panel/ {
         proxy_pass http://127.0.0.1:18080/;
         proxy_set_header Host $host;
@@ -915,9 +915,9 @@ for block in parts[1:]:
             _head, _rest = full[:_first], full[_first:]
             _rest = re.sub(r"    location /panel/ \{.*?\n    \}\n", "", _rest, count=_n - 1, flags=re.S)
             # also drop the duplicated comment lines left behind
-            _rest = re.sub(r"( *# AutoVPN-Pro Web UI[^\n]*\n)(?= *# AutoVPN-Pro Web UI)", "", _rest)
+            _rest = re.sub(r"( *# ddftwb Web UI[^\n]*\n)(?= *# ddftwb Web UI)", "", _rest)
             # drop an orphaned comment left where a duplicate was removed
-            _rest = re.sub(r" *# AutoVPN-Pro Web UI[^\n]*\n(?!\s*location /panel/ \{)", "", _rest)
+            _rest = re.sub(r" *# ddftwb Web UI[^\n]*\n(?!\s*location /panel/ \{)", "", _rest)
             full = _head + _rest
             has_panel = True
             changed = True
@@ -937,7 +937,7 @@ for block in parts[1:]:
     elif has_panel:
         # Port-80 block: strip the /panel/ location entirely (with or
         # without its comment line above it).
-        full = re.sub(r" *# AutoVPN-Pro Web UI[^\n]*\n", "", full)
+        full = re.sub(r" *# ddftwb Web UI[^\n]*\n", "", full)
         full = re.sub(r"    location /panel/ \{.*?\n    \}\n", "", full, flags=re.S)
         changed = True
         print("Web UI location removed from the port-80 block (HTTPS only).")
@@ -1060,12 +1060,12 @@ detect_os() {
 
 # check_os_supported -> 0 supported (or tolerated), 1 refused.
 # Supported: Ubuntu 20.04 -> 26.04 and Debian 10 and newer.
-# Newer-than-tested releases only warn. AUTOVPN_ALLOW_UNSUPPORTED=1
+# Newer-than-tested releases only warn. DDFTWB_ALLOW_UNSUPPORTED=1
 # turns a refusal into a warning.
 check_os_supported() {
     detect_os
     command -v apt-get >/dev/null 2>&1 || {
-        err "apt-get not found — AutoVPN-Pro supports Ubuntu 20.04-26.04 and Debian 10+ only."
+        err "apt-get not found — ddftwb supports Ubuntu 20.04-26.04 and Debian 10+ only."
         return 1
     }
     local bad=0
@@ -1089,11 +1089,11 @@ check_os_supported() {
             ;;
     esac
     if ((bad)); then
-        if [[ "${AUTOVPN_ALLOW_UNSUPPORTED:-0}" == "1" ]]; then
-            warn "Unsupported OS ($OS_ID $OS_VER) — continuing because AUTOVPN_ALLOW_UNSUPPORTED=1."
+        if [[ "${DDFTWB_ALLOW_UNSUPPORTED:-0}" == "1" ]]; then
+            warn "Unsupported OS ($OS_ID $OS_VER) — continuing because DDFTWB_ALLOW_UNSUPPORTED=1."
             return 0
         fi
-        err "Unsupported OS: ${OS_ID:-unknown} ${OS_VER:-?}. Supported: Ubuntu 20.04-26.04, Debian 10+. (Override: AUTOVPN_ALLOW_UNSUPPORTED=1)"
+        err "Unsupported OS: ${OS_ID:-unknown} ${OS_VER:-?}. Supported: Ubuntu 20.04-26.04, Debian 10+. (Override: DDFTWB_ALLOW_UNSUPPORTED=1)"
         return 1
     fi
     return 0
@@ -1104,7 +1104,7 @@ check_os_supported() {
 # on first boot and hold the dpkg lock for minutes; a plain apt call
 # then fails with "Could not get lock". Wait for it.
 apt_wait_lock() {
-    local waited=0 max="${AUTOVPN_APT_LOCK_WAIT:-600}" busy
+    local waited=0 max="${DDFTWB_APT_LOCK_WAIT:-600}" busy
     while :; do
         busy=0
         pgrep -x apt >/dev/null 2>&1 && busy=1
@@ -1143,7 +1143,7 @@ fix_apt_sources() {
     for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
         [[ -f "$f" ]] || continue
         if grep -Eq 'debian\.org|deb\.debian' "$f" && grep -Ev 'archive\.debian\.org' "$f" | grep -Eq 'debian\.org'; then
-            cp -n "$f" "$f.autovpn-orig" 2>/dev/null || true
+            cp -n "$f" "$f.ddftwb-orig" 2>/dev/null || true
             sed -i -E \
                 -e '/archive\.debian\.org/!s#https?://security\.debian\.org(/debian-security)?/?#http://archive.debian.org/debian-security/#g' \
                 -e '/archive\.debian\.org/!s#https?://[A-Za-z0-9.-]*debian\.org/debian/?#http://archive.debian.org/debian/#g' \
@@ -1153,7 +1153,7 @@ fix_apt_sources() {
     done
     if ((changed)); then
         mkdir -p /etc/apt/apt.conf.d
-        printf 'Acquire::Check-Valid-Until "false";\n' >/etc/apt/apt.conf.d/98-autovpn-eol
+        printf 'Acquire::Check-Valid-Until "false";\n' >/etc/apt/apt.conf.d/98-ddftwb-eol
         warn "Debian $OS_VER ($OS_CODENAME) is end-of-life — apt sources switched to archive.debian.org."
         return 0
     fi
@@ -1278,7 +1278,7 @@ free_web_ports() {
 
 # ensure_swap — Go builds / BadVPN builds get OOM-killed on 512MB-1GB VPSes.
 ensure_swap() {
-    local mem_kb swap_kb f=/swapfile-autovpn
+    local mem_kb swap_kb f=/swapfile-ddftwb
     mem_kb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
     swap_kb=$(awk '/^SwapTotal:/{print $2}' /proc/meminfo 2>/dev/null)
     [[ "$mem_kb" =~ ^[0-9]+$ && "$swap_kb" =~ ^[0-9]+$ ]] || return 0
@@ -1330,8 +1330,8 @@ open_firewall_ports() {
 configure_udp_gate() {
     local source_dir
     source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../tools" && pwd)"
-    install -m 755 "$source_dir/udp-gate.sh" /usr/local/sbin/autovpn-udp-gate || return 1
-    bash /usr/local/sbin/autovpn-udp-gate "$@"
+    install -m 755 "$source_dir/udp-gate.sh" /usr/local/sbin/ddftwb-udp-gate || return 1
+    bash /usr/local/sbin/ddftwb-udp-gate "$@"
 }
 
 # ---------- Go toolchain ----------
@@ -1368,7 +1368,7 @@ ensure_go() {
         want=""
         [[ ! -r "$CHECKSUMS_FILE" ]] || want="$(awk -v k="go-$arch" '$2 == k { print $1; exit }' "$CHECKSUMS_FILE")"
         step "Installing verified Go toolchain $ver ($garch)..."
-        if [[ "$want" =~ ^[a-fA-F0-9]{64}$ ]] && staging="$(mktemp -d /usr/local/.autovpn-go.XXXXXX)"; then
+        if [[ "$want" =~ ^[a-fA-F0-9]{64}$ ]] && staging="$(mktemp -d /usr/local/.ddftwb-go.XXXXXX)"; then
             tgz="$staging/toolchain.tar.gz"
             # Both sources must match the same pin. Keep downloads private,
             # and validate the new tree before moving a working installation.
@@ -1534,17 +1534,17 @@ install_acme() {
 make_selfsigned_cert() {
     local d="$1"
     install_gateway_helper || return 1
-    python3 /etc/autoscriptvpn/tools/gateway.py selfsigned-certificate "$d"
+    python3 /etc/ddftwb/tools/gateway.py selfsigned-certificate "$d"
 }
 
 # Install a stable hook before ACME records it (setup copies tools later).
 install_gateway_helper() {
     local source_dir
     source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../tools" && pwd)"
-    mkdir -p /etc/autoscriptvpn/tools /etc/vpn/tls
+    mkdir -p /etc/ddftwb/tools /etc/vpn/tls
     chmod 700 /etc/vpn/tls
-    if [[ "$source_dir/gateway.py" != /etc/autoscriptvpn/tools/gateway.py ]]; then
-        install -m 644 "$source_dir/gateway.py" /etc/autoscriptvpn/tools/gateway.py || return 1
+    if [[ "$source_dir/gateway.py" != /etc/ddftwb/tools/gateway.py ]]; then
+        install -m 644 "$source_dir/gateway.py" /etc/ddftwb/tools/gateway.py || return 1
     fi
 }
 
@@ -1555,7 +1555,7 @@ install_certificate() {
     install_gateway_helper || return 1
     ~/.acme.sh/acme.sh --install-cert -d "$d" --ecc \
         --key-file /etc/vpn/tls/private.key --fullchain-file /etc/vpn/tls/cert.crt \
-        --reloadcmd "python3 /etc/autoscriptvpn/tools/gateway.py deploy-certificate" || return 1
+        --reloadcmd "python3 /etc/ddftwb/tools/gateway.py deploy-certificate" || return 1
     chmod 600 /etc/vpn/tls/private.key
 }
 
@@ -1568,7 +1568,7 @@ obtain_certificate() {
     local d="$1" ca attempt rc log names
     local -a domain_args=()
     install_gateway_helper || return 1
-    names=$(python3 /etc/autoscriptvpn/tools/gateway.py domains "$d") || return 1
+    names=$(python3 /etc/ddftwb/tools/gateway.py domains "$d") || return 1
     while IFS= read -r name; do domain_args+=(-d "$name"); done <<<"$names"
     log="$(mktemp)"
     domain_dns_check "$d" || true
@@ -1603,7 +1603,7 @@ obtain_certificate() {
     fi
     rm -f "$log"
     warn "Could not get a trusted certificate for $d."
-    warn "Fix the cause (DNS A record -> this server, DNS-only/grey cloud, port 80 open in the cloud firewall), then run: bash /etc/autoscriptvpn/tools/cert-renew.sh"
+    warn "Fix the cause (DNS A record -> this server, DNS-only/grey cloud, port 80 open in the cloud firewall), then run: bash /etc/ddftwb/tools/cert-renew.sh"
     if [[ -s /etc/xray/cert.crt && -s /etc/xray/private.key ]] && openssl x509 -in /etc/xray/cert.crt -noout -checkend 86400 >/dev/null 2>&1 &&
         openssl x509 -in /etc/xray/cert.crt -noout -checkhost "$d" >/dev/null 2>&1 &&
         python3 -c 'import ssl; ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain("/etc/xray/cert.crt", "/etc/xray/private.key")' >/dev/null 2>&1; then
@@ -1629,7 +1629,7 @@ HEAL_MAP=(
     "slowdns-xray:slowdns-xray"
     "hysteria1-server:hysteria1"
     "sing-box:anytls" "juicity-server:juicity" "mita:mieru"
-    "strongswan-starter:ikev2" "strongswan:ikev2" "haproxy:haproxy" "autovpn-webui:webui"
+    "strongswan-starter:ikev2" "strongswan:ikev2" "haproxy:haproxy" "ddftwb-webui:webui"
 )
 HEALED_REPORT=()
 # heal_services — for every installed service that is not running:
@@ -1676,8 +1676,8 @@ heal_services() {
             rerun+="$mod "
             warn "Re-running the '$mod' installer to repair '$unit'..."
             repair_environment
-            if AUTOVPN_RETRY=1 bash "$SCRIPT_DIR/install/$mod.sh" >/dev/null 2>&1 </dev/null ||
-                AUTOVPN_RETRY=1 bash "$SCRIPT_DIR/install/$mod.sh" </dev/null; then
+            if DDFTWB_RETRY=1 bash "$SCRIPT_DIR/install/$mod.sh" >/dev/null 2>&1 </dev/null ||
+                DDFTWB_RETRY=1 bash "$SCRIPT_DIR/install/$mod.sh" </dev/null; then
                 install_state_set "$mod" DONE
             fi
         fi

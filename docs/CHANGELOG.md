@@ -1,11 +1,26 @@
 <!-- 2026//ddftwb -->
 # Changelog
 
-All notable changes to AutoVPN-Pro, newest first. The **Unreleased**
+All notable changes to ddftwb, newest first. The **Unreleased**
 entries on top are changes committed since the last released version;
 the `vX.YZ` sections describe released versions. `VERSION` (no trailing
 newline) holds the current release number and drives the menu banner —
 bump it together with the newest section below.
+
+## Unreleased — rebrand to ddftwb
+
+- Product name everywhere is now **ddftwb**: docs, menu and uninstall
+  banners, Web UI brand and window titles, Go module name, and the
+  repo/clone URLs point at `github.com/lainzyy/ddftwb` (private).
+- Runtime identifiers follow: install prefix `/etc/ddftwb`, checkout
+  `/root/ddftwb`, systemd units `ddftwb-*`, environment variables
+  `DDFTWB_*`, lock files `/run/lock/ddftwb-*`, swap `/swapfile-ddftwb`,
+  apt config `98-ddftwb-eol`, backup suffix `.ddftwb-orig`, the Go
+  module name `ddftwb`, and the Web UI static files `ddftwb.css` /
+  `ddftwb.js`. Existing servers installed under the old names are not
+  migrated automatically — reinstall or rename by hand.
+- The upstream project name AutoscriptXRAY and its download URLs are
+  untouched.
 
 ## Unreleased — documentation split and deployment guide
 
@@ -109,9 +124,9 @@ bump it together with the newest section below.
 - **Clients:** standard `hysteria://` links (protocol `udp`, `alpn=hysteria`, `obfs=salamander`, `obfsParam=<obfs-password>`, `peer=<domain>`, `insecure=0` — the server uses the real Let's Encrypt cert for the domain) that import directly into Hiddify / NekoBox / sing-box. Add / delete / list / trial (1 day) / renew from the menu, expiry handled by the account sweeper, panel and bot can delete/renew (same as Hysteria2). No per-user traffic counter exists in v1, so usage shows `n/a` like ZiVPN and GB limits cannot be enforced on it.
 - **All architectures:** amd64, arm64 (Oracle Ampere) and armv7 binaries pinned with verified SHA-256 in `install/checksums.sha256`. One iptables ACCEPT for UDP 2005 is added before the udp-custom catch-all DNAT (same pattern as ZiVPN). Oracle's security list already allows all UDP, so no cloud-firewall change is needed.
 
-## v2.58 — Slipstream JSON export for the AutoVPN-Pro app (like DNS Boost)
+## v2.58 — Slipstream JSON export for the ddftwb app (like DNS Boost)
 
-- **Slipstream "Show Client Config" now prints a copyable app JSON (and saves it to `/root/accounts/slipstream-app.json`):** the same pattern DNS Boost already has — a ready-to-paste JSON that installs the profile in the AutoVPN-Pro v2.0 app and works immediately. Fields match the app's `ServerProfile` format exactly (`protocol: slipstreamDns`, `tunnelDomain: slip.<domain>`, `congestionControl: dcubic`, `keepAliveInterval: 400`, `tunnelTarget: socks`, `parallelConnections: 1`); the app uses its own selected DNS server (auto + 8.8.8.8, 1.1.1.1, 9.9.9.9), so nothing else needs entering. Template at `slipstream/client-config-sample.json`. The old text config (`/root/accounts/slipstream-client.txt`) and the slipstream-client command are unchanged.
+- **Slipstream "Show Client Config" now prints a copyable app JSON (and saves it to `/root/accounts/slipstream-app.json`):** the same pattern DNS Boost already has — a ready-to-paste JSON that installs the profile in the ddftwb v2.0 app and works immediately. Fields match the app's `ServerProfile` format exactly (`protocol: slipstreamDns`, `tunnelDomain: slip.<domain>`, `congestionControl: dcubic`, `keepAliveInterval: 400`, `tunnelTarget: socks`, `parallelConnections: 1`); the app uses its own selected DNS server (auto + 8.8.8.8, 1.1.1.1, 9.9.9.9), so nothing else needs entering. Template at `slipstream/client-config-sample.json`. The old text config (`/root/accounts/slipstream-client.txt`) and the slipstream-client command are unchanged.
 - **Note:** this release also carries the v2.57 fixes (ZiVPN checksum + the Slipstream `:5300` polling fix from E11), so a fresh install no longer fails ZiVPN on the truncated hash and no longer fails Slipstream on a one-shot `:5300` check right after the dns-router restart.
 
 ## v2.57 — ZiVPN checksum fix (the truncated hash is back)
@@ -142,7 +157,7 @@ Every error from the v2.54 fresh install was fixed — no error left unaddressed
 
 ## v2.54 — portability + self-healing
 
-- **Supported systems:** Ubuntu 20.04 → 26.04 and Debian 10 → 13+, on amd64, arm64 (Oracle Ampere) and armv7. Anything else is refused up front (override: `AUTOVPN_ALLOW_UNSUPPORTED=1`).
+- **Supported systems:** Ubuntu 20.04 → 26.04 and Debian 10 → 13+, on amd64, arm64 (Oracle Ampere) and armv7. Anything else is refused up front (override: `DDFTWB_ALLOW_UNSUPPORTED=1`).
 - **Certificate never kills the install:** Let's Encrypt (retries) → ZeroSSL → self-signed stand-in. Every service that reads `/etc/xray/cert.crt` still starts; fix DNS/port 80 then run `tools/cert-renew.sh --force`.
 - **nginx compatibility:** the site template is converted to the right `http2` syntax for the installed nginx (`http2 on;` only exists in nginx ≥ 1.25.1), IPv6 listens are dropped on hosts without IPv6, and the HAProxy port-move now matches both syntaxes.
 - **OS firewall opened:** Oracle's default iptables REJECT rule no longer blocks 80/443 and the VPN ports (ufw / firewalld handled too).
@@ -174,8 +189,8 @@ Every error from the v2.54 fresh install was fixed — no error left unaddressed
 ## v2.50 — new in this version
 
 - **Fixes the update.sh false-fails for dropbear-ws and stunnel-ws**: the `check_svc` patterns expected `127.0.0.1:2082` / `127.0.0.1:2096`, but the Go SSH-WS services bind `0.0.0.0` (all interfaces), so every update falsely reported them FAILED even though they were active and listening. The patterns now match any interface (`:2082 ` / `:2096 `), like the other services. Found live on the Oracle v2.49 update.
-- **Web UI Dark / Light mode + professional responsive style**: a theme toggle (topbar on every page, plus the login page) switches between the dark slate theme (default) and a clean light theme with the same violet `#7C3AED` → magenta `#D946EF` accents, persisted in a `autovpn_theme` cookie. All pages look correct in both modes (every hard-coded color converted to theme variables). Style improved throughout: smooth transitions, 44px mobile touch targets, cards that stack cleanly on narrow screens, horizontally scrolling tables, and a polished login page in both themes. No functionality or routes changed.
-- **Menu shows the real version**: the banner no longer says a static "Edition V2.0" — it now reads the installed version from `/etc/autoscriptvpn/VERSION` (e.g. `Edition v2.50`) and updates automatically with every release.
+- **Web UI Dark / Light mode + professional responsive style**: a theme toggle (topbar on every page, plus the login page) switches between the dark slate theme (default) and a clean light theme with the same violet `#7C3AED` → magenta `#D946EF` accents, persisted in a `ddftwb_theme` cookie. All pages look correct in both modes (every hard-coded color converted to theme variables). Style improved throughout: smooth transitions, 44px mobile touch targets, cards that stack cleanly on narrow screens, horizontally scrolling tables, and a polished login page in both themes. No functionality or routes changed.
+- **Menu shows the real version**: the banner no longer says a static "Edition V2.0" — it now reads the installed version from `/etc/ddftwb/VERSION` (e.g. `Edition v2.50`) and updates automatically with every release.
 - **OpenVPN account creation fixed**: the service could be ONLINE while the easy-rsa PKI was missing, so no account could ever be created (and there was no repair path). `add-openvpn.sh` now diagnoses exactly which PKI piece is missing; interactive mode offers a confirmed PKI repair (new menu option 8 "Repair OpenVPN PKI"), and `install/openvpn.sh` rebuilds a missing PKI on re-run. Also fixed: `.ovpn` bundles now embed pure PEM certs (stripped via `openssl x509`), delete no longer leaves zombie accounts, `delete-user.sh` no longer hides OpenVPN delete failures, and bare `init-pki` no longer hangs on re-run. Every created account now shows clear "HOW TO CONNECT" instructions (OpenVPN Connect / OpenVPN for Android, import the `.ovpn`, UDP 1194) in the terminal and as a comment header in the `.ovpn` file.
 ## v2.49 — new in this version
 
@@ -234,7 +249,7 @@ Every error from the v2.54 fresh install was fixed — no error left unaddressed
 ## v2.43 — new in this version
 
 - **Install can no longer spin forever on a prompt**: the Web UI admin-password prompt used to loop until a non-empty password was typed — with stdin from `/dev/null` (unattended run) `read` returns EOF instantly with an empty value, so it printed "Password must not be empty" ~32,000 times a second and grew the install log to 384 MB in minutes. Now, when there is no terminal to ask on, it generates a random 16-character admin password and prints it clearly (change it after first login), and it also accepts a `WEBUI_PASS` environment variable. The same EOF fail-fast guard was added to the domain prompt (`setup_domain`) and to the Telegram token/chat-ID prompts in Tools → Telegram Settings.
-- **dpkg conffile prompts can no longer block the install**: when a package ships a config the script already rewrote (e.g. the `haproxy.cfg` the HAProxy module generates), dpkg asks which version to keep — with stdin from `/dev/null` the answer is EOF and the install aborts. `setup.sh` now writes `/etc/apt/apt.conf.d/99-autovpn-pro` forcing `--force-confdef` + `--force-confold` (keep the script-managed version, no prompt). This was the second failure in the same fresh-install run: the Web UI dependencies install aborted on the haproxy conffile prompt.
+- **dpkg conffile prompts can no longer block the install**: when a package ships a config the script already rewrote (e.g. the `haproxy.cfg` the HAProxy module generates), dpkg asks which version to keep — with stdin from `/dev/null` the answer is EOF and the install aborts. `setup.sh` now writes `/etc/apt/apt.conf.d/99-ddftwb` forcing `--force-confdef` + `--force-confold` (keep the script-managed version, no prompt). This was the second failure in the same fresh-install run: the Web UI dependencies install aborted on the haproxy conffile prompt.
 
 ## v2.42 — new in this version
 
@@ -258,7 +273,7 @@ Every error from the v2.54 fresh install was fixed — no error left unaddressed
 
 - **Telegram bot setup from the menu** (Tools → `9` Telegram Settings): enter the bot token (from @BotFather) and chat ID (from @userinfobot) right in the menu — no file editing. It writes `/etc/vpn/telegram.conf`, enables and starts the bot, and reminds you to press `/start` on the bot.
 - **Change Server DNS** (Tools → `11`): a numbered list of preset resolvers — AdGuard Ad Blocking (94.140.14.14), AdGuard Family Protection, Cloudflare (1.1.1.1), Google (8.8.8.8), Quad9 (9.9.9.9) — plus a Custom DNS entry. The choice is saved in `/etc/vpn/dns.conf` and applied to the server itself and to the DNS pushed to VPN clients (WireGuard peer configs, OpenVPN), so everyone connected gets ad-blocking when an AdGuard preset is chosen. New WireGuard accounts use the saved DNS automatically.
-- **Torrent Support toggle** (Tools → `12`): enable or disable torrent downloading. When disabled, iptables rules (tagged `autovpn-torrent-block`) block the BitTorrent ports 6881–6889 and the BitTorrent handshake for VPN clients. Best-effort filtering: encrypted/obfuscated torrent traffic cannot be fully blocked this way. The setting is saved in `/etc/vpn/torrent.conf` and survives reboot.
+- **Torrent Support toggle** (Tools → `12`): enable or disable torrent downloading. When disabled, iptables rules (tagged `ddftwb-torrent-block`) block the BitTorrent ports 6881–6889 and the BitTorrent handshake for VPN clients. Best-effort filtering: encrypted/obfuscated torrent traffic cannot be fully blocked this way. The setting is saved in `/etc/vpn/torrent.conf` and survives reboot.
 - **Install Resume**: re-running `./setup.sh` after an interrupted install resumes where it left off — completed modules are skipped, only failed or never-run steps run again. Progress is tracked in `/etc/vpn/install-state`. Use `./setup.sh --force` to start over from scratch.
 - **Install UX polish**: apt steps are time-bounded (no more silent hangs), the spinner always shows its label, service activation is polled instead of checked once (no false OFFLINE), and the end-of-install table lists every service with its real ACTIVE/OFFLINE state (including stunnel4, slowdns2, dns-router, Slipstream, Juicity, Mieru, IKEv2, Reality, TUIC, mKCP/XHTTP-H3).
 - **Manage Services** (main menu → `27`): every service listed numbered with its real ONLINE/OFFLINE state; pick one to restart it, disable it (stop + disable), or enable + start it.

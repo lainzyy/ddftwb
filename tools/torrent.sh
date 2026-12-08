@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - tools/torrent.sh
+#  ddftwb - tools/torrent.sh
 #  Torrent support toggle: enable or disable torrent
 #  downloading through this VPN server.
 #
@@ -13,7 +13,7 @@
 #  previously unrestricted on this server.
 #
 #  When DISABLED, iptables rules (all tagged with the
-#  comment "autovpn-torrent-block" so they can be found and
+#  comment "ddftwb-torrent-block" so they can be found and
 #  removed reliably) drop:
 #    - TCP and UDP traffic on the classic BitTorrent ports
 #      6881-6889, in the FORWARD chain (VPN client traffic)
@@ -40,7 +40,7 @@
 #  way. A client that really wants to torrent can usually
 #  work around port/string filtering.
 # ==========================================================
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
@@ -57,7 +57,7 @@ command -v pause >/dev/null 2>&1 || pause() {
 command -v warn >/dev/null 2>&1 || warn() { printf '[WARN] %s\n' "$*" >&2; }
 
 CONF="/etc/vpn/torrent.conf"
-MARKER="autovpn-torrent-block"
+MARKER="ddftwb-torrent-block"
 
 # ---------- current state ----------
 # Default ENABLED: torrents were unrestricted before this
@@ -99,7 +99,7 @@ write_conf() {
     mkdir -p /etc/vpn
     {
         echo "# 2026//ddftwb"
-        echo "# AutoVPN-Pro torrent support: yes = torrents allowed, no = blocked."
+        echo "# ddftwb torrent support: yes = torrents allowed, no = blocked."
         echo "TORRENT_ENABLED=$1"
     } >"$CONF"
     chmod 600 "$CONF" 2>/dev/null || true

@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/zivpn.sh
+#  ddftwb - install/zivpn.sh
 #  Installs UDP ZiVPN (port 5667).
 #
 #  Download: exactly the old AutoscriptXRAY method —
@@ -74,7 +74,7 @@ chmod 600 /etc/zivpn/users.db 2>/dev/null || true # v2.48: user DB holds passwor
 if [[ ! -f /etc/zivpn/zivpn.crt || ! -f /etc/zivpn/zivpn.key ]]; then
     step "Generating ZiVPN certificate..."
     if openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509 \
-        -subj "/C=US/ST=State/L=City/O=AutoVPN-Pro/OU=UDP/CN=zivpn" \
+        -subj "/C=US/ST=State/L=City/O=ddftwb/OU=UDP/CN=zivpn" \
         -keyout /etc/zivpn/zivpn.key -out /etc/zivpn/zivpn.crt >/dev/null 2>&1; then
         chmod 600 /etc/zivpn/zivpn.key 2>/dev/null || true # v2.48: private key root-only
     else

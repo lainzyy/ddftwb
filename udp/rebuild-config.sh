@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026//ddftwb
-# AutoVPN-Pro - udp/rebuild-config.sh — rebuild /etc/zivpn/config.json
+# ddftwb - udp/rebuild-config.sh — rebuild /etc/zivpn/config.json
 # from /etc/zivpn/users.db (usernames only — ZiVPN uses the username
 # as the password, as in the old script).
 set -u

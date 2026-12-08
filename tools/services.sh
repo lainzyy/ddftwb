@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - tools/services.sh
+#  ddftwb - tools/services.sh
 #  Manage services: list every VPN / system service with its
 #  real state (ONLINE / OFFLINE from systemctl is-active),
 #  then restart, disable (stop + disable) or enable + start
@@ -12,13 +12,13 @@
 #  a typed confirmation first — the panel is the only way
 #  back in from the browser.
 # ==========================================================
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
     }
 done
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
@@ -41,7 +41,7 @@ UNITS=(
     "openvpn-server@server" "zivpn" "udp-custom" "slowdns"
     "dns-router" "slowdns2" "slowdns-xray" "slipstream"
     "hysteria-server" "sing-box" "juicity-server" "mita"
-    "hysteria1-server" "strongswan-starter" "autovpn-webui" "autovpn-telegram"
+    "hysteria1-server" "strongswan-starter" "ddftwb-webui" "ddftwb-telegram"
 )
 
 # _state UNIT -> ONLINE / OFFLINE (real systemctl state)
@@ -114,7 +114,7 @@ while true; do
                 fi
                 ;;
             2)
-                if [[ "$unit" == "autovpn-webui" ]]; then
+                if [[ "$unit" == "ddftwb-webui" ]]; then
                     echo ""
                     theme_warn "Disabling the web panel STOPS the panel."
                     theme_warn "You will not be able to open it until it is enabled again."

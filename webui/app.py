@@ -1,7 +1,7 @@
-# AutoVPN-Pro - Web UI
+# ddftwb - Web UI
 # 2026//ddftwb
 #
-# Flask web UI for AutoVPN-Pro. Flask + Python standard library only.
+# Flask web UI for ddftwb. Flask + Python standard library only.
 # Reads all secrets from /etc/vpn/webui.conf and /etc/vpn/webui-secret.
 # Never invents a default password: if the config files are missing the
 # application refuses to start with a clear English error.
@@ -23,21 +23,21 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 COPYRIGHT = "2026//ddftwb"
-PRODUCT = "AutoVPN-Pro"
+PRODUCT = "ddftwb"
 
 # v2.50: Dark / Light theme. The choice is stored in a cookie
-# ("autovpn_theme", "dark" or "light", 1 year) so it survives
+# ("ddftwb_theme", "dark" or "light", 1 year) so it survives
 # reloads; the server reads it and sets data-theme on the <html>
 # tag in base.html. Dark is the default. No route, API or
 # functionality is involved — the toggle is a button in base.html
 # (and on the login page) that writes the cookie and reloads.
-THEME_COOKIE = "autovpn_theme"
+THEME_COOKIE = "ddftwb_theme"
 VALID_THEMES = ("dark", "light")
 DEFAULT_THEME = "dark"
 
 
 def current_theme():
-    """Theme for this request, from the autovpn_theme cookie.
+    """Theme for this request, from the ddftwb_theme cookie.
     Anything unexpected falls back to the dark default."""
     theme = request.cookies.get(THEME_COOKIE, DEFAULT_THEME)
     return theme if theme in VALID_THEMES else DEFAULT_THEME
@@ -54,7 +54,7 @@ BANNER_FILE = "/etc/issue.net"
 XRAY_ACCESS_LOG = "/var/log/xray/access.log"
 WG_CONF = "/etc/wireguard/wg0.conf"
 OPENVPN_STATUS = "/etc/openvpn/server/openvpn-status.log"
-BACKUP_ZIP = "/root/backup-autovpn-pro.zip"
+BACKUP_ZIP = "/root/backup-ddftwb.zip"
 # Directories a backup covers (v2.52): the same set as the CLI
 # backup.sh — the panel/bot used to cover only xray/vpn/wireguard,
 # so OpenVPN PKI, ZiVPN users and the nginx config had no backup.
@@ -64,7 +64,7 @@ BACKUP_DIRS = ("/etc/xray", "/etc/vpn", "/etc/wireguard",
 # /etc/xray + /etc/vpn + /etc/wireguard is far smaller; anything
 # bigger is rejected before it is written to disk.
 RESTORE_MAX_BYTES = 100 * 1024 * 1024
-IP_CACHE = "/etc/autoscriptvpn/cache/ip"
+IP_CACHE = "/etc/ddftwb/cache/ip"
 SLOWDNS_CONF = "/etc/vpn/slowdns.conf"
 DNSTT_PUBKEY = "/etc/vpn/dnstt.pub"
 DNSBOOST_CONF = "/etc/vpn/dnsboost.conf"
@@ -91,7 +91,7 @@ SERVICES = [
     "hysteria-server", "hysteria1-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
     "openvpn-server@server", "slowdns", "slowdns2", "slowdns-xray", "dns-router", "slipstream", "haproxy",
-    "autovpn-webui", "autovpn-telegram",
+    "ddftwb-webui", "ddftwb-telegram",
 ]
 
 # Xray inbound tags, exact, from CONTRACT.md
@@ -135,7 +135,7 @@ def load_webui_config():
     if not os.path.exists(WEBUI_CONF):
         raise RuntimeError(
             "Web UI config file is missing: %s. "
-            "Run the AutoVPN-Pro setup to create it. No default "
+            "Run the ddftwb setup to create it. No default "
             "password is used." % WEBUI_CONF)
     cfg = read_kv_file(WEBUI_CONF)
     if not cfg.get("WEBUI_USER") or not cfg.get("WEBUI_PASS_HASH"):
@@ -158,7 +158,7 @@ def load_secret_key():
     if not os.path.exists(WEBUI_SECRET):
         raise RuntimeError(
             "Web UI secret file is missing: %s. "
-            "Run the AutoVPN-Pro setup to create it." % WEBUI_SECRET)
+            "Run the ddftwb setup to create it." % WEBUI_SECRET)
     with open(WEBUI_SECRET, "r", encoding="utf-8") as fh:
         secret = fh.read().strip()
     if not secret:
@@ -620,10 +620,10 @@ def expiry_from_days(days):
 
 
 def find_cli_tool(name):
-    """Find a shared CLI tool script under /etc/autoscriptvpn/. Returns path or None."""
-    for base in ("/etc/autoscriptvpn/ssh", "/etc/autoscriptvpn/tools",
-                 "/etc/autoscriptvpn/xray", "/etc/autoscriptvpn/wg",
-                 "/etc/autoscriptvpn/udp"):
+    """Find a shared CLI tool script under /etc/ddftwb/. Returns path or None."""
+    for base in ("/etc/ddftwb/ssh", "/etc/ddftwb/tools",
+                 "/etc/ddftwb/xray", "/etc/ddftwb/wg",
+                 "/etc/ddftwb/udp"):
         path = os.path.join(base, name)
         if os.path.isfile(path):
             return path
@@ -1246,10 +1246,10 @@ def create_ssh_user():
             return redirect(url_for("users_page"))
         # v2.52: the password travels in the environment, not argv —
         # argv is visible in `ps` to local users. addssh.sh reads
-        # AUTOVPN_SSH_PASSWORD when the password argument is "-".
+        # DDFTWB_SSH_PASSWORD when the password argument is "-".
         found, ok, out = run_cli_tool(
             "addssh.sh", [username, "-", days, data_gb, conn_limit],
-            env={"AUTOVPN_SSH_PASSWORD": password})
+            env={"DDFTWB_SSH_PASSWORD": password})
         if found and ok:
             save_user_record({
                 "username": username, "protocol": "ssh", "uuid": "",
@@ -1294,7 +1294,7 @@ def service_action_route():
     action = request.form.get("action", "").strip()
     # L78: stopping/disabling the panel itself kills the session that
     # issued the request — require an explicit confirmation flag.
-    if unit == "autovpn-webui" and action in ("stop", "disable"):
+    if unit == "ddftwb-webui" and action in ("stop", "disable"):
         if request.form.get("confirm_self") != "yes":
             flash("Refusing to %s the web panel itself without "
                   "confirmation." % action, "error")
@@ -1433,7 +1433,7 @@ def edit_telegram():
     # v2.48: only restart the bot when a token is configured —
     # restarting a token-less bot just crash-loops it.
     if cfg.get("BOT_TOKEN"):
-        service_action("autovpn-telegram", "restart")
+        service_action("ddftwb-telegram", "restart")
         flash("Telegram settings saved and the bot service restarted.", "success")
     else:
         flash("Telegram settings saved (no bot token set — the bot was not started).", "success")
@@ -1542,7 +1542,7 @@ def restore():
         return redirect(url_for("tools_page"))
     # Unique temp path (mkstemp), not a fixed /tmp path — a fixed
     # path lets another local user pre-place or swap the file.
-    fd, tmp_path = tempfile.mkstemp(prefix="autovpn-restore-",
+    fd, tmp_path = tempfile.mkstemp(prefix="ddftwb-restore-",
                                     suffix=".zip", dir="/tmp")
     os.close(fd)
     try:
@@ -1581,7 +1581,7 @@ def restore():
     for unit in ("xray", "nginx", "wg-quick@wg0", "openvpn-server@server"):
         service_action(unit, "restart")
     run_cmd(["bash", "-c",
-             "nohup bash -c 'sleep 2; systemctl restart autovpn-webui autovpn-telegram' >/dev/null 2>&1 &"])
+             "nohup bash -c 'sleep 2; systemctl restart ddftwb-webui ddftwb-telegram' >/dev/null 2>&1 &"])
     flash("Backup restored; Xray, Nginx, WireGuard and OpenVPN restarted (panel and bot will restart in a few seconds).", "success")
     return redirect(url_for("tools_page"))
 

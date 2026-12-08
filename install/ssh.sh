@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/ssh.sh
+#  ddftwb - install/ssh.sh
 #  SSH + WebSocket + BadVPN UDPGW + UDP Custom.
 #
 #  Downloads: exactly the old AutoscriptXRAY methods —
@@ -23,7 +23,7 @@ installer_begin "ssh dropbear dropbear-ws stunnel-ws ws-dropbear ws-stunnel udpg
     /usr/bin/dbclient \
     /usr/bin/dropbearkey \
     /etc/dropbear \
-    /usr/local/sbin/autovpn-udp-gate \
+    /usr/local/sbin/ddftwb-udp-gate \
     /etc/default/dropbear \
     /etc/systemd/system/dropbear.service \
     /etc/issue.net \
@@ -344,7 +344,7 @@ chmod 644 /etc/systemd/system/dropbear.service /etc/systemd/system/ws-dropbear.s
 cat >/etc/profile.d/vpn-limit.sh <<'EOF' || exit 1
 #!/bin/bash
 # 2026//ddftwb
-# AutoVPN-Pro login guard: enforces the per-account connection limit.
+# ddftwb login guard: enforces the per-account connection limit.
 [[ "$USER" == "root" ]] && return
 LIMIT_FILE="/etc/vpn/users/$USER.json"
 [[ -f "$LIMIT_FILE" ]] || return

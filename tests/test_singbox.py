@@ -39,7 +39,7 @@ def bot_functions():
 
 class Sandbox(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="autovpn-singbox-")
+        self.temp = tempfile.TemporaryDirectory(prefix="ddftwb-singbox-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.directory = self.root / "etc/sing-box"
@@ -104,7 +104,7 @@ class Sandbox(unittest.TestCase):
                 if p.is_file() and p.name != ".users.lock" and p.name != "config.json.bak"}
 
     def no_stages(self):
-        self.assertFalse(list(self.root.rglob(".autovpn-*")))
+        self.assertFalse(list(self.root.rglob(".ddftwb-*")))
 
     def parked(self, protocol, username):
         self.request("create", protocol, username, days=30)
@@ -326,7 +326,7 @@ class ApplyTests(Sandbox):
         with patch.object(sb.os, "replace", side_effect=fail_restore):
             with self.assertRaisesRegex(sb.AccountError, "Restore failed.*recovery file"):
                 self.request("delete")
-        files = list(self.directory.glob(".autovpn-*"))
+        files = list(self.directory.glob(".ddftwb-*"))
         self.assertEqual(len(files), 1)
         self.assertEqual(files[0].stat().st_mode & 0o777, 0o600)
         self.assertIn('"alice"', files[0].read_text())
@@ -476,7 +476,7 @@ class CliTests(Sandbox):
             out = io.StringIO()
             with patch.object(sb, "Manager", return_value=self.manager), patch.object(sb.sys, "argv", argv), \
                     patch.object(sb.sys, "stdin", io.StringIO(data)), patch.object(sb.sys, "stdout", out), \
-                    patch.dict(os.environ, AUTOVPN_SINGBOX_PASSWORD="EnvironmentExample123"):
+                    patch.dict(os.environ, DDFTWB_SINGBOX_PASSWORD="EnvironmentExample123"):
                 self.assertEqual(sb.main(), 0)
             result = json.loads(out.getvalue())
             self.assertTrue(result["ok"])
@@ -513,9 +513,9 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 manager_type = module.Manager
 def runner(args, **kwargs):
-    code = int(args[0] == "sing-box" and os.environ.get("AUTOVPN_TEST_FAIL_CHECK") == "1")
+    code = int(args[0] == "sing-box" and os.environ.get("DDFTWB_TEST_FAIL_CHECK") == "1")
     return subprocess.CompletedProcess(args, code, "", "")
-module.Manager = lambda: manager_type(pathlib.Path(os.environ["AUTOVPN_TEST_ROOT"]), runner)
+module.Manager = lambda: manager_type(pathlib.Path(os.environ["DDFTWB_TEST_ROOT"]), runner)
 sys.exit(module.main())
 ''')
         launcher.chmod(0o700)
@@ -524,7 +524,7 @@ sys.exit(module.main())
             path.write_text("#!" + sys.executable + "\n# 2026//ddftwb\n")
             path.chmod(0o700)
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
-                        AUTOVPN_TEST_ROOT=str(self.root), TERM="xterm", PYTHONDONTWRITEBYTECODE="1")
+                        DDFTWB_TEST_ROOT=str(self.root), TERM="xterm", PYTHONDONTWRITEBYTECODE="1")
 
     def shell(self, args, data="", check=True):
         result = subprocess.run(["bash", str(self.app / "tools/singbox-users.sh"), *args],
@@ -579,7 +579,7 @@ sys.exit(module.main())
         (self.records / "alice.json").write_text(json.dumps(rec))
         before = self.snapshot()
         result = subprocess.run(["bash", str(self.app / "tools/expire-accounts.sh"), "singbox"],
-                                cwd=self.app, env=dict(self.env, AUTOVPN_TEST_FAIL_CHECK="1"),
+                                cwd=self.app, env=dict(self.env, DDFTWB_TEST_FAIL_CHECK="1"),
                                 text=True, capture_output=True, timeout=15)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(before, self.snapshot())
@@ -593,7 +593,7 @@ class BotTests(Sandbox):
         self.bot["edit_message"] = lambda chat, message, text, kb=None: self.messages.append((text, kb))
         self.bot["answer_callback"] = lambda ident: None
         self.bot["working"] = lambda *args: None
-        self.bot["find_cli_tool"] = lambda name: "/etc/autoscriptvpn/tools/" + name
+        self.bot["find_cli_tool"] = lambda name: "/etc/ddftwb/tools/" + name
         self.bot["load_user_records"] = lambda: {p.stem: json.loads(p.read_text()) for p in self.records.glob("*.json")}
         self.bot["load_xray_config"] = Mock(side_effect=AssertionError("Xray must not be called"))
         self.bot["save_xray_config"] = Mock(side_effect=AssertionError("Xray must not be called"))
@@ -601,7 +601,7 @@ class BotTests(Sandbox):
 
         def command(args, timeout=30, env=None, input_text=None):
             self.helper_calls.append((args, input_text))
-            self.assertEqual(args, ["bash", "/etc/autoscriptvpn/tools/singbox-users.sh", "--json"])
+            self.assertEqual(args, ["bash", "/etc/ddftwb/tools/singbox-users.sh", "--json"])
             try:
                 result = self.manager.execute(json.loads(input_text))
                 return 0, json.dumps(result), ""
@@ -680,8 +680,8 @@ class BotTests(Sandbox):
 
     def test_run_cmd_sends_input_and_preserves_other_environment(self):
         function = bot_functions()["run_cmd"]
-        rc, out, err = function([sys.executable, "-c", "import os,sys; print(os.environ['AUTOVPN_TEST']); print(sys.stdin.read())"],
-                                env={"AUTOVPN_TEST": "example"}, input_text="request")
+        rc, out, err = function([sys.executable, "-c", "import os,sys; print(os.environ['DDFTWB_TEST']); print(sys.stdin.read())"],
+                                env={"DDFTWB_TEST": "example"}, input_text="request")
         self.assertEqual(rc, 0, err)
         self.assertEqual(out, "example\nrequest\n")
 

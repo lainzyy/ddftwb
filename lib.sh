@@ -1,9 +1,9 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - lib.sh
+#  ddftwb - lib.sh
 #  Shared runtime library for the menu, sub-menus and tools.
-#  Installed to /etc/autoscriptvpn/lib.sh by setup.sh.
+#  Installed to /etc/ddftwb/lib.sh by setup.sh.
 #  Sourced by menu.sh, xray/*.sh, ssh/*.sh, wg/*.sh, udp/*.sh
 #  and tools/*.sh — never run directly.
 # ==========================================================
@@ -658,7 +658,7 @@ xray_ss_uri() {
 # The NS record lives at the DNS provider, so it is the one part of a
 # DNS tunnel the installer cannot create — check it right after the
 # install instead of letting the first client fail. Never fatal.
-# AUTOVPN_NS_CHECK_CMD replaces the probe (offline boxes and tests).
+# DDFTWB_NS_CHECK_CMD replaces the probe (offline boxes and tests).
 ns_record_status() {
     local ns="${1:-}" main="${2:-}" answer
     if [[ -z "$ns" || -z "$main" ]]; then
@@ -666,8 +666,8 @@ ns_record_status() {
         return 0
     fi
     main="${main%.}"
-    if [[ -n "${AUTOVPN_NS_CHECK_CMD:-}" ]]; then
-        answer=$(bash -c "$AUTOVPN_NS_CHECK_CMD" 2>/dev/null || true)
+    if [[ -n "${DDFTWB_NS_CHECK_CMD:-}" ]]; then
+        answer=$(bash -c "$DDFTWB_NS_CHECK_CMD" 2>/dev/null || true)
     elif command -v dig >/dev/null 2>&1; then
         answer=$(dig +time=1 +tries=1 +short NS "$ns" 2>/dev/null || true)
     else

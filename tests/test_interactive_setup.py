@@ -15,7 +15,7 @@ class PromptSandbox(LifecycleSandbox):
     def setUp(self):
         super().setUp()
         self.common = self.copy("install/common.sh")
-        self.common.write_text(self.common.read_text().replace("/run/lock/autovpn-gateway.lock", str(self.work / "gateway.lock")))
+        self.common.write_text(self.common.read_text().replace("/run/lock/ddftwb-gateway.lock", str(self.work / "gateway.lock")))
         self.copy("install/transaction.sh", scoped=False)
         self.copy("install/deploy.sh")
         for name in ("etc/xray", "etc/v2ray", "etc/vpn", "root"):
@@ -41,7 +41,7 @@ class SetupPromptTests(PromptSandbox):
 
     def test_dns_prompt_eof_never_saves_incomplete_choice(self):
         script = self.copy("tools/dns-change.sh")
-        directory = self.system / "etc/autoscriptvpn"
+        directory = self.system / "etc/ddftwb"
         directory.mkdir(parents=True)
         (directory / "lib.sh").write_text("pause() { :; }\n")
         (directory / "theme.sh").write_text('theme_banner() { :; }; theme_kv() { :; }; theme_item() { :; }; theme_footer() { :; }\n')
@@ -129,11 +129,11 @@ class SetupPromptTests(PromptSandbox):
         text = script.read_text()
         script.write_text(text[:text.index('step "Installing AnyTLS')] + 'printf "%s\n" "$ANYTLS_DOMAIN"\n')
         state = self.work / "prompt-state"
-        self.env["AUTOVPN_PROMPT_STATE_FILE"] = str(state)
+        self.env["DDFTWB_PROMPT_STATE_FILE"] = str(state)
         first = subprocess.run(["bash", str(script)], input="custom.example.com\n", env=self.env,
                                capture_output=True, text=True, timeout=5)
         self.assertEqual(first.returncode, 0, first.stderr)
-        self.env["AUTOVPN_RETRY"] = "1"
+        self.env["DDFTWB_RETRY"] = "1"
         retry = subprocess.run(["bash", str(script)], input="", env=self.env,
                                capture_output=True, text=True, timeout=5)
         self.assertEqual(retry.returncode, 0, retry.stderr)
@@ -158,7 +158,7 @@ class SetupPromptTests(PromptSandbox):
         self.assertEqual(root_domain.read_text(), "old.example.com\n")
 
     def test_gateway_hook_reuses_parent_lock_without_deadlock(self):
-        lock = self.system / "run/lock/autovpn-gateway.lock"
+        lock = self.system / "run/lock/ddftwb-gateway.lock"
         lock.parent.mkdir(parents=True)
         script = '''
 import importlib.util, os, sys
@@ -172,7 +172,7 @@ manager.execute("regen-config")
         runner = self.work / "hook.py"
         runner.write_text(script)
         command = ('exec 8>>"' + str(lock) + '"; flock -n 8 || exit 1; '
-                   'export AUTOVPN_GATEWAY_LOCK_HELD=1; "' + sys.executable + '" "' + str(runner) +
+                   'export DDFTWB_GATEWAY_LOCK_HELD=1; "' + sys.executable + '" "' + str(runner) +
                    '" "' + str(ROOT / "tools/gateway.py") + '" "' + str(self.system) + '"')
         result = self.helper(command)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -234,7 +234,7 @@ class NsDomainConflictTests(PromptSandbox):
 class DomainChangeTests(PromptSandbox):
     def prepare_domain(self, renewal):
         script = self.copy("tools/domain.sh")
-        directory = self.system / "etc/autoscriptvpn"
+        directory = self.system / "etc/ddftwb"
         directory.mkdir(parents=True)
         (directory / "lib.sh").write_text('pause() { :; }\n')
         (directory / "theme.sh").write_text('theme_banner() { :; }; theme_err() { echo "$*" >&2; }; theme_warn() { :; }; theme_ok() { :; }\n')
@@ -263,7 +263,7 @@ class DomainChangeTests(PromptSandbox):
         self.assertEqual({p: p.read_bytes() for p in before}, before)
 
     def test_domain_change_holds_shared_install_lock_through_renewal(self):
-        script = self.prepare_domain('if flock -n "$AUTOVPN_INSTALL_LOCK_FILE" -c true; then exit 1; fi\n')
+        script = self.prepare_domain('if flock -n "$DDFTWB_INSTALL_LOCK_FILE" -c true; then exit 1; fi\n')
         result = self.run_change(script)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.system / "etc/xray/domain").read_text(), "new.example.com\n")
@@ -289,7 +289,7 @@ class TelegramPromptTests(PromptSandbox):
         super().setUp()
         self.script = self.copy("install/telegram.sh")
         self.copy("webui/telegram_bot.py")
-        self.copy("webui/autovpn-telegram.service")
+        self.copy("webui/ddftwb-telegram.service")
         (self.system / "etc/systemd/system").mkdir(parents=True)
         with self.common.open("a") as stream:
             stream.write('\npython3() { cat >/dev/null; [[ "${AUTH_FAIL:-0}" != 1 ]]; }\nenable_service() { systemctl enable "$1" && systemctl restart "$1"; }\n')
@@ -316,7 +316,7 @@ class TelegramPromptTests(PromptSandbox):
     def test_auth_failure_preserves_previous_credentials(self):
         self.settings.write_text("BOT_TOKEN=111:OldSecret\nCHAT_ID=555\n")
         before = self.settings.read_bytes()
-        self.env.update(AUTOVPN_TELEGRAM_RECONFIGURE="1", AUTH_FAIL="1")
+        self.env.update(DDFTWB_TELEGRAM_RECONFIGURE="1", AUTH_FAIL="1")
         result = self.install(self.token + "\n777\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.settings.read_bytes(), before)
@@ -324,17 +324,17 @@ class TelegramPromptTests(PromptSandbox):
     def test_restart_failure_restores_previous_credentials_and_state(self):
         self.settings.write_text("BOT_TOKEN=111:OldSecret\nCHAT_ID=555\n")
         before = self.settings.read_bytes()
-        self.env.update(AUTOVPN_TELEGRAM_RECONFIGURE="1", LIFECYCLE_FAIL_UNIT="autovpn-telegram")
+        self.env.update(DDFTWB_TELEGRAM_RECONFIGURE="1", LIFECYCLE_FAIL_UNIT="ddftwb-telegram")
         result = self.install(self.token + "\n777\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.settings.read_bytes(), before)
-        self.assertFalse(json.loads(self.state.read_text()).get("autovpn-telegram", {}).get("active", False))
+        self.assertFalse(json.loads(self.state.read_text()).get("ddftwb-telegram", {}).get("active", False))
 
     def test_empty_token_skips_without_starting_service(self):
         result = self.install("")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.settings.exists())
-        self.assertFalse(json.loads(self.state.read_text()).get("autovpn-telegram", {}).get("active", False))
+        self.assertFalse(json.loads(self.state.read_text()).get("ddftwb-telegram", {}).get("active", False))
 
 
 class WebUIPromptTests(PromptSandbox):

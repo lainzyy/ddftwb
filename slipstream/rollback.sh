@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - slipstream/rollback.sh
+#  ddftwb - slipstream/rollback.sh
 #  One-command rollback: Slipstream off, its branch removed
 #  from the DNS router. The old SlowDNS tunnel and DNS Boost
 #  keep working exactly as before.
@@ -15,10 +15,10 @@
 #  is a single installer run (install/slipstream.sh is
 #  idempotent).
 #
-#  Run: bash /etc/autoscriptvpn/slipstream/rollback.sh
+#  Run: bash /etc/ddftwb/slipstream/rollback.sh
 # ==========================================================
 set -u
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
@@ -56,4 +56,4 @@ if systemctl is-active --quiet dns-router 2>/dev/null &&
 else
     echo "WARNING: dns-router is not active, or its unit still contains --slip-domain — check 'systemctl status dns-router'."
 fi
-echo "Slipstream is off. Re-install any time with: bash /etc/autoscriptvpn/install/slipstream.sh"
+echo "Slipstream is off. Re-install any time with: bash /etc/ddftwb/install/slipstream.sh"

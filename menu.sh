@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - menu.sh
+#  ddftwb - menu.sh
 #  Main menu. Same layout as AutoscriptXRAY (System Info,
 #  Bandwidth, User Stats, Service, Main Menu) with real
 #  online-user counts — see lib.sh for how each protocol is
@@ -11,14 +11,14 @@
 # ==========================================================
 
 # ---------- theme + library ----------
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
 # Real installed version (was a static "V2.0"); theme.sh reads it from VERSION.
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -150,7 +150,7 @@ ONLINE=$((ONLINE_SSH + ONLINE_XRAY + ONLINE_WG + ONLINE_OVPN))
 # ---------- init ----------
 clear
 echo -ne "${MAGENTA}"
-printf "Loading AutoVPN-Pro" | type_text
+printf "Loading ddftwb" | type_text
 echo -e "${NC}"
 loading "Loading System Modules"
 loading "Checking Services"
@@ -288,7 +288,7 @@ case $menu in
     6) run_submenu m-wg ;;
     7) run_submenu m-zivpn ;;
     8) run_submenu tools-menu ;;
-    9) run_tool /etc/autoscriptvpn/tools/running.sh ;;
+    9) run_tool /etc/ddftwb/tools/running.sh ;;
     10)
         sync
         echo 3 >/proc/sys/vm/drop_caches 2>/dev/null
@@ -297,7 +297,7 @@ case $menu in
         exec "$0"
         ;;
     11) reboot ;;
-    12) bash /etc/autoscriptvpn/uninstall.sh ;;
+    12) bash /etc/ddftwb/uninstall.sh ;;
     13)
         systemctl status udp-custom --no-pager
         echo ""
@@ -305,9 +305,9 @@ case $menu in
         exec "$0"
         ;;
     14) run_submenu m-openvpn ;;
-    15) run_tool /etc/autoscriptvpn/tools/slowdns-info.sh ;;
-    16) run_tool /etc/autoscriptvpn/tools/online.sh ;;
-    17) run_tool /etc/autoscriptvpn/tools/usage.sh ;;
+    15) run_tool /etc/ddftwb/tools/slowdns-info.sh ;;
+    16) run_tool /etc/ddftwb/tools/online.sh ;;
+    17) run_tool /etc/ddftwb/tools/usage.sh ;;
     18) run_submenu m-hysteria ;;
     19) run_submenu m-anytls ;;
     20) run_submenu m-juicity ;;
@@ -317,7 +317,7 @@ case $menu in
     24) run_submenu m-dnsboost ;;
     25) run_submenu m-reality ;;
     26) run_submenu m-slipstream ;;
-    27) run_tool /etc/autoscriptvpn/tools/services.sh ;;
+    27) run_tool /etc/ddftwb/tools/services.sh ;;
     28) run_submenu m-hysteria1 ;;
     29) run_submenu m-dnstt ;;
     x) exit 0 ;;

@@ -2,8 +2,8 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - AnyTLS menu (same layout as the Hysteria2 menu).
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+# ddftwb - AnyTLS menu (same layout as the Hysteria2 menu).
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
@@ -11,14 +11,14 @@ for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
 done
 # v2.48: pause() lives in lib.sh, not theme.sh — without this the
 # "Check Log" option called an undefined function.
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
     }
 done
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/anytls ]] && DIR=/etc/autoscriptvpn/anytls
+[[ -d /etc/ddftwb/anytls ]] && DIR=/etc/ddftwb/anytls
 
 ANYTLS=$(systemctl is-active sing-box 2>/dev/null)
 if [[ "$ANYTLS" == "active" ]]; then ANYTLS="${GREEN}ONLINE${NC}"; else ANYTLS="${RED}OFFLINE${NC}"; fi

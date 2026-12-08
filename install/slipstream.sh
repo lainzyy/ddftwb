@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/slipstream.sh
+#  ddftwb - install/slipstream.sh
 #  Installs Slipstream (Mygod/slipstream-rust): a QUIC-over-DNS
 #  tunnel, ~5x faster than classic DNSTT per the upstream
 #  benchmarks. It is a THIRD DNS tunnel next to the two DNSTT
@@ -64,7 +64,7 @@ command -v jq >/dev/null 2>&1 || {
     exit 1
 }
 ROUTER_SRC=""
-for _r in /etc/autoscriptvpn/dnsboost/dns-router.py "$SCRIPT_DIR/dnsboost/dns-router.py"; do
+for _r in /etc/ddftwb/dnsboost/dns-router.py "$SCRIPT_DIR/dnsboost/dns-router.py"; do
     [[ -f "$_r" ]] && {
         ROUTER_SRC="$_r"
         break
@@ -295,7 +295,7 @@ chmod 644 /etc/systemd/system/slipstream.service || exit 1
 # *.slip.<base> queries reach the new server. The old and new
 # branches are untouched.
 # CRITICAL: the router binary the service runs lives in
-# /usr/local/bin/, NOT in /etc/autoscriptvpn/. The new args only
+# /usr/local/bin/, NOT in /etc/ddftwb/. The new args only
 # work with the Slipstream-aware dns-router.py, so copy it first —
 # otherwise the router crash-loops on "unrecognized arguments"
 # and ALL DNS tunnels go down (this happened on the first v2.37

@@ -1,6 +1,6 @@
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - dnsboost/dns-router.py
+#  ddftwb - dnsboost/dns-router.py
 #  DNS Boost router: one UDP 53 front door, four DNS tunnels.
 #
 #  The iptables REDIRECT sends every UDP 53 packet to :5300.
@@ -220,7 +220,7 @@ def parse_hostport(text):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="AutoVPN-Pro DNS Boost router")
+    parser = argparse.ArgumentParser(description="ddftwb DNS Boost router")
     parser.add_argument("--old-domain", required=True,
                         help="Old SlowDNS NS domain, e.g. dns.example.com")
     parser.add_argument("--new-domain", required=True,

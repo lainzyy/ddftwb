@@ -2,12 +2,12 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - tools/speedtest.sh — VPS speed test.
+# ddftwb - tools/speedtest.sh — VPS speed test.
 # No arguments; prints the speedtest-cli simple format:
 #   Ping: X ms / Download: Y Mbit/s / Upload: Z Mbit/s
 # (the web UI flashes that output, so the format is kept even
 # when the Ookla binary is the one installed).
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break

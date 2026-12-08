@@ -25,13 +25,13 @@ case "$action:$proto" in
         exit 1
         ;;
 esac
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh "$SCRIPT_DIR/../theme.sh"; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh "$SCRIPT_DIR/../theme.sh"; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh "$SCRIPT_DIR/../lib.sh"; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh "$SCRIPT_DIR/../lib.sh"; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -45,9 +45,9 @@ args=("$action" "$proto")
 case "$action" in
     create)
         read -rp "Username       : " user || exit 1
-        read -rsp "Password (empty = generate one): " AUTOVPN_SINGBOX_PASSWORD || exit 1
+        read -rsp "Password (empty = generate one): " DDFTWB_SINGBOX_PASSWORD || exit 1
         echo ""
-        export AUTOVPN_SINGBOX_PASSWORD
+        export DDFTWB_SINGBOX_PASSWORD
         read -rp "Expiry (days, 0 = unlimited): " days || exit 1
         args+=("$user" "$days")
         ;;
@@ -102,6 +102,6 @@ case "$action" in
         ;;
 esac
 python3 "$BACKEND" "${args[@]}" || exit 1
-unset AUTOVPN_SINGBOX_PASSWORD
+unset DDFTWB_SINGBOX_PASSWORD
 pause
 exec "m-$proto"

@@ -2,17 +2,17 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - udp/renew-zivpn.sh — renew a ZiVPN user by days.
+# ddftwb - udp/renew-zivpn.sh — renew a ZiVPN user by days.
 DB="/etc/zivpn/users.db"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/udp ]] && DIR=/etc/autoscriptvpn/udp
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+[[ -d /etc/ddftwb/udp ]] && DIR=/etc/ddftwb/udp
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -94,7 +94,7 @@ if ! user_record "$user" "zivpn" "" "$new_exp" "${gb:-0}" "${conn:-0}"; then
     fi
     exit 1
 fi
-if ! bash /etc/autoscriptvpn/udp/rebuild-config.sh 2>/dev/null &&
+if ! bash /etc/ddftwb/udp/rebuild-config.sh 2>/dev/null &&
     ! bash "$DIR/rebuild-config.sh" 2>/dev/null; then
     theme_err "The expiry was saved, but the ZiVPN config rebuild failed."
     theme_err "Run Rebuild Config from the ZiVPN menu before using this account."

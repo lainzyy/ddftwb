@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026//ddftwb
-# AutoVPN-Pro - juicity/rebuild-config.sh — rebuilds
+# ddftwb - juicity/rebuild-config.sh — rebuilds
 # /etc/juicity/server.json from /etc/juicity/users.db
 # (lines: "username uuid password expiry") and restarts the
 # service. The TLS certificate is the Let's Encrypt cert at

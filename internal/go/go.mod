@@ -1,4 +1,4 @@
 // 2026//ddftwb
-module autovpn-pro
+module ddftwb
 
 go 1.27.4

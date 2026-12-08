@@ -4,7 +4,7 @@
 # shellcheck disable=SC1090,SC1091
 # Shared transactional gateway/certificate entry point.
 set -u
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break

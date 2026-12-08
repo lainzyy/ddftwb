@@ -30,7 +30,7 @@ class ProtocolMenuTests(LifecycleSandbox):
         super().setUp()
         self.calls = self.work / "calls"
         self.env.update(MENU_CALLS=str(self.calls), MENU_RESTART_RC="0", MENU_ACTIVE_RC="0")
-        installed = self.system / "etc/autoscriptvpn"
+        installed = self.system / "etc/ddftwb"
         installed.mkdir(parents=True)
         (installed / "theme.sh").write_text(
             'theme_banner() { :; }; theme_section() { :; }; theme_end() { :; };\n'

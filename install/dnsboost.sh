@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/dnsboost.sh
+#  ddftwb - install/dnsboost.sh
 #  Installs DNS Boost: parallel DNSTT tunnels + V2Ray inside
 #  the DNS tunnel, for users whose SIM leaves only UDP 53 open.
 #
@@ -57,7 +57,7 @@ if [[ ! -f /etc/systemd/system/slowdns.service ]] && ! ss -uln 2>/dev/null | gre
     exit 1
 fi
 ROUTER_SRC=""
-for _r in /etc/autoscriptvpn/dnsboost/dns-router.py "$SCRIPT_DIR/dnsboost/dns-router.py"; do
+for _r in /etc/ddftwb/dnsboost/dns-router.py "$SCRIPT_DIR/dnsboost/dns-router.py"; do
     [[ -f "$_r" ]] && {
         ROUTER_SRC="$_r"
         break

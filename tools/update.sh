@@ -6,7 +6,7 @@
 # package transactions, ACME state and live firewall changes are not rolled back.
 set -u
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh "$SELF_DIR/../theme.sh"; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh "$SELF_DIR/../theme.sh"; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
@@ -16,14 +16,14 @@ done
     echo "Run as root." >&2
     exit 1
 }
-[[ -d /etc/autoscriptvpn ]] || {
-    echo "AutoVPN-Pro is not installed." >&2
+[[ -d /etc/ddftwb ]] || {
+    echo "ddftwb is not installed." >&2
     exit 1
 }
 # Bootstrap the same inherited lock on versions predating transaction.sh.
 # Keep this descriptor across the re-exec into the downloaded updater.
-LOCK_FILE="${AUTOVPN_INSTALL_LOCK_FILE:-/run/lock/autovpn-install.lock}"
-if [[ "${AUTOVPN_INSTALL_LOCK_HELD:-0}" != 1 || ! -e /proc/$$/fd/9 || ! "$LOCK_FILE" -ef /proc/$$/fd/9 ]]; then
+LOCK_FILE="${DDFTWB_INSTALL_LOCK_FILE:-/run/lock/ddftwb-install.lock}"
+if [[ "${DDFTWB_INSTALL_LOCK_HELD:-0}" != 1 || ! -e /proc/$$/fd/9 || ! "$LOCK_FILE" -ef /proc/$$/fd/9 ]]; then
     command -v flock >/dev/null 2>&1 || {
         echo "flock (util-linux) is required." >&2
         exit 1
@@ -34,10 +34,10 @@ if [[ "${AUTOVPN_INSTALL_LOCK_HELD:-0}" != 1 || ! -e /proc/$$/fd/9 || ! "$LOCK_F
         echo "Another install, update or uninstall is running." >&2
         exit 1
     }
-    export AUTOVPN_INSTALL_LOCK_HELD=1
+    export DDFTWB_INSTALL_LOCK_HELD=1
 fi
-REPO="https://github.com/PacketBreaker/AutoVPN-Pro.git"
-STAGE="${AUTOVPN_UPDATE_STAGE:-}"
+REPO="https://github.com/lainzyy/ddftwb.git"
+STAGE="${DDFTWB_UPDATE_STAGE:-}"
 if [[ -z "$STAGE" ]]; then
     STAGE=$(mktemp -d) || exit 1
     trap 'rm -rf -- "$STAGE"' EXIT
@@ -46,7 +46,7 @@ if [[ -z "$STAGE" ]]; then
         exit 1
     fi
     [[ -s "$STAGE/source/tools/update.sh" ]] || exit 1
-    export AUTOVPN_UPDATE_STAGE="$STAGE"
+    export DDFTWB_UPDATE_STAGE="$STAGE"
     # The downloaded script stays outside the live tree for its entire run.
     exec bash "$STAGE/source/tools/update.sh"
     exit 1
@@ -60,14 +60,14 @@ trap 'rm -rf -- "$STAGE"' EXIT
 TMP="$STAGE/source"
 SCRIPT_DIR="$TMP"
 source "$TMP/install/common.sh" || exit 1
-CUR=$(cat /etc/autoscriptvpn/VERSION 2>/dev/null || echo unknown)
+CUR=$(cat /etc/ddftwb/VERSION 2>/dev/null || echo unknown)
 NEW=$(cat "$TMP/VERSION") || exit 1
 [[ -n "$NEW" ]] || {
     err "Downloaded VERSION is empty."
     exit 1
 }
 [[ ! -t 1 ]] || clear
-theme_banner "UPDATE AUTOVPN-PRO"
+theme_banner "UPDATE DDFTWB"
 echo "Current version: $CUR | Downloaded version: $NEW"
 echo "The current branch is applied even when the version number is unchanged."
 if ! read -rp "Apply this update? Type YES to confirm: " confirm || [[ "$confirm" != YES ]]; then
@@ -77,16 +77,16 @@ fi
 
 # Snapshot only managed paths; never restore account DBs from stale copies.
 # Keep the private path and service manifests for manual disaster recovery.
-UNITS="xray nginx haproxy dropbear dropbear-ws stunnel-ws ws-dropbear ws-stunnel stunnel4 udp-custom udpgw wg-quick@wg0 openvpn-server@server zivpn slowdns slowdns2 slowdns-xray dns-router slipstream autovpn-webui autovpn-telegram hysteria-server hysteria1-server sing-box juicity-server mita mita-start strongswan-starter"
-PATHS=(/etc/autoscriptvpn
+UNITS="xray nginx haproxy dropbear dropbear-ws stunnel-ws ws-dropbear ws-stunnel stunnel4 udp-custom udpgw wg-quick@wg0 openvpn-server@server zivpn slowdns slowdns2 slowdns-xray dns-router slipstream ddftwb-webui ddftwb-telegram hysteria-server hysteria1-server sing-box juicity-server mita mita-start strongswan-starter"
+PATHS=(/etc/ddftwb
     /usr/local/bin/dropbearws /usr/local/bin/stunnelws
     /usr/local/bin/ws-dropbear.py /usr/local/bin/ws-stunnel.py
-    /usr/local/bin/dns-router.py /usr/local/sbin/autovpn-udp-gate
+    /usr/local/bin/dns-router.py /usr/local/sbin/ddftwb-udp-gate
     /etc/systemd/system/dropbear-ws.service /etc/systemd/system/stunnel-ws.service
     /etc/systemd/system/ws-dropbear.service /etc/systemd/system/ws-stunnel.service
     /etc/systemd/system/udp-custom.service /etc/stunnel/stunnel.conf
-    /etc/systemd/system/mita-start.service /etc/systemd/system/mita.service.d/autovpn-start.conf
-    /usr/local/sbin/autovpn-mieru-start
+    /etc/systemd/system/mita-start.service /etc/systemd/system/mita.service.d/ddftwb-start.conf
+    /usr/local/sbin/ddftwb-mieru-start
     /etc/haproxy/haproxy.cfg /etc/haproxy/vpn.pem /etc/haproxy/backend-ca.pem
     /etc/nginx/conf.d /etc/xray/config.json /etc/xray/domain
     /etc/xray/cert.crt /etc/xray/private.key
@@ -102,7 +102,7 @@ done
 for t in backup.sh speedtest.sh domain.sh running.sh list-users.sh online.sh; do PATHS+=("/usr/bin/$t"); done
 # installer_begin records its private snapshot under this root; exported
 # so install/common.sh reads the same value when invoked from here.
-export AUTOVPN_INSTALL_BACKUP_ROOT=/root/autovpn-update-backups
+export DDFTWB_INSTALL_BACKUP_ROOT=/root/ddftwb-update-backups
 installer_begin "$UNITS" "${PATHS[@]}" || exit 1
 _INSTALL_KEEP_BACKUP=1
 _INSTALL_CLEANUP_PATHS+=("$STAGE")
@@ -113,7 +113,7 @@ install_menu_links || exit 1
 
 # Build both transports before replacing either binary.
 if [[ -f /usr/local/bin/stunnelws || -f /usr/local/bin/dropbearws ]]; then
-    _ws_stage=$(mktemp -d /usr/local/bin/.autovpn-ws.XXXXXX) || exit 1
+    _ws_stage=$(mktemp -d /usr/local/bin/.ddftwb-ws.XXXXXX) || exit 1
     _INSTALL_CLEANUP_PATHS+=("$_ws_stage")
     if ! ensure_go || ! (cd "$TMP/internal/go" && CGO_ENABLED=0 go build -buildvcs=false -o "$_ws_stage/dropbearws" ./dropbear-ws &&
         CGO_ENABLED=0 go build -buildvcs=false -o "$_ws_stage/stunnelws" ./stunnel-ws); then
@@ -132,7 +132,7 @@ for _python in ws-dropbear.py ws-stunnel.py; do
     fi
 done
 if [[ -f /etc/systemd/system/udp-custom.service ]]; then
-    install_binary "$TMP/tools/udp-gate.sh" /usr/local/sbin/autovpn-udp-gate || exit 1
+    install_binary "$TMP/tools/udp-gate.sh" /usr/local/sbin/ddftwb-udp-gate || exit 1
     install -m 644 "$TMP/sshws/udp-custom.service" /etc/systemd/system/ || exit 1
 fi
 if [[ -f /etc/stunnel/stunnel.conf ]]; then
@@ -260,8 +260,8 @@ done
 # Install missing optional protocols explicitly from their setup/menu action.
 # Updating running services must not silently provision new protocols or reset
 # a deliberately incomplete/disabled installation.
-install -m 644 "$TMP/VERSION" /etc/autoscriptvpn/.VERSION.new &&
-    mv -f /etc/autoscriptvpn/.VERSION.new /etc/autoscriptvpn/VERSION || exit 1
+install -m 644 "$TMP/VERSION" /etc/ddftwb/.VERSION.new &&
+    mv -f /etc/ddftwb/.VERSION.new /etc/ddftwb/VERSION || exit 1
 ok "Updated $CUR -> $NEW. Managed services passed startup checks."
 echo "Private recovery snapshot: $BACKUP"
 echo "Account DBs were retained. The source checkout was left unchanged."

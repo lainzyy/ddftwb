@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/wg.sh
+#  ddftwb - install/wg.sh
 #  Installs WireGuard + initial wg0 configuration.
 #  Same method as the AutoscriptXRAY base (apt packages,
 #  10.66.66.1/24, port 51820).
@@ -23,7 +23,7 @@ if ! command -v wg >/dev/null 2>&1; then
     detect_os
     if [[ "$OS_ID" == "debian" && "$OS_CODENAME" == "buster" ]]; then
         warn "Debian 10: installing WireGuard from buster-backports..."
-        echo "deb http://archive.debian.org/debian buster-backports main" >/etc/apt/sources.list.d/autovpn-backports.list
+        echo "deb http://archive.debian.org/debian buster-backports main" >/etc/apt/sources.list.d/ddftwb-backports.list
         run_with_progress "Updating package lists" apt update -y || true
         run_with_progress "Installing WireGuard (backports)" apt install -y -t buster-backports wireguard wireguard-tools "linux-headers-$(uname -r)" || true
     fi

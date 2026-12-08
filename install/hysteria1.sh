@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/hysteria1.sh
+#  ddftwb - install/hysteria1.sh
 #  Installs Hysteria 1 (QUIC/UDP proxy, apernet/hysteria v1.3.5)
 #  on UDP port 2005, with Salamander obfuscation.
 #

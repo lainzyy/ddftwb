@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/stunnel.sh
+#  ddftwb - install/stunnel.sh
 #  Installs real stunnel for raw SSH over TLS on port 443.
 #
 #  Why this exists: tunnel apps have two ways to do SSH over
@@ -44,7 +44,7 @@ mkdir -p /etc/vpn || exit 1
 mkdir -p /etc/stunnel || exit 1
 cat >/etc/stunnel/stunnel.conf <<EOF || exit 1
 # 2026//ddftwb
-# AutoVPN-Pro stunnel: raw SSH over TLS (Direct SNI / SSL+SSH apps).
+# ddftwb stunnel: raw SSH over TLS (Direct SNI / SSL+SSH apps).
 # Listens on loopback only; HAProxy owns the public port 443.
 # Permit TLS 1.2 and newer; sslVersion would lock an exact version.
 cert = /etc/xray/cert.crt

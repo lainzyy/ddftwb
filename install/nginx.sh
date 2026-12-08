@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/nginx.sh
+#  ddftwb - install/nginx.sh
 #  Installs Nginx as the reverse proxy (same method as the
 #  AutoscriptXRAY base). Installs the main config and leaves
 #  the Xray site to install/xray.sh.
@@ -46,7 +46,7 @@ verify_copyright /etc/nginx/nginx.conf
 if [[ ! -s /etc/nginx/conf.d/xray.conf ]]; then
     cat >/etc/nginx/conf.d/default.conf <<'EOF' || exit 1
 # 2026//ddftwb
-# AutoVPN-Pro minimal port-80 site: serves only the ACME HTTP-01 challenge.
+# ddftwb minimal port-80 site: serves only the ACME HTTP-01 challenge.
 server {
     listen 80 default_server;
     listen [::]:80 default_server;

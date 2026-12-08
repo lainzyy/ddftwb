@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - tools/usage-collect.sh
+#  ddftwb - tools/usage-collect.sh
 #  Collects per-user traffic every 5 minutes (cron) and
 #  accumulates it into /etc/vpn/usage/<user>.json:
 #    {"username": "...", "used_bytes": N, "updated": "...",

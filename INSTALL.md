@@ -1,5 +1,5 @@
 <!-- 2026//ddftwb -->
-# AutoVPN-Pro — Installation Guide
+# ddftwb — Installation Guide
 
 Complete installation guide for a fresh VPS. Read it once before you start.
 
@@ -55,8 +55,8 @@ Everything here is cheaper to fix before the install than after it.
 apt update -y && apt upgrade -y
 apt install git curl screen sudo -y
 
-git clone https://github.com/PacketBreaker/AutoVPN-Pro.git
-cd AutoVPN-Pro
+git clone https://github.com/lainzyy/ddftwb.git
+cd ddftwb
 
 chmod +x setup.sh
 screen -S setup ./setup.sh
@@ -136,7 +136,7 @@ Example: `vpn.example.com` → `203.0.113.10`.
 - The Let's Encrypt certificate is issued for this domain automatically
   (webroot method, through Nginx). If the certificate fails, check that
   the domain really resolves to the VPS (`ping vpn.example.com`) and
-  run `bash /etc/autoscriptvpn/tools/cert-renew.sh`.
+  run `bash /etc/ddftwb/tools/cert-renew.sh`.
 - To change the domain later: menu → Tools → Change XRAY Domain
   (this also re-issues the certificate).
   CLI, Web UI and Telegram use the same locked domain tool. On reported
@@ -219,12 +219,12 @@ NS subdomain, for example `v2dns.example.com`.
    style as the V2Ray accounts — copy it into Hiddify with + >
    Clipboard, or import the saved file
    `/root/accounts/dnsboost-hiddify.json` with + > File. A template
-   is at `/etc/autoscriptvpn/dnsboost/client-config-sample.json`.
+   is at `/etc/ddftwb/dnsboost/client-config-sample.json`.
 6. The speed gain is **not tested live yet** — test it from a phone
    before promising a number. Menu 24 (DNS BOOST) shows the tunnel
    status, the client config and the query counters. To go back to the
    old tunnel only: menu 24 → Rollback, or run
-   `bash /etc/autoscriptvpn/dnsboost/rollback.sh`.
+   `bash /etc/ddftwb/dnsboost/rollback.sh`.
 
 ## 4. Web UI — first login and password change
 
@@ -243,14 +243,14 @@ The Web UI is installed at `https://<your-domain>/panel/`
    panel is unreachable, the manual fallback is: generate a hash with
    `python3 -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('NEW-PASSWORD'))"`,
    put it in `/etc/vpn/webui.conf` as `WEBUI_PASS_HASH=<hash>`, then
-   `systemctl restart autovpn-webui`.)
+   `systemctl restart ddftwb-webui`.)
 4. The panel controls everything the menu does: users (create / delete /
    renew / edit UUID), SSH limits, services (start / stop / restart /
    enable / disable), online users, usage monitoring (GB limit / used /
    remaining per client, with GB-limit mode), and tools (ports,
    certificate, speed test, banner, Telegram settings, domain, backup).
 5. If the panel shows an error page, check:
-   `systemctl status autovpn-webui` and `journalctl -u autovpn-webui -n 50`.
+   `systemctl status ddftwb-webui` and `journalctl -u ddftwb-webui -n 50`.
 
 ## 5. Telegram bot setup
 
@@ -264,7 +264,7 @@ The Web UI is installed at `https://<your-domain>/panel/`
    menu → `8` (TOOLS) → `9` (Telegram Settings). It prompts for the
    token and chat ID, saves them, enables and starts the bot, and
    verifies it is ACTIVE. (Editing `/etc/vpn/telegram.conf` by hand
-   and running `systemctl restart autovpn-telegram` still works.)
+   and running `systemctl restart ddftwb-telegram` still works.)
 4. **Open the bot in Telegram and press `/start`.** This is required:
    until you do, Telegram answers "chat not found" and no notification
    or button can reach you. `/start` is the only command — everything
@@ -272,7 +272,7 @@ The Web UI is installed at `https://<your-domain>/panel/`
    destructive actions, multi-step create-user flows).
 5. The bot only answers the configured chat ID. Messages from any other
    chat are ignored.
-6. If the bot does not answer: `systemctl status autovpn-telegram`,
+6. If the bot does not answer: `systemctl status ddftwb-telegram`,
    then check the token and chat ID in `/etc/vpn/telegram.conf`.
 
 ## 6. First users
@@ -317,9 +317,9 @@ SNI. Work through section 10 in that order before changing any config.
 
 ### Updating to the latest version
 
-From the main menu: **Tools (8) → Update AutoVPN-Pro (10)**.
+From the main menu: **Tools (8) → Update ddftwb (10)**.
 It downloads the current main branch to a private temporary directory and
-backs up managed files under `/root/autovpn-update-backups/.module-install.*`.
+backs up managed files under `/root/ddftwb-update-backups/.module-install.*`.
 Scripts, SSH transports, gateway listeners and certificate deployment hooks
 are refreshed; account DBs are retained. Changes apply even when VERSION
 is unchanged. VERSION is published only after the update's service checks.
@@ -330,7 +330,7 @@ Reported failures restore the managed files and previous service states.
 The retained private snapshot has a `paths` manifest mapping numbered
 entries to original paths and a `services` manifest of prior active/enabled
 states. Missing numbered entries mean the original path did not exist.
-Do not copy the whole snapshot into `/etc/autoscriptvpn`, and do not restore
+Do not copy the whole snapshot into `/etc/ddftwb`, and do not restore
 old account DBs over newer account changes. Package-manager, external ACME
 and live firewall effects are not reversed. See [AUDIT.md](AUDIT.md).
 
@@ -338,7 +338,7 @@ If the server is on an older version that does not have the Update
 command yet, bootstrap it with one command (no reinstall needed):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/PacketBreaker/AutoVPN-Pro/main/tools/update.sh -o /etc/autoscriptvpn/tools/update.sh && chmod +x /etc/autoscriptvpn/tools/update.sh && bash /etc/autoscriptvpn/tools/update.sh
+curl -fsSL https://raw.githubusercontent.com/lainzyy/ddftwb/main/tools/update.sh -o /etc/ddftwb/tools/update.sh && chmod +x /etc/ddftwb/tools/update.sh && bash /etc/ddftwb/tools/update.sh
 ```
 
 This downloads the latest updater and runs it; after that, the
@@ -687,7 +687,7 @@ use the saved DNS automatically.
 
 ### Torrent Support toggle (Tools → `12`)
 Enable or disable torrent downloading. When disabled, iptables rules
-(tagged `autovpn-torrent-block`) block the BitTorrent ports
+(tagged `ddftwb-torrent-block`) block the BitTorrent ports
 6881–6889 and the BitTorrent handshake for VPN clients. The setting
 is saved in `/etc/vpn/torrent.conf` and survives reboot. Note: this
 is best-effort filtering — encrypted/obfuscated torrent traffic
@@ -715,12 +715,12 @@ The ISP lookup tries five free APIs with short timeouts and caches the
 answer for 7 days. `(unknown)` means all five failed or were
 rate-limited (or the VPS has no outgoing internet). It clears itself
 on the next lookup after the cache expires. Delete the cache to retry
-immediately: `rm -f /etc/autoscriptvpn/cache/isp`.
+immediately: `rm -f /etc/ddftwb/cache/isp`.
 
 ### Certificate failed to issue
 - The domain must resolve to the VPS IP (`ping <domain>`).
 - Port 80 must be free for Nginx (`ss -tlnp | grep ':80'`).
-- Retry: `bash /etc/autoscriptvpn/tools/cert-renew.sh`.
+- Retry: `bash /etc/ddftwb/tools/cert-renew.sh`.
 - The certificate is issued with the Let's Encrypt CA and the webroot
   method. The old `--standalone` method fails when Nginx owns port 80.
 
@@ -737,7 +737,7 @@ config error (check with `nginx -t` / `xray -test -config
 The installed tool scripts lost their executable bit (repo checkouts
 do this). Fix it:
 ```bash
-chmod 755 /etc/autoscriptvpn/tools/*.sh /etc/autoscriptvpn/*/*.sh
+chmod 755 /etc/ddftwb/tools/*.sh /etc/ddftwb/*/*.sh
 ```
 
 ### Telegram notifications say "chat not found"
@@ -759,15 +759,15 @@ Open the bot in Telegram and press `/start` (see section 5, step 4).
 - The second DNSTT public key is in `/etc/vpn/dnstt2.pub`.
 - Router counters (queries per tunnel): `cat /run/dns-router-stats.json`.
 - If the new tunnel breaks the old one, roll back to the old tunnel
-  only: `bash /etc/autoscriptvpn/dnsboost/rollback.sh` — the old
+  only: `bash /etc/ddftwb/dnsboost/rollback.sh` — the old
   SlowDNS path is then exactly as it was before v2.34.
 
 ### HAProxy fails to start
 Validate the config: `haproxy -c -f /etc/haproxy/haproxy.cfg`.
 If it reports "incompatible tcp backend", a backend used by the HTTP
 frontend is missing `mode http` — regenerate it:
-`bash /etc/autoscriptvpn/tools/haproxy.sh regen`.
-To give ports 80/443 back to Nginx: `bash /etc/autoscriptvpn/tools/haproxy.sh disable`.
+`bash /etc/ddftwb/tools/haproxy.sh regen`.
+To give ports 80/443 back to Nginx: `bash /etc/ddftwb/tools/haproxy.sh disable`.
 
 ### WS, WSS and TLS SNI
 
@@ -819,15 +819,15 @@ Oracle Ampere ARM64.
 
 ### Usage shows 0.00 GB for everyone
 Usage is collected every 5 minutes by cron
-(`/etc/cron.d/autovpn-usage`). Wait 5 minutes after creating a user,
+(`/etc/cron.d/ddftwb-usage`). Wait 5 minutes after creating a user,
 or run the collector once by hand:
-`bash /etc/autoscriptvpn/tools/usage-collect.sh`
+`bash /etc/ddftwb/tools/usage-collect.sh`
 and check `/etc/vpn/usage/*.json`. Xray usage needs the statistics API
 inbound (port 10085) — check that `xray` is active.
 
 ### I want to remove everything
 ```bash
-bash /etc/autoscriptvpn/uninstall.sh
+bash /etc/ddftwb/uninstall.sh
 ```
 It confirms full removal and separately offers to delete the source folder.
 The shared installer lock prevents overlap with setup/update. It stops managed

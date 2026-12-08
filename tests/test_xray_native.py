@@ -20,7 +20,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 IDENT = "01234567-89ab-4cde-8fab-0123456789ab"
-MARKER = b"autovpn-xray-loopback-ok"
+MARKER = b"ddftwb-xray-loopback-ok"
 
 
 class Handler(BaseHTTPRequestHandler):

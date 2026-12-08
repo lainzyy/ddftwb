@@ -2,14 +2,14 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - anytls/list-anytls.sh — list AnyTLS users.
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+# ddftwb - anytls/list-anytls.sh — list AnyTLS users.
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -18,7 +18,7 @@ done
 
 # List active and parked accounts through the same lock as account writes.
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for _manager in /etc/autoscriptvpn/tools/singbox-users.sh "$DIR/../tools/singbox-users.sh"; do
+for _manager in /etc/ddftwb/tools/singbox-users.sh "$DIR/../tools/singbox-users.sh"; do
     if [[ -f "$_manager" ]]; then
         bash "$_manager" --interactive list anytls
         exit $?

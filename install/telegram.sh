@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/telegram.sh
+#  ddftwb - install/telegram.sh
 #  Installs the Telegram bot (standard library only — no pip
 #  packages). Asks for the bot token and chat ID and stores
 #  them in /etc/vpn/telegram.conf (600). The bot only answers
@@ -12,17 +12,17 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
-installer_begin "autovpn-telegram" \
-    /etc/autoscriptvpn/webui/telegram_bot.py \
+installer_begin "ddftwb-telegram" \
+    /etc/ddftwb/webui/telegram_bot.py \
     /etc/vpn/telegram.conf \
-    /etc/systemd/system/autovpn-telegram.service || exit 1
+    /etc/systemd/system/ddftwb-telegram.service || exit 1
 
 step "Installing the Telegram bot..."
-mkdir -p /etc/autoscriptvpn/webui /etc/vpn || exit 1
-if [[ "$SCRIPT_DIR/webui/telegram_bot.py" != /etc/autoscriptvpn/webui/telegram_bot.py ]]; then
-    cp -p "$SCRIPT_DIR/webui/telegram_bot.py" /etc/autoscriptvpn/webui/telegram_bot.py || exit 1
+mkdir -p /etc/ddftwb/webui /etc/vpn || exit 1
+if [[ "$SCRIPT_DIR/webui/telegram_bot.py" != /etc/ddftwb/webui/telegram_bot.py ]]; then
+    cp -p "$SCRIPT_DIR/webui/telegram_bot.py" /etc/ddftwb/webui/telegram_bot.py || exit 1
 fi
-chmod 755 /etc/autoscriptvpn/webui/telegram_bot.py || exit 1
+chmod 755 /etc/ddftwb/webui/telegram_bot.py || exit 1
 
 configure_telegram
 config_rc=$?
@@ -32,10 +32,10 @@ if ((config_rc == 2)); then
 fi
 ((config_rc == 0)) || exit 1
 
-cp "$SCRIPT_DIR/webui/autovpn-telegram.service" /etc/systemd/system/autovpn-telegram.service || exit 1
-chmod 644 /etc/systemd/system/autovpn-telegram.service || exit 1
+cp "$SCRIPT_DIR/webui/ddftwb-telegram.service" /etc/systemd/system/ddftwb-telegram.service || exit 1
+chmod 644 /etc/systemd/system/ddftwb-telegram.service || exit 1
 
-enable_service autovpn-telegram || {
+enable_service ddftwb-telegram || {
     err "Telegram service failed to start."
     exit 1
 }

@@ -3,7 +3,7 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - openvpn/trial-openvpn.sh
+#  ddftwb - openvpn/trial-openvpn.sh
 #  1-day trial OpenVPN account: a short-lived client
 #  certificate + record. The daily expire-accounts sweep
 #  revokes the certificate when the record expires, like any
@@ -12,13 +12,13 @@
 #  convention as the SSH and ZiVPN trials).
 #  Telegram: @PacketBreaker
 # ==========================================================
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh ../theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -26,7 +26,7 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh;
 done
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/openvpn ]] && DIR=/etc/autoscriptvpn/openvpn
+[[ -d /etc/ddftwb/openvpn ]] && DIR=/etc/ddftwb/openvpn
 # shellcheck disable=SC1091
 source "$DIR/ovpn-lib.sh"
 

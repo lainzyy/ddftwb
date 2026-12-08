@@ -2,9 +2,9 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - udp/check-zivpn.sh — list ZiVPN members + expiry status.
+# ddftwb - udp/check-zivpn.sh — list ZiVPN members + expiry status.
 DB="/etc/zivpn/users.db"
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break

@@ -1,5 +1,5 @@
 # 2026//ddftwb
-"""Uninstall must retain NAT that cannot be attributed to AutoVPN."""
+"""Uninstall must retain NAT that cannot be attributed to ddftwb."""
 import importlib.util
 from pathlib import Path
 import shlex

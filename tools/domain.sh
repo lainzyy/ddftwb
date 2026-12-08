@@ -6,7 +6,7 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh "$SCRIPT_DIR/theme.sh"; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh "$SCRIPT_DIR/theme.sh"; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
@@ -62,7 +62,7 @@ save_main_domain "$new_domain" || exit 1
 if [[ -f /etc/vpn/anytls.conf ]]; then
     # Reject a collision before ACME changes any external state.
     install_gateway_helper || exit 1
-    python3 /etc/autoscriptvpn/tools/gateway.py domains "$new_domain" >/dev/null || exit 1
+    python3 /etc/ddftwb/tools/gateway.py domains "$new_domain" >/dev/null || exit 1
 fi
 sed -i -E "s/server_name[[:space:]]+[^;]*;/server_name $new_domain;/g" /etc/nginx/conf.d/xray.conf || exit 1
 echo "Preparing certificate deployment for $new_domain..."
@@ -81,7 +81,7 @@ installer_finish 0
 trap - EXIT HUP INT TERM
 exec 9>&-
 exec 8>&-
-unset AUTOVPN_INSTALL_LOCK_HELD AUTOVPN_GATEWAY_LOCK_HELD
+unset DDFTWB_INSTALL_LOCK_HELD DDFTWB_GATEWAY_LOCK_HELD
 if ((! no_menu)) && [[ -t 0 ]]; then
     read -n 1 -s -r -p "Press any key to continue..." || true
     echo ""

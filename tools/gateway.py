@@ -161,7 +161,7 @@ backend stunnel-raw
 {anytls_backend}"""
 
     def nginx_site(self, text, gated):
-        text = re.sub(r"    # BEGIN AUTOVPN GATEWAY\n.*?    # END AUTOVPN GATEWAY\n", "", text, flags=re.S)
+        text = re.sub(r"    # BEGIN DDFTWB GATEWAY\n.*?    # END DDFTWB GATEWAY\n", "", text, flags=re.S)
         text = re.sub(r"(?m)^    (?:proxy|grpc)_(?:read|send)_timeout[^;]*;\n", "", text)
         text = text.replace("$proxy_add_x_forwarded_for", "$remote_addr")
         parts = re.split(r"(?m)(?=^server\s*\{)", text)
@@ -211,11 +211,11 @@ backend stunnel-raw
         proxy_set_header X-Forwarded-For $remote_addr;
     }
 }""" + block[block.rfind("}")+1:]
-            managed = "    # BEGIN AUTOVPN GATEWAY\n"
+            managed = "    # BEGIN DDFTWB GATEWAY\n"
             managed += "    proxy_read_timeout 1h;\n    proxy_send_timeout 1h;\n    grpc_read_timeout 1h;\n    grpc_send_timeout 1h;\n"
             if gated:
                 managed += "    set_real_ip_from 127.0.0.1;\n    real_ip_header proxy_protocol;\n"
-            managed += "    # END AUTOVPN GATEWAY\n"
+            managed += "    # END DDFTWB GATEWAY\n"
             block = re.sub(r"(server\s*\{\n)", lambda m: m[1] + managed, block, count=1)
             parts[index] = block
         return "".join(parts)
@@ -469,9 +469,9 @@ backend stunnel-raw
             raise GatewayError("Rollback incomplete; private recovery files: " + str(recovery) + "\n" + "\n".join(errors))
 
     def execute(self, action, candidate=None):
-        lock = self.path("/run/lock/autovpn-gateway.lock")
+        lock = self.path("/run/lock/ddftwb-gateway.lock")
         lock.parent.mkdir(parents=True, exist_ok=True)
-        inherited = os.environ.get("AUTOVPN_GATEWAY_LOCK_HELD") == "1"
+        inherited = os.environ.get("DDFTWB_GATEWAY_LOCK_HELD") == "1"
         try:
             inherited = inherited and os.path.samestat(os.stat(lock), os.fstat(8))
         except OSError:

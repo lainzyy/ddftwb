@@ -2,20 +2,20 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - ikev2/add-ikev2.sh — add an IKEv2 user.
+# ddftwb - ikev2/add-ikev2.sh — add an IKEv2 user.
 # IKEv2 needs NO app: iOS, Android, Windows and macOS all
 # have a native IKEv2 client built in. The account is just
 # a username + password; the client setup is shown below.
 DB="/etc/ikev2/users.db"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/ikev2 ]] && DIR=/etc/autoscriptvpn/ikev2
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+[[ -d /etc/ddftwb/ikev2 ]] && DIR=/etc/ddftwb/ikev2
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break

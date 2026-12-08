@@ -14,7 +14,7 @@
   document.querySelectorAll('[data-theme-toggle]').forEach(button => {
     button.addEventListener('click', () => {
       const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-      document.cookie = `autovpn_theme=${theme}; path=/; max-age=31536000; SameSite=Lax`;
+      document.cookie = `ddftwb_theme=${theme}; path=/; max-age=31536000; SameSite=Lax`;
       root.dataset.theme = theme;
       updateThemeButtons();
     });
@@ -152,7 +152,7 @@
       if (form.dataset.serviceToggle !== undefined) {
         const service = form.elements.namedItem('service')?.value;
         const action = form.elements.namedItem('action')?.value;
-        message = service === 'autovpn-webui' && action === 'disable'
+        message = service === 'ddftwb-webui' && action === 'disable'
           ? 'Disable the web panel itself? It will not start again at boot. You will need SSH access to enable it.'
           : `${action === 'disable' ? 'Disable' : 'Enable'} ${service} at boot?`;
       }
@@ -164,14 +164,14 @@
       const button = event.submitter;
       if (button) { button.setAttribute('aria-busy', 'true'); button.classList.add('is-submitting'); }
       if (views.length) {
-        try { sessionStorage.setItem('autovpn_tools_return', location.hash === '#settings' ? '#settings' : '#tools'); } catch (_) { /* Optional tab memory. */ }
+        try { sessionStorage.setItem('ddftwb_tools_return', location.hash === '#settings' ? '#settings' : '#tools'); } catch (_) { /* Optional tab memory. */ }
       }
     });
   });
   if (views.length && !location.hash) {
     try {
-      const returnTab = sessionStorage.getItem('autovpn_tools_return');
-      if (returnTab) { sessionStorage.removeItem('autovpn_tools_return'); history.replaceState(null, '', returnTab); applyView(); }
+      const returnTab = sessionStorage.getItem('ddftwb_tools_return');
+      if (returnTab) { sessionStorage.removeItem('ddftwb_tools_return'); history.replaceState(null, '', returnTab); applyView(); }
     } catch (_) { /* Storage restrictions must not affect server forms. */ }
   }
 })();

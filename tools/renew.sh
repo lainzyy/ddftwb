@@ -2,12 +2,12 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - tools/renew.sh — renew any user by days.
+# ddftwb - tools/renew.sh — renew any user by days.
 # Usage: renew.sh <protocol> <username> <days>
 # Protocol: vmess|vless|trojan|ssws|reality|ssh|zivpn|wireguard|hysteria|hysteria1|anytls|juicity|mieru|tuic|ikev2|openvpn
 # Rule: new expiry = current expiry + days; if already expired
 # or unlimited, new expiry = today + days.
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -69,7 +69,7 @@ case "$proto" in
         # record-only update below when the script is missing (old
         # install without openvpn/renew-openvpn.sh).
         _ovpn_renew=""
-        for _r in /etc/autoscriptvpn/openvpn/renew-openvpn.sh ./openvpn/renew-openvpn.sh; do
+        for _r in /etc/ddftwb/openvpn/renew-openvpn.sh ./openvpn/renew-openvpn.sh; do
             [[ -f "$_r" ]] && {
                 _ovpn_renew="$_r"
                 break

@@ -1,7 +1,7 @@
-# AutoVPN-Pro - Telegram Bot service
+# ddftwb - Web UI service
 # 2026//ddftwb
 [Unit]
-Description=AutoVPN-Pro Telegram Bot
+Description=ddftwb Web UI
 After=network.target xray.service
 StartLimitIntervalSec=300
 StartLimitBurst=5
@@ -9,8 +9,8 @@ StartLimitBurst=5
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/etc/autoscriptvpn/webui
-ExecStart=/usr/bin/python3 /etc/autoscriptvpn/webui/telegram_bot.py
+WorkingDirectory=/etc/ddftwb/webui
+ExecStart=/usr/bin/python3 /etc/ddftwb/webui/app.py
 Restart=on-failure
 RestartSec=5
 

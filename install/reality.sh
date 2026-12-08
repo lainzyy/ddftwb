@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/reality.sh
+#  ddftwb - install/reality.sh
 #  Installs VLESS Reality (Xray REALITY inbound, TCP 8443).
 #
 #  What REALITY is: the server answers a TLS handshake that

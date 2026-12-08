@@ -1,10 +1,10 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/slowdns.sh
+#  ddftwb - install/slowdns.sh
 #  Installs SlowDNS (DNSTT): DNS tunnelling on UDP 53.
 #
-#  ORIGINAL module for AutoVPN-Pro — the AutoscriptXRAY base
+#  ORIGINAL module for ddftwb — the AutoscriptXRAY base
 #  has no SlowDNS/DNSTT at all, so this was written for this
 #  project. DNSTT is built from the Bam Software git source
 #  ONLY (https://www.bamsoftware.com/git/dnstt.git): the

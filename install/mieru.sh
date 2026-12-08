@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/mieru.sh
+#  ddftwb - install/mieru.sh
 #  Installs Mieru (obfuscated proxy) on TCP port 9443.
 #
 #  Mieru is a proxy protocol designed for the strictest
@@ -39,10 +39,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
 installer_begin "mita mita-start" \
     /usr/bin/mita \
-    /usr/local/sbin/autovpn-mieru-start \
+    /usr/local/sbin/ddftwb-mieru-start \
     "${MITA_CONFIG_FILE:-${MITA_CONFIG_JSON_FILE:-/etc/mita/server.conf.pb}}" \
     /etc/systemd/system/mita-start.service \
-    /etc/systemd/system/mita.service.d/autovpn-start.conf || exit 1
+    /etc/systemd/system/mita.service.d/ddftwb-start.conf || exit 1
 
 [[ $EUID -eq 0 ]] || {
     err "Run as root."

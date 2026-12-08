@@ -40,7 +40,7 @@ sys.exit(1 if action in ("start", "restart") and not state["active"] else 0)
 
 class LifecycleSandbox(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="autovpn-lifecycle-")
+        self.temp = tempfile.TemporaryDirectory(prefix="ddftwb-lifecycle-")
         self.addCleanup(self.temp.cleanup)
         self.work = Path(self.temp.name)
         self.system = self.work / "system"
@@ -52,8 +52,8 @@ class LifecycleSandbox(unittest.TestCase):
         self.state.write_text(json.dumps(self.initial))
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
                         LIFECYCLE_STATE=str(self.state),
-                        AUTOVPN_INSTALL_LOCK_FILE=str(self.work / "install.lock"),
-                        AUTOVPN_INSTALL_BACKUP_ROOT=str(self.work / "backups"))
+                        DDFTWB_INSTALL_LOCK_FILE=str(self.work / "install.lock"),
+                        DDFTWB_INSTALL_BACKUP_ROOT=str(self.work / "backups"))
         self.tool("systemctl", SERVICE)
         self.tool("sleep", "#!/usr/bin/env bash\n# 2026//ddftwb\nexit 0\n")
         self.tool("ss", '#!/usr/bin/env bash\n# 2026//ddftwb\nprintf "%s\\n" "$LIFECYCLE_LISTENERS"\n')
@@ -142,7 +142,7 @@ class InstallerTransactionTests(LifecycleSandbox):
         helper = self.copy("install/transaction.sh")
         script = ('err() { echo "$*" >&2; }; source "' + str(helper) + '"; installer_lock || exit 1; '
                   'bash -c \'source "' + str(helper) + '"; installer_lock\' || exit 2; '
-                  '(unset AUTOVPN_INSTALL_LOCK_HELD; exec 9>&-; '
+                  '(unset DDFTWB_INSTALL_LOCK_HELD; exec 9>&-; '
                   'bash -c \'err() { echo "$*" >&2; }; source "' + str(helper) + '"; installer_lock\') && exit 3; exit 0')
         result = self.run_bash(script)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -159,7 +159,7 @@ class ScriptDeploymentTests(LifecycleSandbox):
         for name in ("theme.sh", "lib.sh", "menu.sh", "uninstall.sh"):
             (source / name).write_text("#!/bin/bash\n# 2026//ddftwb\nexit 0\n")
         (source / "VERSION").write_text("next")
-        target = self.system / "etc/autoscriptvpn"
+        target = self.system / "etc/ddftwb"
         target.mkdir(parents=True)
         (target / "VERSION").write_text("previous")
         (target / "cache").mkdir()
@@ -282,7 +282,7 @@ configure_udp_gate() { [[ "$UPDATE_FAIL" != udp ]]; }
         listener = common[common.index("verify_listener() {"):].split("\n}\n", 1)[0] + "\n}\n"
         with (source / "install/common.sh").open("a") as handle:
             handle.write(listener)
-        target = self.system / "etc/autoscriptvpn"
+        target = self.system / "etc/ddftwb"
         target.mkdir(parents=True)
         (target / "VERSION").write_text("same-version")
         (target / "menu.sh").write_text("# previous tree\n")
@@ -291,7 +291,7 @@ configure_udp_gate() { [[ "$UPDATE_FAIL" != udp ]]; }
         (self.system / "usr/local/bin").mkdir(parents=True)
         self.tool("haproxy", "#!/usr/bin/env bash\nexit 1\n")
         # Mask any native Mieru binary on the test machine without invoking it.
-        self.env["AUTOVPN_UPDATE_STAGE"] = str(stage)
+        self.env["DDFTWB_UPDATE_STAGE"] = str(stage)
         self.env["UPDATE_FAIL"] = "udp" if fail else ""
         self.state.write_text(json.dumps({"xray": dict(active=active, enabled="enabled"),
                                          "ws-dropbear": dict(active=False, enabled="disabled")}))
@@ -312,7 +312,7 @@ configure_udp_gate() { [[ "$UPDATE_FAIL" != udp ]]; }
         states = json.loads(self.state.read_text())
         self.assertTrue(states["xray"]["active"])
         self.assertFalse(states["ws-dropbear"]["active"])
-        self.assertTrue(list((self.system / "root/autovpn-update-backups").glob("*/paths")))
+        self.assertTrue(list((self.system / "root/ddftwb-update-backups").glob("*/paths")))
 
     def test_same_version_update_applies_and_keeps_stopped_service_stopped(self):
         script, target = self.prepare(active=False)
@@ -415,7 +415,7 @@ elif sys.argv[1] in ("reload", "start"):
 class LegacyAccountRemovalTests(LifecycleSandbox):
     def prepare_accounts(self, protocol):
         library = self.copy("lib.sh")
-        installed = self.system / "etc/autoscriptvpn"
+        installed = self.system / "etc/ddftwb"
         installed.mkdir(parents=True, exist_ok=True)
         (installed / "lib.sh").write_text('source "' + str(library) + '"\n')
         records = self.system / "etc/vpn/users"
@@ -555,7 +555,7 @@ class UninstallFailureTests(LifecycleSandbox):
         self.copy("install/transaction.sh")
         script = self.copy("uninstall.sh")
         script.write_text(script.read_text().replace('[[ $EUID -ne 0 ]]', 'false'))
-        theme = self.system / "etc/autoscriptvpn/theme.sh"
+        theme = self.system / "etc/ddftwb/theme.sh"
         theme.parent.mkdir(parents=True)
         theme.write_text("# 2026//ddftwb\ntheme_banner() { :; }\n")
         self.tool("clear", "#!/usr/bin/env bash\nexit 0\n")
@@ -714,7 +714,7 @@ class OptionalAddonTests(LifecycleSandbox):
         self.copy("install/common.sh")
         script = self.copy(protocol + "/m-" + protocol)
         if protocol == "openvpn": self.copy("openvpn/ovpn-lib.sh")
-        directory = self.system / "etc/autoscriptvpn"
+        directory = self.system / "etc/ddftwb"
         directory.mkdir(parents=True)
         (directory / "lib.sh").write_text('source "' + str(library) + '"\n')
         (directory / "theme.sh").write_text('''# 2026//ddftwb

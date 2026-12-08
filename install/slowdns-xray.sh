@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/slowdns-xray.sh
+#  ddftwb - install/slowdns-xray.sh
 #  SlowDNS-Xray: reach Xray over a DNSTT DNS tunnel.
 #
 #  This module is purely additive — it replaces nothing:
@@ -40,7 +40,7 @@ source "$SCRIPT_DIR/install/common.sh"
 # lib.sh holds ns_record_status(), the delegation check printed at the
 # end of this installer; menus source the same file at runtime.
 # shellcheck disable=SC1090,SC1091  # same runtime fallback loop as the menus.
-for _l in "$SCRIPT_DIR/lib.sh" /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+for _l in "$SCRIPT_DIR/lib.sh" /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -85,7 +85,7 @@ command -v xray >/dev/null 2>&1 || {
 # arguments. Installing an older router and then appending unknown
 # flags would make argparse exit and take every tunnel down with it.
 ROUTER_SRC=""
-for _r in /etc/autoscriptvpn/dnsboost/dns-router.py "$SCRIPT_DIR/dnsboost/dns-router.py"; do
+for _r in /etc/ddftwb/dnsboost/dns-router.py "$SCRIPT_DIR/dnsboost/dns-router.py"; do
     [[ -f "$_r" ]] && {
         ROUTER_SRC="$_r"
         break

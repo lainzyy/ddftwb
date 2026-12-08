@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026//ddftwb
-# AutoVPN-Pro - hysteria1/rebuild-config.sh — rebuilds
+# ddftwb - hysteria1/rebuild-config.sh — rebuilds
 # /etc/hysteria1/config.json from /etc/hysteria1/users.db
 # (lines: "username password expiry") and restarts the service.
 #

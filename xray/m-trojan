@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026//ddftwb
-# AutoVPN-Pro - trojan menu (wrapper).
+# ddftwb - trojan menu (wrapper).
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/xray ]] && DIR=/etc/autoscriptvpn/xray
+[[ -d /etc/ddftwb/xray ]] && DIR=/etc/ddftwb/xray
 exec bash "$DIR/menu-proto.sh" trojan

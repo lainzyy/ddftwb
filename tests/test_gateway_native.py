@@ -38,7 +38,7 @@ class Server(socketserver.ThreadingTCPServer):
 class SSH(socketserver.BaseRequestHandler):
     def handle(self):
         try:
-            self.request.sendall(b"SSH-2.0-AutoVPN-fixture\r\n")
+            self.request.sendall(b"SSH-2.0-ddftwb-fixture\r\n")
             while data := self.request.recv(65536):
                 self.request.sendall(data)
         except OSError:
@@ -314,7 +314,7 @@ class NativeGatewayTests(unittest.TestCase):
                     with self.tls(alpn=alpn) as client:
                         if first:
                             client.sendall(b"SSH-2.0-Client-fixture\r\n")
-                        self.assertIn(b"SSH-2.0-AutoVPN-fixture", client.recv(65536))
+                        self.assertIn(b"SSH-2.0-ddftwb-fixture", client.recv(65536))
                         client.sendall(b"ssh-echo")
                         response = client.recv(65536)
                         if b"ssh-echo" not in response:
@@ -357,7 +357,7 @@ class NativeGatewayTests(unittest.TestCase):
         with self.tls(port=2096) as client:
             client.sendall(b"GET / HTTP/1.1\r\nHost: gate.invalid\r\nUpgrade: websocket\r\n\r\n")
             response = b""
-            while b"SSH-2.0-AutoVPN-fixture\r\n" not in response:
+            while b"SSH-2.0-ddftwb-fixture\r\n" not in response:
                 response += client.recv(65536)
             self.assertIn(b"101 Switching Protocols", response)
             payload = b"tls-buffer-test" * 12000

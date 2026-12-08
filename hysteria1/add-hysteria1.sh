@@ -2,7 +2,7 @@
 # 2026//ddftwb
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
-# AutoVPN-Pro - hysteria1/add-hysteria1.sh — add a Hysteria1 user.
+# ddftwb - hysteria1/add-hysteria1.sh — add a Hysteria1 user.
 # NOTE: Hysteria 1 authenticates by PASSWORD only (v1.3.5 has no
 # per-user userpass mode — the server checks the client's password
 # against a list). The username is for management only (menu,
@@ -11,14 +11,14 @@
 # obfsParam=, so guard it like a password.
 DB="/etc/hysteria1/users.db"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/hysteria1 ]] && DIR=/etc/autoscriptvpn/hysteria1
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+[[ -d /etc/ddftwb/hysteria1 ]] && DIR=/etc/ddftwb/hysteria1
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break

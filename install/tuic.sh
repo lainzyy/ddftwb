@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/tuic.sh
+#  ddftwb - install/tuic.sh
 #  Installs TUIC (QUIC/UDP proxy) on UDP port 9443.
 #
 #  TUIC v5 is a QUIC-based proxy (like Hysteria2/Juicity)

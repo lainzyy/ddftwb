@@ -3,20 +3,20 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - openvpn/show-openvpn.sh
+#  ddftwb - openvpn/show-openvpn.sh
 #  Shows one OpenVPN user's .ovpn configuration (prints the
 #  full file so it can be copied). If the account file was
 #  lost but the certificate still exists in the PKI, the
 #  bundle is rebuilt from the PKI instead of failing.
 #  Telegram: @PacketBreaker
 # ==========================================================
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh ../theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh ../theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
-for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh; do
+for _l in /etc/ddftwb/lib.sh /root/ddftwb/lib.sh ./lib.sh ../lib.sh; do
     [[ -f "$_l" ]] && {
         source "$_l"
         break
@@ -24,7 +24,7 @@ for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh ../lib.sh;
 done
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ -d /etc/autoscriptvpn/openvpn ]] && DIR=/etc/autoscriptvpn/openvpn
+[[ -d /etc/ddftwb/openvpn ]] && DIR=/etc/ddftwb/openvpn
 # shellcheck disable=SC1091
 source "$DIR/ovpn-lib.sh"
 

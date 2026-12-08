@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/xray.sh
+#  ddftwb - install/xray.sh
 #  Installs Xray-core + Nginx site + Let's Encrypt certificate.
 #
 #  Download: exactly the old AutoscriptXRAY method —

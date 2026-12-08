@@ -3,9 +3,9 @@
 # Runtime source paths support both the installed tree and repo checkout.
 # shellcheck disable=SC1090,SC1091
 # ==========================================================
-#  AutoVPN-Pro - uninstall.sh
+#  ddftwb - uninstall.sh
 #  FULL uninstall: removes everything the installer creates.
-#  Works from the installed copy (/etc/autoscriptvpn/) and
+#  Works from the installed copy (/etc/ddftwb/) and
 #  from the repo (./uninstall.sh). Asks for confirmation
 #  first. Run as root.
 #
@@ -13,18 +13,18 @@
 #   - services: xray, nginx site, dropbear, dropbear-ws,
 #     stunnel-ws, ws-dropbear, ws-stunnel, udp-custom, udpgw,
 #     wg-quick@wg0, zivpn, openvpn-server@server, slowdns,
-#     haproxy, autovpn-webui, autovpn-telegram, hysteria-server,
+#     haproxy, ddftwb-webui, ddftwb-telegram, hysteria-server,
 #     hysteria1-server, sing-box, juicity-server, mita, strongswan-starter
 #     (+ their units)
 #   - binaries: xray, dropbearws, stunnelws, ws-*.py,
 #     udp-custom, badvpn-udpgw, zivpn, dnstt-server, hysteria1
 #   - configs: /etc/xray, /etc/v2ray, /etc/zivpn, /etc/wireguard,
-#     /etc/udp-custom, /etc/slowdns, /etc/vpn, /etc/autoscriptvpn,
+#     /etc/udp-custom, /etc/slowdns, /etc/vpn, /etc/ddftwb,
 #     /etc/openvpn/server (our files only), /etc/haproxy config,
 #     /etc/nginx/conf.d/xray.conf, /root/domain, /root/accounts
 #   - menus: /usr/bin/menu, /usr/local/bin/vpn, m-*, tools-menu,
 #     tool scripts in /usr/bin
-#   - cron: /etc/cron.d/autovpn-*, /etc/cron.d/xray
+#   - cron: /etc/cron.d/ddftwb-*, /etc/cron.d/xray
 #   - iptables: our VPNACCT chain, DNSTT 53 redirect, ZiVPN
 #     6000:19999 redirect, OpenVPN/WireGuard NAT rules
 #   - restores: the Nginx default site, the marked /root/.profile menu block
@@ -32,7 +32,7 @@
 #  What it does NOT remove: the nginx/openvpn/wireguard packages
 #  themselves (use apt remove if you want them gone), the system
 #  users created for VPN accounts (they are listed at the end
-#  so you can delete them), and /root/AutoVPN-Pro unless you
+#  so you can delete them), and /root/ddftwb unless you
 #  confirm (it is the source you ran this from).
 # ==========================================================
 
@@ -53,8 +53,8 @@ err() { echo -e "${RED}[ERROR]${NC} $1"; }
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$SELF_DIR/install/transaction.sh" ]]; then
     source "$SELF_DIR/install/transaction.sh"
-elif [[ -f /etc/autoscriptvpn/install/transaction.sh ]]; then
-    source /etc/autoscriptvpn/install/transaction.sh
+elif [[ -f /etc/ddftwb/install/transaction.sh ]]; then
+    source /etc/ddftwb/install/transaction.sh
 else
     err "Installer lock helper is missing; update the scripts before uninstalling."
     exit 1
@@ -62,24 +62,24 @@ fi
 installer_lock || exit 1
 
 # ---------- confirm ----------
-read -rp "Are you sure you want to remove ALL AutoVPN-Pro services and files? [y/N]: " confirm
+read -rp "Are you sure you want to remove ALL ddftwb services and files? [y/N]: " confirm
 [[ "$confirm" =~ ^[Yy]$ ]] || {
     echo "Uninstall cancelled."
     exit 1
 }
 
-for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+for _t in /etc/ddftwb/theme.sh /root/ddftwb/theme.sh ./theme.sh; do
     [[ -f "$_t" ]] && {
         source "$_t"
         break
     }
 done
 clear
-theme_banner "UNINSTALL AUTOVPN-PRO"
+theme_banner "UNINSTALL DDFTWB"
 
 # ---------- stop + disable services ----------
 services=(
-    autovpn-webui autovpn-telegram
+    ddftwb-webui ddftwb-telegram
     xray nginx haproxy
     dropbear dropbear-ws stunnel-ws ws-dropbear ws-stunnel
     udp-custom udpgw stunnel4
@@ -125,15 +125,15 @@ rm -f /etc/systemd/system/slowdns2.service
 rm -f /etc/systemd/system/slowdns-xray.service
 rm -f /etc/systemd/system/dns-router.service
 rm -f /etc/systemd/system/slipstream.service
-rm -f /etc/systemd/system/autovpn-webui.service
-rm -f /etc/systemd/system/autovpn-telegram.service
+rm -f /etc/systemd/system/ddftwb-webui.service
+rm -f /etc/systemd/system/ddftwb-telegram.service
 rm -f /etc/systemd/system/hysteria-server.service
 rm -f /etc/systemd/system/hysteria1-server.service
 rm -f /etc/systemd/system/sing-box.service
 rm -f /etc/systemd/system/juicity-server.service
 rm -f /etc/systemd/system/mita.service /etc/systemd/system/mita-start.service
-rm -f /etc/systemd/system/mita.service.d/autovpn-start.conf
-rm -f /usr/local/sbin/autovpn-mieru-start /usr/local/sbin/autovpn-udp-gate
+rm -f /etc/systemd/system/mita.service.d/ddftwb-start.conf
+rm -f /usr/local/sbin/ddftwb-mieru-start /usr/local/sbin/ddftwb-udp-gate
 rm -f /etc/systemd/system/strongswan-starter.service
 if [[ -f /etc/vpn/acme-project-installed ]]; then
     rm -f /etc/systemd/system/acme*.service /etc/systemd/system/acme*.timer
@@ -169,7 +169,7 @@ if [[ -f /etc/vpn/acme-project-installed ]]; then
     rm -rf ~/.acme.sh
 fi
 rm -rf /etc/xray /etc/v2ray /etc/zivpn /etc/wireguard /etc/udp-custom /etc/slowdns
-rm -rf /etc/vpn /etc/autoscriptvpn
+rm -rf /etc/vpn /etc/ddftwb
 # v2.52: the Let's Encrypt cert mirror (install/xray.sh copies
 # /etc/xray/cert.crt + private.key here for stunnel/sing-box) was
 # left behind — remove it with the rest of the configs.
@@ -186,7 +186,7 @@ rm -f /etc/default/dropbear
 rm -f /etc/profile.d/vpn-limit.sh /etc/profile.d/no-login.sh
 rm -f /root/domain /root/scdomain /root/log-install.txt
 rm -f /etc/log-create-ssh.log
-rm -rf /root/accounts /root/backup-autovpn-pro /root/backup-autovpn-pro.zip /root/backup-autovpn-pro.tar.gz
+rm -rf /root/accounts /root/backup-ddftwb /root/backup-ddftwb.zip /root/backup-ddftwb.tar.gz
 rm -f /etc/sysctl.d/30-wg.conf /etc/sysctl.d/30-openvpn.conf
 # OpenVPN: only the files this project created.
 rm -f /etc/openvpn/server/server.conf /etc/openvpn/server/ca.crt \
@@ -236,8 +236,8 @@ done
 
 # ---------- remove cron jobs ----------
 info "Cleaning cron jobs..."
-rm -f /etc/cron.d/autovpn-expire /etc/cron.d/autovpn-limits /etc/cron.d/autovpn-usage /etc/cron.d/autovpn-notify
-rm -f /etc/cron.d/autovpn-*
+rm -f /etc/cron.d/ddftwb-expire /etc/cron.d/ddftwb-limits /etc/cron.d/ddftwb-usage /etc/cron.d/ddftwb-notify
+rm -f /etc/cron.d/ddftwb-*
 rm -f /etc/cron.d/xray /etc/cron.d/autoscript
 systemctl restart cron 2>/dev/null || true
 
@@ -247,12 +247,12 @@ info "Keeping existing Unix user accounts for operator review."
 # ownership of a Unix account. The operator can remove known VPN users later.
 
 # ---------- restore /root/.profile (no auto-menu) ----------
-# v2.48: only strip the AutoVPN-Pro auto-menu lines — the old version
+# v2.48: only strip the ddftwb auto-menu lines — the old version
 # overwrote the whole file and destroyed the user's own .profile.
 if [[ -f /root/.profile ]]; then
-    cp -f /root/.profile "/root/.profile.autovpn-backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
+    cp -f /root/.profile "/root/.profile.ddftwb-backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
     _profile=$(mktemp /root/.profile.XXXXXX) || exit 1
-    if ! sed '/^# AutoVPN-Pro login menu$/,/^# End AutoVPN-Pro login menu$/d; /^menu$/d' /root/.profile >"$_profile" ||
+    if ! sed '/^# ddftwb login menu$/,/^# End ddftwb login menu$/d; /^menu$/d' /root/.profile >"$_profile" ||
         ! cat "$_profile" >/root/.profile; then
         rm -f "$_profile"
         exit 1
@@ -261,17 +261,17 @@ if [[ -f /root/.profile ]]; then
 fi
 
 # ---------- remove source (only with a second confirmation) ----------
-if [[ -d /root/AutoVPN-Pro ]]; then
-    read -rp "Also delete the source folder /root/AutoVPN-Pro? [y/N]: " del_src
+if [[ -d /root/ddftwb ]]; then
+    read -rp "Also delete the source folder /root/ddftwb? [y/N]: " del_src
     if [[ "$del_src" =~ ^[Yy]$ ]]; then
-        rm -rf /root/AutoVPN-Pro
+        rm -rf /root/ddftwb
         info "Source folder removed."
     fi
 fi
 
 # ---------- finish ----------
 clear
-theme_banner "AUTOVPN-PRO REMOVED"
+theme_banner "DDFTWB REMOVED"
 echo ""
 echo -e " NGINX site    : REMOVED"
 echo -e " XRAY          : REMOVED"

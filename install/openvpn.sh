@@ -1,9 +1,9 @@
 #!/bin/bash
 # 2026//ddftwb
 # ==========================================================
-#  AutoVPN-Pro - install/openvpn.sh
+#  ddftwb - install/openvpn.sh
 #  Installs OpenVPN (UDP 1194) with a local PKI built by
-#  easy-rsa. ORIGINAL module for AutoVPN-Pro — the
+#  easy-rsa. ORIGINAL module for ddftwb — the
 #  AutoscriptXRAY base has no OpenVPN, so this was written
 #  for this project (system packages only, no downloads).
 #
@@ -35,7 +35,7 @@ run_with_progress "Installing OpenVPN" apt install -y openvpn easy-rsa iptables 
 mkdir -p /etc/openvpn/server /etc/openvpn/easy-rsa || exit 1
 domain="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
 # v2.52: abort when the domain is missing — the old literal fallback
-# `remote autovpn-pro 1194` produced broken .ovpn files that could
+# `remote ddftwb 1194` produced broken .ovpn files that could
 # never connect. Install Xray (which sets /root/domain) first.
 [[ -n "$domain" ]] || {
     err "No domain found in /root/domain — OpenVPN client files need a real domain for the 'remote' line. Run the Xray install first, then re-run this installer."
