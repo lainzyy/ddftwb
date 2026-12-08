@@ -4,7 +4,7 @@
 # Called by setup and update; the caller holds the installer lock.
 deploy_script_tree() {
     local source="$1" defer="${2:-}" target=/etc/autoscriptvpn stage candidate name
-    local -a directories=(ssh xray wg udp openvpn hysteria hysteria1 anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools webui install config internal/go sshws)
+    local -a directories=(ssh xray wg udp openvpn hysteria hysteria1 anytls juicity mieru tuic ikev2 dnsboost dnstt reality slipstream tools webui install config internal/go sshws)
     local -a files=(theme.sh lib.sh menu.sh uninstall.sh VERSION)
     [[ "$source" != "$target" ]] || {
         err "Run setup/update from a separate source checkout."
@@ -67,9 +67,9 @@ install_menu_links() {
     local m d src t
     ln -sf /etc/autoscriptvpn/menu.sh /usr/bin/menu || return 1
     ln -sf /etc/autoscriptvpn/menu.sh /usr/local/bin/vpn || return 1
-    for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
+    for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-dnstt m-reality m-slipstream tools-menu; do
         src=""
-        for d in ssh xray wg udp openvpn hysteria hysteria1 anytls juicity mieru tuic ikev2 dnsboost reality slipstream tools; do
+        for d in ssh xray wg udp openvpn hysteria hysteria1 anytls juicity mieru tuic ikev2 dnsboost dnstt reality slipstream tools; do
             [[ ! -f "/etc/autoscriptvpn/$d/$m" ]] || src="/etc/autoscriptvpn/$d/$m"
         done
         [[ -n "$src" ]] || {

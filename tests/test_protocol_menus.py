@@ -1,5 +1,7 @@
 # 2026//ddftwb
 """Exercise real menu branches with private files and fake services."""
+import base64
+import json
 import subprocess
 import unittest
 
@@ -8,6 +10,7 @@ from test_install_lifecycle import LifecycleSandbox, ROOT
 MENUS = {
     "anytls/m-anytls": ("sing-box", 6, 7),
     "dnsboost/m-dnsboost": ("slowdns slowdns2 dns-router", 2, 4),
+    "dnstt/m-dnstt": ("slowdns-xray dns-router", 2, 4),
     "hysteria/m-hysteria": ("hysteria-server", 6, 7),
     "hysteria1/m-hysteria1": ("hysteria1-server", 6, 7),
     "juicity/m-juicity": ("juicity-server", 6, 7),
@@ -125,6 +128,53 @@ esac
                     target.write_text('#!/bin/bash\n# 2026//ddftwb\necho DISPATCH-' + child + '\n')
                     result = self.menu(relative, f"{option}\n")
                     self.assertIn("DISPATCH-" + child, result.stdout)
+
+    def test_slowdns_xray_exports_links_for_an_existing_account(self):
+        """The SlowDNS-Xray menu is a transport front: it must export
+        client links for an account that already exists, never create
+        a new credential of its own."""
+        cfg = self.system / "etc/xray/config.json"
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        uuid = "11111111-1111-1111-1111-111111111111"
+        cfg.write_text(json.dumps({"inbounds": [
+            {"tag": "vmess-ws-tls", "settings": {"clients": [{"email": "alice", "id": uuid}]}},
+            {"tag": "vless-ws-tls", "settings": {"clients": []}},
+            {"tag": "trojan-ws-tls", "settings": {"clients": []}},
+            {"tag": "ssws-ws-tls", "settings": {"clients": []}},
+            {"tag": "dnstt-entry", "settings": {"clients": []}},
+            {"tag": "dnstt-vmess", "settings": {"clients": []}},
+        ]}))
+        vpn = self.system / "etc/vpn"
+        vpn.mkdir(parents=True, exist_ok=True)
+        (vpn / "slowdns-xray.conf").write_text('NS_DOMAIN="dnstt.example.com"\n')
+        (vpn / "dnstt-xray.pub").write_text("PUBKEYVALUE\n")
+        # option 1, empty username (accepts the default account),
+        # the pause keypress, then x = back.
+        result = self.menu("dnstt/m-dnstt", "1\n\n\nx\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "dnstt-client -privkey PUBKEYVALUE dnstt.example.com 127.0.0.1:10000",
+            result.stdout)
+        self.assertIn("vless://%s@127.0.0.1:10000" % uuid, result.stdout)
+        links = [ln for ln in result.stdout.splitlines() if ln.startswith("vmess://")]
+        self.assertEqual(len(links), 2, result.stdout)
+        ws = json.loads(base64.b64decode(links[0][len("vmess://"):]))
+        tcp = json.loads(base64.b64decode(links[1][len("vmess://"):]))
+        for payload in (ws, tcp):
+            self.assertEqual(payload["add"], "127.0.0.1")
+            self.assertEqual(payload["port"], "10000")
+            self.assertEqual(payload["id"], uuid)
+            self.assertEqual(payload["tls"], "none")
+        self.assertEqual((ws["net"], ws["path"]), ("ws", "/vmess"))
+        self.assertEqual(tcp["net"], "tcp")
+        self.assertNotIn("Permission denied", result.stderr)
+        self.assertNotIn("command not found", result.stderr)
+
+    def test_slowdns_xray_reports_missing_install_instead_of_links(self):
+        result = self.menu("dnstt/m-dnstt", "1\n\nx\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("not installed yet", result.stdout)
+        self.assertNotIn("vmess://", result.stdout)
 
     def test_xray_all_protocol_options_dispatch(self):
         for proto in ("vmess", "vless", "trojan", "ssws"):

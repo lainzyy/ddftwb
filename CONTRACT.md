@@ -88,7 +88,11 @@ unified cross-core quota enforcement.
   vmess-mkcp (16491, UDP), vless-mkcp (16492, UDP),
   vless-xhttp-h3 (16493, UDP), dns-socks (10808, 127.0.0.1 SOCKS
   for the DNS tunnels),
-  vless-reality (8443, TCP, plain REALITY; no client flow is configured).
+  vless-reality (8443, TCP, plain REALITY; no client flow is configured),
+  dnstt-entry (14018, 127.0.0.1, VLESS TCP entry for the SlowDNS-Xray
+  tunnel; path fallbacks /vless -> 14016, /vmess -> 23456,
+  /trojan-ws -> 25432, /ss-ws -> 30300, default -> 23458),
+  dnstt-vmess (23458, 127.0.0.1, plain VMess TCP; default fallback dest).
   Client identity: VMess/VLESS client field "id" (UUID), "email" = username.
   Trojan client field "password" (UUID), "email" = username. Shadowsocks client
   field "password" (UUID), "email" = username.
@@ -149,7 +153,11 @@ unified cross-core quota enforcement.
   ws-dropbear, ws-stunnel, dropbear-ws, stunnel-ws, udpgw, udp-custom,
   wg-quick@wg0, zivpn, openvpn-server@server, slowdns, haproxy,
   autovpn-webui, autovpn-telegram, sing-box (AnyTLS + TUIC), hysteria-server,
-  hysteria1-server, juicity-server, mita (Mieru), strongswan-starter, dns-router, slipstream.
+  hysteria1-server, juicity-server, mita (Mieru), strongswan-starter, dns-router, slipstream,
+  slowdns-xray (SlowDNS-Xray: dnstt-server on 127.0.0.1:5304 forwarding
+  to the dnstt-entry inbound on 127.0.0.1:14018; its NS domain is
+  /etc/vpn/slowdns-xray.conf, its keypair /etc/vpn/dnstt-xray.{key,pub},
+  and dns-router is started with --dnstt-xray-domain/--dnstt-xray-backend).
 
 ## Rules for web UI and bot code
 

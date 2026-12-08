@@ -1,7 +1,7 @@
 # 2026//ddftwb
 # ==========================================================
 #  AutoVPN-Pro - dnsboost/dns-router.py
-#  DNS Boost router: one UDP 53 front door, three DNS tunnels.
+#  DNS Boost router: one UDP 53 front door, four DNS tunnels.
 #
 #  The iptables REDIRECT sends every UDP 53 packet to :5300.
 #  This router owns :5300 and forwards each DNS query to the
@@ -11,8 +11,15 @@
 #    *.slip.<base>   -> slipstream-server on 127.0.0.1:5303 (V2Ray/SOCKS,
 #                       QUIC over DNS, v2.37 — only when Slipstream is
 #                       installed; otherwise no query ever matches it)
+#    *.dnstt.<base>  -> dnstt-server on 127.0.0.1:5304 (native Xray
+#                       VMess/VLESS over DNS — only when the SlowDNS-Xray
+#                       module is installed; otherwise never matches)
 #    anything else   -> old server (same as before: it just does
 #                       not answer names outside its domain)
+#
+#  Every branch after the first two is purely additive: an optional
+#  domain that is not configured never matches, so adding a tunnel
+#  here cannot redirect traffic away from an existing one.
 #
 #  Why a router instead of two dnstt-servers on port 53: only one
 #  process can own UDP 53, and DNSTT serves exactly one domain per
@@ -33,9 +40,11 @@
 #  Run: python3 dns-router.py --old-domain dns.example.com
 #         --new-domain v2dns.example.com
 #         [--slip-domain slip.example.com]
+#         [--dnstt-xray-domain xray.example.com]
 #         [--listen :5300] [--old-backend 127.0.0.1:5302]
 #         [--new-backend 127.0.0.1:5301]
 #         [--slip-backend 127.0.0.1:5303]
+#         [--dnstt-xray-backend 127.0.0.1:5304]
 # ==========================================================
 import argparse
 import json
@@ -87,14 +96,16 @@ class Router:
         self.old_domain = args.old_domain.lower()
         self.new_domain = args.new_domain.lower()
         self.slip_domain = (args.slip_domain or "").lower()
+        self.dnstt_xray_domain = (args.dnstt_xray_domain or "").lower()
         self.old_backend = (args.old_backend[0], args.old_backend[1])
         self.new_backend = (args.new_backend[0], args.new_backend[1])
         self.slip_backend = (args.slip_backend[0], args.slip_backend[1])
+        self.dnstt_xray_backend = (args.dnstt_xray_backend[0], args.dnstt_xray_backend[1])
         self.listen_addr = args.listen[0]
         self.listen_port = args.listen[1]
         self.debug = args.debug
         self.lock = threading.Lock()
-        self.counters = {"old": 0, "new": 0, "slip": 0, "dropped": 0, "timeout": 0}
+        self.counters = {"old": 0, "new": 0, "slip": 0, "dnstt-xray": 0, "dropped": 0, "timeout": 0}
         self.semaphore = threading.Semaphore(MAX_CONCURRENT)
         self.sock = None
 
@@ -104,6 +115,12 @@ class Router:
             return self.old_backend, "old"
         if self.slip_domain and (qname == self.slip_domain or qname.endswith("." + self.slip_domain)):
             return self.slip_backend, "slip"
+        # SlowDNS-Xray is checked before the DNS Boost branch so an
+        # unconfigured domain can never fall through to another tunnel.
+        if self.dnstt_xray_domain and (
+            qname == self.dnstt_xray_domain or qname.endswith("." + self.dnstt_xray_domain)
+        ):
+            return self.dnstt_xray_backend, "dnstt-xray"
         if qname == self.new_domain or qname.endswith("." + self.new_domain):
             return self.new_backend, "new"
         return self.old_backend, "old"
@@ -215,6 +232,9 @@ def main():
     parser.add_argument("--old-backend", default="127.0.0.1:5302")
     parser.add_argument("--new-backend", default="127.0.0.1:5301")
     parser.add_argument("--slip-backend", default="127.0.0.1:5303")
+    parser.add_argument("--dnstt-xray-domain", default="",
+                        help="SlowDNS-Xray NS domain (empty = no SlowDNS-Xray branch)")
+    parser.add_argument("--dnstt-xray-backend", default="127.0.0.1:5304")
     parser.add_argument("--debug", action="store_true",
                         help="Log every routing decision to stderr")
     args = parser.parse_args()
@@ -222,6 +242,7 @@ def main():
     args.old_backend = parse_hostport(args.old_backend)
     args.new_backend = parse_hostport(args.new_backend)
     args.slip_backend = parse_hostport(args.slip_backend)
+    args.dnstt_xray_backend = parse_hostport(args.dnstt_xray_backend)
     Router(args).run()
 
 

@@ -39,7 +39,8 @@ The installer:
 4. Asks whether to install the Web UI and the Telegram bot.
 5. Runs the protocol modules, including Nginx, Xray + certificate, SSH
    WS/WSS + stunnel, WireGuard, ZiVPN, SlowDNS, DNS Boost,
-   Slipstream, Hysteria1/2, sing-box AnyTLS/TUIC, Juicity and Mieru,
+   Slipstream, SlowDNS-Xray, Hysteria1/2, sing-box AnyTLS/TUIC,
+   Juicity and Mieru,
    followed by HAProxy and the selected management services.
    Unsupported modules are recorded as skipped.
 6. Installs the menu (`menu` / `vpn`) and all sub-menus and tools.
@@ -504,6 +505,44 @@ which forwards to the Xray SOCKS inbound on 127.0.0.1:10808
   (2026-12-03), same as Hysteria2/AnyTLS/Juicity before it. The
   speed gain is NOT tested live yet — add the NS record first,
   then test from a phone.
+
+### SlowDNS-Xray (Xray over a DNSTT DNS tunnel)
+
+SlowDNS-Xray puts Xray itself behind a DNSTT DNS tunnel, so a client
+on a network that only lets UDP 53 through can still reach every
+VMess / VLESS / Trojan / Shadowsocks account. It is a fourth tunnel
+next to SlowDNS, DNS Boost and Slipstream, not a replacement for any
+of them, and it creates no new accounts.
+
+- **Topology:** the DNS router on UDP 5300 forwards `dnstt.<domain>`
+  queries to a `dnstt-server` on 127.0.0.1:5304, which forwards to the
+  loopback VLESS entry inbound `dnstt-entry` (127.0.0.1:14018). That
+  entry demultiplexes by HTTP path — `/vless` -> 14016, `/vmess` ->
+  23456, `/trojan-ws` -> 25432, `/ss-ws` -> 30300 — and falls back to
+  `dnstt-vmess` (127.0.0.1:23458, plain VMess TCP) for a raw stream.
+- **Module:** `install/slowdns-xray.sh` runs by default from `setup.sh`
+  (module 20) and needs Xray, `dnstt-server` (from SlowDNS) and
+  `dns-router.py` (from DNS Boost) already present — setup installs
+  those earlier, so a fresh install is fine. Unit:
+  `slowdns-xray.service`.
+- **Files:** keypair `/etc/vpn/dnstt-xray.key` (600) + `/etc/vpn/dnstt-xray.pub`
+  (644, never rotated by a reinstall), settings
+  `/etc/vpn/slowdns-xray.conf` (600).
+- **DNS record:** add `dnstt.<domain> NS <main domain>` at your DNS
+  provider. The installer prints it and refuses an NS domain that
+  SlowDNS, DNS Boost or Slipstream already answers for (two
+  `dnstt-server` instances on one name means one never gets a query).
+- **Clients:** run `dnstt-client -privkey <pubkey> dnstt.<domain> 127.0.0.1:10000`
+  on the device and leave it running, then point a normal profile at
+  `127.0.0.1:10000`. Menu 29 (SLOWDNS-XRAY) -> Show Client Config
+  prints ready-to-paste links for an existing account and saves them
+  to `/root/accounts/dnstt-xray-<user>.txt`.
+- **Limits:** Trojan and Shadowsocks work over WebSocket here only (a
+  raw TCP fallback has no HTTP path, and one inbound allows one
+  default fallback destination). Raw VMess TCP and raw VLESS TCP work
+  natively. Not live-tested yet.
+- **Ports:** no new public port — only UDP 53, already open. The new
+  listeners are loopback only (5304, 14018, 23458).
 
 ## 8. New in v2.39 — gRPC HTTP/2 fix, TUIC test user
 

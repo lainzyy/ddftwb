@@ -36,6 +36,7 @@ IKEv2 are optional addons installed from the CLI when needed.
 | OpenVPN     | Optional addon (menu 14 → i): UDP 1194, local PKI, client template                                                |
 | SlowDNS     | DNSTT DNS tunnelling, UDP 53                                                                |
 | DNS Boost   | Parallel DNSTT tunnels + V2Ray (SOCKS) over DNS, UDP 53 — for SIMs with only DNS open |
+| SlowDNS-Xray | Xray over a DNSTT DNS tunnel: existing VMess/VLESS/Trojan/SS accounts reachable over DNS only, menu 29 |
 | Hysteria2   | Hysteria2 (QUIC/UDP) on UDP 443, same TLS certificate as Xray, per-user passwords, `hysteria2://` links |
 | Hysteria1   | Hysteria 1 (QUIC/UDP) on UDP 2005 with Salamander obfs, same TLS certificate as Xray, per-user passwords (password-only auth), `hysteria://` links (Hiddify / NekoBox) |
 | AnyTLS      | AnyTLS (TLS) on TCP 443 via HAProxy, dedicated subdomain SNI, sing-box server, per-user passwords, `anytls://` links |
@@ -103,6 +104,14 @@ IKEv2 are optional addons installed from the CLI when needed.
   partial revocation. Legacy add/renew/quota operations still require serial use
   and can need account-level recovery after failure.
 - See [AUDIT.md](AUDIT.md) for coverage, recovery boundaries and fresh-VPS checks.
+
+## v2.60 — SlowDNS-Xray (DNSTT front for Xray)
+
+- **New transport: SlowDNS-Xray, menu option 29 — Xray over a DNSTT DNS tunnel.** A fourth branch behind the DNS Boost router (NS domain `dnstt.<domain>` -> UDP 5304) forwards into a new loopback VLESS entry inbound `dnstt-entry` (127.0.0.1:14018) whose path fallbacks demux one port into every existing inbound: `/vless` -> 14016, `/vmess` -> 23456, `/trojan-ws` -> 25432, `/ss-ws` -> 30300, with a plain-VMess-TCP inbound `dnstt-vmess` (127.0.0.1:23458) as the default destination. This is the multiplexing pattern from the decoded `slowdns-v2ray-pro` reference, ported into this project's own installer/router.
+- **Purely additive — no account is replaced.** The feature adds a transport, not a credential: every existing VMess/VLESS/Trojan/Shadowsocks user rides it unchanged, so the user-record `protocol` enum is untouched and the submenu has no add/del entry. New pieces: `install/slowdns-xray.sh` (default module #20), `dnstt/m-dnstt`, unit `slowdns-xray.service`, keypair `/etc/vpn/dnstt-xray.{key,pub}`, conf `/etc/vpn/slowdns-xray.conf`. SlowDNS (SSH), DNS Boost and Slipstream keep their own domains, ports and keys; the domain prompt refuses a name another tunnel already answers for.
+- **Client side:** `dnstt-client -privkey <pubkey> dnstt.<domain> 127.0.0.1:10000`, then point a normal profile at `127.0.0.1:10000`. Menu 29 -> Show Client Config prints ready-to-paste VMess-WS / VMess-TCP / VLESS-TCP (plus Trojan-WS and SS-WS when the account has them) links and saves `/root/accounts/dnstt-xray-<user>.txt`.
+- **Limits:** Trojan and Shadowsocks ride the WebSocket fallbacks only — Xray routes a fallback by HTTP path, a raw TCP stream has no path, and one inbound allows only one default fallback destination. Raw VMess TCP and raw VLESS TCP work natively. Not live-tested yet: add the NS record, then test from a phone.
+- **Contract:** `CONTRACT.md` records the two new inbound tags/ports and the unit name (additions only); `dnsboost/dns-router.py` gained `--dnstt-xray-domain` / `--dnstt-xray-backend`. Tests: submenu EOF/restart/logs plus link-export coverage in `tests/test_protocol_menus.py`, module count and deploy fixtures updated.
 
 ## v2.59 — Hysteria 1 (UDP 2005, Salamander obfs)
 
@@ -328,6 +337,7 @@ screen -S setup ./setup.sh
 | SlowDNS        | 53 (UDP, redirected to 5300) |
 | DNS Boost      | 53 (UDP, router on 5300: old tunnel 5302, new tunnel 5301, SOCKS 10808 localhost) |
 | Slipstream     | 53 (UDP, router on 5300: slip branch 5303, SOCKS 10808 localhost, QUIC over DNS) |
+| SlowDNS-Xray   | 53 (UDP, router on 5300: dnstt branch 5304 → Xray 14018, loopback only) |
 
 ## DNS Boost — parallel DNSTT tunnels + V2Ray over DNS
 
@@ -366,6 +376,40 @@ DNSTT-Client app settings) and the NS record to add
 (`slip.<domain>` NS `<main domain>`). `slipstream/rollback.sh`
 removes it. The speed gain is not tested live yet — the NS record
 has to be added first, then test from a phone.
+
+## SlowDNS-Xray — Xray over a DNSTT DNS tunnel (menu 29)
+
+SlowDNS-Xray is a fourth DNS tunnel next to SlowDNS (SSH), DNS Boost
+and Slipstream, but instead of ending in SSH or a SOCKS proxy it ends
+in Xray itself. The installer adds a loopback VLESS entry inbound
+(`dnstt-entry`, 127.0.0.1:14018) whose path fallbacks demultiplex one
+port into every existing inbound — `/vless` -> 14016, `/vmess` -> 23456,
+`/trojan-ws` -> 25432, `/ss-ws` -> 30300 — with a plain-VMess-TCP inbound
+(`dnstt-vmess`, 127.0.0.1:23458) as the default destination. A
+`dnstt-server` on UDP 5304 serves its own NS domain `dnstt.<domain>` and
+forwards to that entry; the DNS Boost router on UDP 5300 picks the
+branch by QNAME suffix, so UDP 53 still has exactly one owner.
+
+**No new accounts.** This adds a transport, not a credential: every
+VMess/VLESS/Trojan/Shadowsocks user you already have rides the tunnel
+unchanged, which is why the submenu has no add/del entry — those stay
+in the normal VMESS / VLESS / TROJAN / SSWS menus. It does need its
+own NS record (`dnstt.<domain>` NS `<main domain>`), its own keypair
+(`/etc/vpn/dnstt-xray.pub`) and its own domain; the installer refuses a
+domain that SlowDNS, DNS Boost or Slipstream already answers for.
+
+Client side: run `dnstt-client -privkey <pubkey> dnstt.<domain> 127.0.0.1:10000`
+and leave it running, then point a normal profile at `127.0.0.1:10000` —
+the host and port never change, because dnstt-client terminates the
+DNS tunnel on the device. Menu 29 (SLOWDNS-XRAY) -> Show Client Config
+prints the ready-to-paste links and saves them to
+`/root/accounts/dnstt-xray-<user>.txt`.
+
+Limits: Trojan and Shadowsocks work over WebSocket here only — Xray
+routes a fallback by HTTP path, a raw TCP stream has no path, and one
+inbound allows only one default fallback destination. Raw VMess TCP and
+raw VLESS TCP work natively. Not live-tested yet: add the NS record,
+then test from a phone.
 
 ## VLESS Reality — the strongest DPI evasion (TCP 8443)
 

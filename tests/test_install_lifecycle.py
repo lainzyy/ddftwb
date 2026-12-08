@@ -153,7 +153,7 @@ class ScriptDeploymentTests(LifecycleSandbox):
     def prepare(self):
         helper = self.copy("install/deploy.sh")
         source = self.work / "source"
-        for name in ("ssh", "xray", "wg", "udp", "openvpn", "hysteria", "hysteria1", "anytls", "juicity", "mieru", "tuic", "ikev2", "dnsboost", "reality", "slipstream", "tools", "webui", "install", "config", "internal/go", "sshws"):
+        for name in ("ssh", "xray", "wg", "udp", "openvpn", "hysteria", "hysteria1", "anytls", "juicity", "mieru", "tuic", "ikev2", "dnsboost", "dnstt", "reality", "slipstream", "tools", "webui", "install", "config", "internal/go", "sshws"):
             (source / name).mkdir(parents=True, exist_ok=True)
             (source / name / "fixture.sh").write_text("#!/bin/bash\n# 2026//ddftwb\nexit 0\n")
         for name in ("theme.sh", "lib.sh", "menu.sh", "uninstall.sh"):
@@ -258,12 +258,12 @@ class UpdateLifecycleTests(LifecycleSandbox):
         source = stage / "source"
         # A complete source tree with the real updater and deployment/rollback
         # helpers. External network, certificate and firewall effects are stubs.
-        for name in ("ssh", "xray", "wg", "udp", "openvpn", "hysteria", "hysteria1", "anytls", "juicity", "mieru", "tuic", "ikev2", "dnsboost", "reality", "slipstream", "tools", "webui", "install", "config", "internal/go", "sshws"):
+        for name in ("ssh", "xray", "wg", "udp", "openvpn", "hysteria", "hysteria1", "anytls", "juicity", "mieru", "tuic", "ikev2", "dnsboost", "dnstt", "reality", "slipstream", "tools", "webui", "install", "config", "internal/go", "sshws"):
             (source / name).mkdir(parents=True, exist_ok=True)
         for name in ("theme.sh", "lib.sh", "menu.sh", "uninstall.sh"):
             (source / name).write_text("# 2026//ddftwb\n# new tree\n")
         (source / "VERSION").write_text("same-version")
-        for name in ("m-ssh", "m-vmess", "m-vless", "m-trojan", "m-ssws", "m-wg", "m-zivpn", "m-openvpn", "m-hysteria", "m-hysteria1", "m-anytls", "m-juicity", "m-mieru", "m-tuic", "m-ikev2", "m-dnsboost", "m-reality", "m-slipstream", "tools-menu"):
+        for name in ("m-ssh", "m-vmess", "m-vless", "m-trojan", "m-ssws", "m-wg", "m-zivpn", "m-openvpn", "m-hysteria", "m-hysteria1", "m-anytls", "m-juicity", "m-mieru", "m-tuic", "m-ikev2", "m-dnsboost", "m-dnstt", "m-reality", "m-slipstream", "tools-menu"):
             (source / "tools" / name).write_text("# 2026//ddftwb\n")
         for name in ("backup.sh", "speedtest.sh", "domain.sh", "running.sh", "list-users.sh", "online.sh"):
             (source / "tools" / name).write_text("# 2026//ddftwb\n")
@@ -820,8 +820,8 @@ run_module() { printf '%s\n' "$2"; }
         result = self.run_bash(command)
         self.assertEqual(result.returncode, 0, result.stderr)
         modules = result.stdout.splitlines()
-        self.assertEqual(modules[-1], "total=19")
-        self.assertEqual(len(modules[:-1]), 19)
+        self.assertEqual(modules[-1], "total=20")
+        self.assertEqual(len(modules[:-1]), 20)
         self.assertFalse(any(p.endswith(("/openvpn.sh", "/ikev2.sh")) for p in modules[:-1]))
 
     def test_heal_does_not_install_missing_addons_from_enabled_package_units(self):

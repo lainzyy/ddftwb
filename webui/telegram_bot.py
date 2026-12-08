@@ -58,16 +58,17 @@ SERVICES = [
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
     "hysteria-server", "hysteria1-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
-    "openvpn-server@server", "slowdns", "slowdns2", "dns-router", "slipstream", "haproxy",
+    "openvpn-server@server", "slowdns", "slowdns2", "slowdns-xray", "dns-router", "slipstream", "haproxy",
     "autovpn-webui", "autovpn-telegram",
 ]
 
 XRAY_PROTOCOLS = {
-    "vmess": ["vmess-ws-tls", "vmess-ws-nontls", "vmess-grpc", "vmess-mkcp"],
-    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality"],
+    "vmess": ["vmess-ws-tls", "vmess-ws-nontls", "vmess-grpc", "vmess-mkcp", "dnstt-vmess"],
+    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality", "dnstt-entry"],
     # Reality is a VLESS user: the same UUID works on every VLESS
-    # inbound (WS, gRPC, mKCP, XHTTP-H3 and Reality, TCP 8443).
-    "reality": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality"],
+    # inbound (WS, gRPC, mKCP, XHTTP-H3, Reality TCP 8443 and the
+    # SlowDNS-Xray entry on loopback 14018).
+    "reality": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality", "dnstt-entry"],
     "trojan": ["trojan-ws-tls", "trojan-grpc"],
     "ssws": ["ssws-ws-tls", "ssws-ws-nontls", "ssws-grpc"],
 }

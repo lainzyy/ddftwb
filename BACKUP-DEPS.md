@@ -42,7 +42,7 @@ URL pattern: `https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>`
 | # | Repo | Clone command | Used by |
 |---|------|---------------|---------|
 | 15 | `ambrop72/badvpn` | `git clone --depth 1 https://github.com/ambrop72/badvpn.git` | `install/ssh.sh` — **armv7 BadVPN, and the fallback for amd64/arm64 when both Rust sources fail** |
-| 16 | DNSTT (David Fifield) | `git clone https://www.bamsoftware.com/git/dnstt.git` | `install/slowdns.sh`, `install/dnsboost.sh` — **no `--depth`** (dumb-HTTP server rejects shallow) |
+| 16 | DNSTT (David Fifield) | `git clone https://www.bamsoftware.com/git/dnstt.git` | `install/slowdns.sh`, `install/dnsboost.sh`, `install/slowdns-xray.sh` (reuses the binary SlowDNS builds — no new URL) — **no `--depth`** (dumb-HTTP server rejects shallow) |
 
 > **badvpn-udpgw sourcing (changed 2026-12-07, user-approved).** amd64 and
 > arm64 now install the Rust drop-in rewrite instead of the `deps-v2`

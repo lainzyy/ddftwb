@@ -1,0 +1,183 @@
+#!/bin/bash
+# 2026//ddftwb
+# Runtime source paths support both the installed tree and repo checkout.
+# shellcheck disable=SC1090,SC1091
+# AutoVPN-Pro - SlowDNS-Xray menu: reach Xray through a DNSTT DNS tunnel.
+#
+# This submenu manages a TRANSPORT, not a protocol. Every existing
+# VMess / VLESS / Trojan / Shadowsocks account already rides this
+# tunnel, so there is deliberately no add/del user entry here - those
+# stay in the normal VMESS / VLESS / TROJAN / SSWS menus.
+for _t in /etc/autoscriptvpn/theme.sh /root/AutoVPN-Pro/theme.sh ./theme.sh; do
+    [[ -f "$_t" ]] && {
+        source "$_t"
+        break
+    }
+done
+# lib.sh defines pause() and menu_restart_services() (theme.sh does not).
+for _l in /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
+done
+
+XRAY_CFG=/etc/xray/config.json
+S1=$(systemctl is-active slowdns-xray 2>/dev/null)
+SR=$(systemctl is-active dns-router 2>/dev/null)
+[[ "$S1" == "active" ]] && S1="${GREEN}ONLINE${NC}" || S1="${RED}OFFLINE${NC}"
+[[ "$SR" == "active" ]] && SR="${GREEN}ONLINE${NC}" || SR="${RED}OFFLINE${NC}"
+
+NS_DOMAIN=""
+[[ -s /etc/vpn/slowdns-xray.conf ]] && NS_DOMAIN=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns-xray.conf 2>/dev/null || true)
+PUBKEY=""
+[[ -s /etc/vpn/dnstt-xray.pub ]] && PUBKEY=$(tr -d '[:space:]' </etc/vpn/dnstt-xray.pub)
+MAIN_DOMAIN="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
+INBOUNDS="${RED}MISSING${NC}"
+if jq -e '.inbounds[] | select(.tag=="dnstt-entry")' "$XRAY_CFG" >/dev/null 2>&1 &&
+    jq -e '.inbounds[] | select(.tag=="dnstt-vmess")' "$XRAY_CFG" >/dev/null 2>&1; then
+    INBOUNDS="${GREEN}PRESENT${NC}"
+fi
+
+theme_banner "SLOWDNS-XRAY (DNSTT -> XRAY)"
+theme_section "INFO"
+printf " ${AQUA}TUNNEL${NC}        : %-28s %b\n" "${NS_DOMAIN:-not configured}" "$S1"
+printf " ${AQUA}ROUTER${NC}        : %-28s %b\n" "UDP 5300 -> UDP 5304" "$SR"
+printf " ${AQUA}ENTRY${NC}         : %-28s\n" "127.0.0.1:14018 (Xray)"
+printf " ${AQUA}VMESS FALLBACK${NC}: %-28s\n" "127.0.0.1:23458 (Xray)"
+printf " ${AQUA}PUBLIC KEY${NC}    : %-28s\n" "${PUBKEY:-not generated}"
+printf " ${AQUA}XRAY INBOUNDS${NC} : %b\n" "$INBOUNDS"
+theme_end
+
+theme_section "MENU"
+echo -e " ${MAGENTA}❮${GOLD}1${MAGENTA}❯${NC} Show Client Config  ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} Check Log"
+echo -e " ${MAGENTA}❮${GOLD}2${MAGENTA}❯${NC} Restart Services    ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} BACK"
+echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} Status / Sockets"
+theme_end
+
+echo ""
+read -rp "$(echo -e "${GOLD}❯ Select Menu : ${NC}")" opt || exit 0
+case $opt in
+    1)
+        clear
+        line='\033[1;38;5;135m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m'
+        echo -e "$line"
+        echo -e "\E[48;5;54;1;38;5;231m      SLOWDNS-XRAY ACCOUNT      \E[0m"
+        echo -e "$line"
+        if [[ -z "$NS_DOMAIN" || -z "$PUBKEY" ]]; then
+            echo -e "SlowDNS-Xray is not installed yet. Run the installer first."
+            echo -e "$line"
+            echo ""
+            pause
+            exec bash "$0"
+        fi
+        echo -e "NS domain   : $NS_DOMAIN"
+        echo -e "Public key  : $PUBKEY"
+        echo -e "DNS record  : $NS_DOMAIN NS ${MAIN_DOMAIN:-<your main domain>}"
+        echo -e "$line"
+        echo -e "1. Start the DNS tunnel on the client (needs the dnstt-client binary):"
+        echo -e "     dnstt-client -privkey $PUBKEY $NS_DOMAIN 127.0.0.1:10000"
+        echo -e "   Leave it running. Everything below points at 127.0.0.1:10000,"
+        echo -e "   so the client never talks to this VPS directly."
+        echo -e "$line"
+        echo -e "2. Pick an account (existing accounts work as-is):"
+        VM_FIRST=$(jq -r '[.inbounds[] | select(.tag=="vmess-ws-tls") | .settings.clients[]?][0].email // ""' "$XRAY_CFG" 2>/dev/null)
+        VL_FIRST=$(jq -r '[.inbounds[] | select(.tag=="vless-ws-tls") | .settings.clients[]?][0].email // ""' "$XRAY_CFG" 2>/dev/null)
+        DEF_USER="${VM_FIRST:-$VL_FIRST}"
+        read -rp "Username [${DEF_USER:-none}]: " typed || typed=""
+        user="$(printf '%s' "${typed:-$DEF_USER}" | tr -d '[:space:]')"
+        if [[ -z "$user" ]]; then
+            echo -e "No Xray accounts found. Add one from the VMESS/VLESS menu first."
+            echo -e "$line"
+            echo ""
+            pause
+            exec bash "$0"
+        fi
+        uuid=$(jq -r --arg u "$user" '[.inbounds[] | select(.tag=="vmess-ws-tls" or .tag=="vless-ws-tls") | .settings.clients[]? | select(.email==$u) | .id][0] // ""' "$XRAY_CFG" 2>/dev/null)
+        if [[ -z "$uuid" ]]; then
+            echo -e "No account named '$user' on the VMess/VLESS inbounds."
+            echo -e "$line"
+            echo ""
+            pause
+            exec bash "$0"
+        fi
+        password=$(jq -r --arg u "$user" '[.inbounds[] | select(.tag=="trojan-ws-tls") | .settings.clients[]? | select(.email==$u) | .password][0] // ""' "$XRAY_CFG" 2>/dev/null)
+        cipher=$(jq -r --arg u "$user" '[.inbounds[] | select(.tag=="ssws-ws-tls") | .settings.clients[]? | select(.email==$u) | (.method // "aes-128-gcm")][0] // "aes-128-gcm"' "$XRAY_CFG" 2>/dev/null)
+        ss_pass=$(jq -r --arg u "$user" '[.inbounds[] | select(.tag=="ssws-ws-tls") | .settings.clients[]? | select(.email==$u) | .password][0] // ""' "$XRAY_CFG" 2>/dev/null)
+        echo -e "Account     : $user"
+        echo -e "$line"
+        echo -e "Link - VMess over WebSocket (recommended):"
+        echo -e "vmess://$(printf '{"v":"2","ps":"%s","add":"127.0.0.1","port":"10000","id":"%s","aid":"0","net":"ws","type":"none","host":"%s","path":"/vmess","tls":"none"}' "$user-dnstt" "$uuid" "$NS_DOMAIN" | base64 -w 0 | tr -d '\n')"
+        echo -e "$line"
+        echo -e "Link - VMess raw TCP (fastest, no WebSocket):"
+        echo -e "vmess://$(printf '{"v":"2","ps":"%s","add":"127.0.0.1","port":"10000","id":"%s","aid":"0","net":"tcp","type":"none","tls":"none"}' "$user-dnstt-tcp" "$uuid" | base64 -w 0 | tr -d '\n')"
+        echo -e "$line"
+        echo -e "Link - VLESS raw TCP:"
+        echo -e "vless://$uuid@127.0.0.1:10000?encryption=none&security=none&type=tcp#$user-dnstt"
+        echo -e "$line"
+        if [[ -n "$password" ]]; then
+            echo -e "Link - Trojan over WebSocket:"
+            echo -e "trojan://$(printf '%s' "$password" | jq -sRr '@uri')@127.0.0.1:10000?path=%2Ftrojan-ws&type=ws&security=none#$user-dnstt"
+            echo -e "$line"
+        fi
+        if [[ -n "$ss_pass" ]]; then
+            echo -e "Link - Shadowsocks over WebSocket:"
+            echo -e "ss://$(printf '%s:%s@127.0.0.1:10000' "$cipher" "$ss_pass" | base64 -w 0 | tr '+/' '-_' | tr -d '=')/?plugin=v2ray-plugin%3Bpath%3D%2Fss-ws#$user-dnstt"
+            echo -e "$line"
+        fi
+        echo -e "Notes:"
+        echo -e "  * Host is always 127.0.0.1 and port always 10000 - the tunnel"
+        echo -e "    endpoint - because dnstt-client terminates the DNS tunnel."
+        echo -e "  * The first two links need no path editing; Trojan/SS ride the"
+        echo -e "    /trojan-ws and /ss-ws WebSocket fallbacks of the entry inbound."
+        echo -e "  * Raw VMess TCP lands on the dnstt-vmess inbound (23458)."
+        echo -e "$line"
+        out="/root/accounts/dnstt-xray-$user.txt"
+        if mkdir -p /root/accounts 2>/dev/null && [[ -w /root/accounts ]]; then
+            {
+                echo "# 2026//ddftwb"
+                echo "# SlowDNS-Xray client configuration for $user"
+                echo "# Start first: dnstt-client -privkey $PUBKEY $NS_DOMAIN 127.0.0.1:10000"
+                echo "vmess-ws://127.0.0.1:10000 path=/vmess uuid=$uuid"
+                echo "vmess-tcp://127.0.0.1:10000 uuid=$uuid"
+                echo "vless-tcp://127.0.0.1:10000 uuid=$uuid"
+            } >"$out" 2>/dev/null && echo -e "Saved on the server: $out"
+        fi
+        echo -e "$line"
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    2)
+        menu_restart_services slowdns-xray dns-router
+        sleep 2
+        exec bash "$0"
+        ;;
+    3)
+        echo ""
+        echo " Listening sockets:"
+        ss -uln 2>/dev/null | grep -E ':5304 ' || echo "  Nothing on UDP 5304 (the DNSTT tunnel)."
+        ss -tln 2>/dev/null | grep -E '127.0.0.1:(14018|23458) ' || echo "  Nothing on 14018/23458 (the Xray entry inbounds)."
+        echo ""
+        echo " Router branch:"
+        grep -o -- '--dnstt-xray-domain [^ ]*' /etc/systemd/system/dns-router.service 2>/dev/null || echo "  Not configured yet."
+        echo ""
+        echo " Service status:"
+        systemctl status slowdns-xray --no-pager 2>/dev/null | head -n 12 || true
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    4)
+        journalctl -u slowdns-xray -u dns-router --no-pager -n 50
+        echo ""
+        pause
+        exec bash "$0"
+        ;;
+    x) exec menu ;;
+    *)
+        echo "Invalid option!"
+        sleep 1
+        exec bash "$0"
+        ;;
+esac

@@ -286,9 +286,9 @@ INSTALL_TELEGRAM="$(ask_yes_no "Install the Telegram bot (needs a bot token late
 chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 # Total module count for the numbered progress headers. Web UI and
 # Telegram are optional, so count only the ones actually enabled.
-# 19 default modules, including Account Limits, plus 1 each for
+# 20 default modules, including Account Limits, plus 1 each for
 # Web UI / Telegram when enabled. OpenVPN and IKEv2 are menu addons.
-MODULE_TOTAL=19
+MODULE_TOTAL=20
 [[ "$INSTALL_WEBUI" == "y" ]] && MODULE_TOTAL=$((MODULE_TOTAL + 1))
 [[ "$INSTALL_TELEGRAM" == "y" ]] && MODULE_TOTAL=$((MODULE_TOTAL + 1))
 run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
@@ -301,6 +301,7 @@ run_module "UDP ZiVPN" "$SCRIPT_DIR/install/zivpn.sh"
 run_module "SlowDNS (DNSTT)" "$SCRIPT_DIR/install/slowdns.sh"
 run_module "DNS Boost (parallel DNSTT + V2Ray)" "$SCRIPT_DIR/install/dnsboost.sh"
 run_module "Slipstream (QUIC over DNS)" "$SCRIPT_DIR/install/slipstream.sh"
+run_module "SlowDNS-Xray (DNSTT -> Xray)" "$SCRIPT_DIR/install/slowdns-xray.sh"
 run_module "Hysteria2 (QUIC/UDP)" "$SCRIPT_DIR/install/hysteria.sh"
 run_module "Hysteria1 (QUIC/UDP, obfs)" "$SCRIPT_DIR/install/hysteria1.sh"
 run_module "AnyTLS (sing-box)" "$SCRIPT_DIR/install/anytls.sh"
@@ -441,6 +442,7 @@ print_svc slowdns "SlowDNS (DNSTT)"
 print_svc slowdns2 "SlowDNS 2 (DNSTT v2dns, DNS Boost)"
 print_svc dns-router "DNS Boost router (UDP 5300)"
 print_svc slipstream "Slipstream (QUIC over DNS)"
+print_svc slowdns-xray "SlowDNS-Xray (DNSTT -> Xray)"
 print_svc hysteria-server "Hysteria2 (QUIC/UDP 443)"
 print_svc hysteria1-server "Hysteria1 (QUIC/UDP 2005, obfs)"
 print_svc_port sing-box tcp 14443 "AnyTLS (sing-box, backend TCP 14443)"

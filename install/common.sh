@@ -208,8 +208,10 @@ xray_merge_clients() {
             if (.settings | has("clients")) then
                 .settings.clients = (
                     if ($clients | has($tag)) then $clients[$tag]
-                    elif $tag == "vmess-mkcp" then ($clients["vmess-ws-tls"] // [])
-                    elif ($tag == "vless-mkcp" or $tag == "vless-xhttp-h3" or $tag == "vless-reality")
+                    elif $tag == "vmess-mkcp" or $tag == "dnstt-vmess"
+                        then ($clients["vmess-ws-tls"] // [])
+                    elif ($tag == "vless-mkcp" or $tag == "vless-xhttp-h3" or $tag == "vless-reality"
+                          or $tag == "dnstt-entry")
                         then ($clients["vless-ws-tls"] // [])
                     else .settings.clients end
                 )
@@ -402,6 +404,76 @@ setup_slowdns_domain() {
         printf 'NS_DOMAIN="%s"\n' "$ns"
     } >"$candidate"
     if ! chmod 600 "$candidate" || ! mv -f "$candidate" /etc/vpn/slowdns.conf; then
+        rm -f "$candidate"
+        return 1
+    fi
+    printf '%s\n' "$ns"
+}
+
+# setup_slowdns_xray_domain -> prints ONLY the SlowDNS-Xray NS domain on
+# stdout, all logs to stderr (same rule as setup_domain). Mirrors
+# setup_slowdns_domain but for the DNSTT tunnel that fronts Xray
+# (install/slowdns-xray.sh): default dnstt.<base-domain>, saved in
+# /etc/vpn/slowdns-xray.conf.
+#
+# DNSTT serves exactly one domain per instance and the router picks a
+# backend by QNAME suffix, so this domain MUST differ from the SlowDNS
+# (dns.<base>), DNS Boost (v2dns.<base>) and Slipstream (slip.<base>)
+# domains - otherwise two tunnels would answer for the same name.
+setup_slowdns_xray_domain() {
+    local ns="" domain base_domain def input candidate other used
+    if [[ -s /etc/vpn/slowdns-xray.conf ]]; then
+        ns=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns-xray.conf 2>/dev/null || true)
+        ns=$(normalize_domain "$ns")
+        if valid_domain "$ns"; then
+            step "Using saved SlowDNS-Xray NS domain: $ns"
+        else
+            warn "Ignoring invalid saved SlowDNS-Xray domain settings."
+            ns=""
+        fi
+    fi
+    if [[ -z "$ns" ]]; then
+        domain=$(normalize_domain "$(cat /root/domain 2>/dev/null)")
+        base_domain="$domain"
+        [[ "$domain" != *.*.* ]] || base_domain="${domain#*.}"
+        def="dnstt.$base_domain"
+        valid_domain "$domain" && valid_domain "$def" || def=""
+        while ! valid_domain "$ns"; do
+            input=""
+            if ! read -rp "SlowDNS-Xray NS domain${def:+ [$def]}: " input >&2; then
+                [[ -n "$def" ]] || {
+                    err "No valid SlowDNS-Xray domain and stdin is closed."
+                    return 1
+                }
+                ns="$def"
+            else
+                ns=$(normalize_domain "${input:-$def}")
+            fi
+            valid_domain "$ns" || err "Use a valid fully-qualified SlowDNS-Xray NS domain."
+        done
+    fi
+    # Refuse a domain another tunnel already answers for: two
+    # dnstt-server instances on one name means one of them silently
+    # never receives a query.
+    for other in /etc/vpn/slowdns.conf /etc/vpn/dnsboost.conf /etc/vpn/slipstream.conf; do
+        [[ -s "$other" ]] || continue
+        # Exact string compare, not a regex match: a "." in a domain
+        # would otherwise match any character and could refuse a
+        # perfectly valid name.
+        used=$(grep -oP '^(NS_DOMAIN|DNSBOOST_NS_DOMAIN|SLIPSTREAM_NS_DOMAIN)="\K[^"]+' "$other" 2>/dev/null || true)
+        if [[ -n "$used" && "$used" == "$ns" ]]; then
+            err "Domain $ns is already used by $other - SlowDNS-Xray needs its own NS domain."
+            return 1
+        fi
+    done
+    mkdir -p /etc/vpn || return 1
+    candidate=$(mktemp /etc/vpn/.slowdns-xray.XXXXXX) || return 1
+    {
+        printf '# %s\n' "$COPYRIGHT_LINE"
+        [[ ! -f /etc/vpn/slowdns-xray.conf ]] || grep -vE '^(NS_DOMAIN=|# 2026//ddftwb$)' /etc/vpn/slowdns-xray.conf
+        printf 'NS_DOMAIN="%s"\n' "$ns"
+    } >"$candidate"
+    if ! chmod 600 "$candidate" || ! mv -f "$candidate" /etc/vpn/slowdns-xray.conf; then
         rm -f "$candidate"
         return 1
     fi
@@ -1515,6 +1587,7 @@ HEAL_MAP=(
     "udpgw:ssh" "udp-custom:ssh" "stunnel4:stunnel" "wg-quick@wg0:wg"
     "zivpn:zivpn" "openvpn-server@server:openvpn" "slowdns:slowdns"
     "dns-router:dnsboost" "slowdns2:dnsboost" "slipstream:slipstream" "hysteria-server:hysteria"
+    "slowdns-xray:slowdns-xray"
     "hysteria1-server:hysteria1"
     "sing-box:anytls" "juicity-server:juicity" "mita:mieru"
     "strongswan-starter:ikev2" "strongswan:ikev2" "haproxy:haproxy" "autovpn-webui:webui"

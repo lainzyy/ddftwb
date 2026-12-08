@@ -572,8 +572,8 @@ xray_apply() {
 # "reality" user is a VLESS user whose record says so — same tags.
 xray_tags_for() {
     case "$1" in
-        vmess) echo "vmess-ws-tls vmess-ws-nontls vmess-grpc vmess-mkcp" ;;
-        vless) echo "vless-ws-tls vless-ws-nontls vless-grpc vless-mkcp vless-xhttp-h3 vless-reality" ;;
+        vmess) echo "vmess-ws-tls vmess-ws-nontls vmess-grpc vmess-mkcp dnstt-vmess" ;;
+        vless) echo "vless-ws-tls vless-ws-nontls vless-grpc vless-mkcp vless-xhttp-h3 vless-reality dnstt-entry" ;;
         reality) xray_tags_for vless ;;
         trojan) echo "trojan-ws-tls trojan-grpc" ;;
         ssws) echo "ssws-ws-tls ssws-ws-nontls ssws-grpc" ;;

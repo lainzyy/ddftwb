@@ -73,6 +73,14 @@ tree or overwrite newer accounts with old account backups.
   points (EOF at selection, failed and successful restart, inactive
   units, log/back navigation, account dispatch) and all 28 Xray
   option/protocol combinations, with theme rendering stubbed out.
+  The SlowDNS-Xray submenu is part of that set (9 menu tests total).
+- tests/test_protocol_menus.py also covers the SlowDNS-Xray transport
+  front (menu 29): closed-stdin exit, failed/successful restart of
+  `slowdns-xray dns-router`, inactive-unit reporting, log/back
+  navigation, and the client-config export — it must print the
+  `dnstt-client` command and decode to VMess WS/TCP links bound to
+  127.0.0.1:10000 for an account that already exists, and it must
+  refuse to invent links when the module is not installed.
 - tests/test_account_lifecycle.py covers account operations whose
   failure used to report success: ZiVPN add/trial rebuild rollback,
   ZiVPN renew abort with the old expiry retained, SSH edit at EOF
@@ -100,10 +108,10 @@ a skipped test is not proof of interoperability.
 
 Validation for this audit: the complete native-enabled suite passed
 **202 tests**, including authenticated Xray WS/WSS/gRPC and the 65-second
-idle probe. The protocol-menu suite passed 7 tests and the account
+idle probe. The protocol-menu suite passed 9 tests and the account
 lifecycle suite 7 tests. Go tests/vet, 32 Python SSH transport tests,
 whole-tree Bash syntax, `shfmt -d -i 4 -ci` and ShellCheck at every
-severity (0 findings across all 177 tracked shell scripts) passed, as did
+severity (0 findings across all 179 tracked shell scripts) passed, as did
 `git diff --check`.
 
 shfmt runs with `-i 4 -ci`: this repo indents four spaces and nests
@@ -114,11 +122,20 @@ Formatting is not cosmetic here — `shfmt` canonicalises redirections
 fixture now matches `cat >+\s*/etc/stunnel/stunnel.conf` instead of
 requiring a space.
 
-Two earlier full runs returned one HTTP 502 at the idle probe handshake;
-the isolated native class (9 tests) and a subsequent complete run passed.
-The failure is intermittent and its cause is not established — the idle
-test now prints `nginx-error.log` on a handshake failure so the failing
-upstream is captured when it recurs.
+Full runs occasionally return HTTP 502 from the native gateway tests
+(`test_tunnel_survives_more_than_sixty_seconds_idle`,
+`test_ws_and_wss_paths_with_and_without_alpn`); the isolated native
+class (9 tests) passes every time. The idle test prints
+`nginx-error.log` on a handshake failure, and that capture now shows
+two distinct things on this Termux/Android host: ADB `CNXN` packets
+arriving at the test's PROXY-protocol listener (`broken header:
+"CNXN..." while reading PROXY protocol`), and
+`connect() failed (111: Connection refused) ... upstream:
+http://127.0.0.1:<port>/vmess` — nginx proxying to an upstream socket
+that had already closed. So the 502 is a port/startup race amplified by
+unrelated local traffic on a shared device, not a gateway config
+regression: it reproduces only under full-suite load. Re-run the class
+in isolation before treating a 502 as a real failure.
 
 ## Required fresh-VPS checks
 

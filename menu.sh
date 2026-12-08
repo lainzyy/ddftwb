@@ -110,6 +110,7 @@ TUIC=$(svc_status sing-box)
 IKEV2=$(addon_status ikev2)
 DNSBOOST=$(svc_status dns-router)
 SLIPSTREAM=$(svc_status slipstream)
+SLOWDNSXRAY=$(svc_status slowdns-xray)
 
 # ---------- user counts (registered accounts, not online) ----------
 VMESS=$(jq '[.inbounds[] | select(.tag=="vmess-ws-tls").settings.clients[]?] | length' "$CONFIG" 2>/dev/null || echo 0)
@@ -219,6 +220,7 @@ svc_line "ANYTLS" "$ANYTLS" "JUICITY" "$JUICITY"
 svc_line "MIERU" "$MIERU" "TUIC" "$TUIC"
 svc_line "IKEV2" "$IKEV2" "DNSBOOST" "$DNSBOOST"
 svc_line "SLIPSTREAM" "$SLIPSTREAM" "HYSTERIA1" "$HYSTERIA1"
+svc_line "DNS-XRAY" "$SLOWDNSXRAY"
 theme_end
 
 # ---------- menu ----------
@@ -238,6 +240,7 @@ echo -e " ${MAGENTA}❮${GOLD}23${MAGENTA}❯${NC} ${WHITE}IKEV2 ADDON${NC}  ${M
 echo -e " ${MAGENTA}❮${GOLD}25${MAGENTA}❯${NC} ${WHITE}REALITY${NC}       ${MAGENTA}❮${GOLD}26${MAGENTA}❯${NC} ${WHITE}SLIPSTREAM${NC}"
 echo -e " ${MAGENTA}❮${GOLD}27${MAGENTA}❯${NC} ${WHITE}MANAGE SERVICES${NC}    ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
 echo -e " ${MAGENTA}❮${GOLD}28${MAGENTA}❯${NC} ${WHITE}HYSTERIA1${NC}"
+echo -e " ${MAGENTA}❮${GOLD}29${MAGENTA}❯${NC} ${WHITE}SLOWDNS-XRAY${NC}"
 theme_end
 
 theme_footer
@@ -316,6 +319,7 @@ case $menu in
     26) run_submenu m-slipstream ;;
     27) run_tool /etc/autoscriptvpn/tools/services.sh ;;
     28) run_submenu m-hysteria1 ;;
+    29) run_submenu m-dnstt ;;
     x) exit 0 ;;
     *)
         echo -e "${RED}Invalid menu!${NC}"

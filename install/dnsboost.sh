@@ -228,6 +228,14 @@ if [[ -s /etc/vpn/slipstream.conf ]]; then
     SLIP_DOM=$(grep -oP '^SLIPSTREAM_NS_DOMAIN="\K[^"]+' /etc/vpn/slipstream.conf 2>/dev/null || true)
     [[ -n "$SLIP_DOM" ]] && SLIP_ARGS=" --slip-domain $SLIP_DOM --slip-backend 127.0.0.1:5303"
 fi
+# Same rule for SlowDNS-Xray: a dnsboost re-install must not silently
+# drop the fourth branch (install/slowdns-xray.sh adds these args; this
+# keeps the unit correct when dnsboost is re-run on its own).
+DNSTT_XRAY_ARGS=""
+if [[ -s /etc/vpn/slowdns-xray.conf ]]; then
+    DNSTT_DOM=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns-xray.conf 2>/dev/null || true)
+    [[ -n "$DNSTT_DOM" ]] && DNSTT_XRAY_ARGS=" --dnstt-xray-domain $DNSTT_DOM --dnstt-xray-backend 127.0.0.1:5304"
+fi
 cat >/etc/systemd/system/dns-router.service <<EOF || exit 1
 # 2026//ddftwb
 [Unit]
@@ -237,7 +245,7 @@ After=network.target slowdns.service slowdns2.service
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/bin/python3 /usr/local/bin/dns-router.py --old-domain $NS_DOMAIN --new-domain $NS2_DOMAIN --listen :5300 --old-backend 127.0.0.1:5302 --new-backend 127.0.0.1:5301$SLIP_ARGS
+ExecStart=/usr/bin/python3 /usr/local/bin/dns-router.py --old-domain $NS_DOMAIN --new-domain $NS2_DOMAIN --listen :5300 --old-backend 127.0.0.1:5302 --new-backend 127.0.0.1:5301$SLIP_ARGS$DNSTT_XRAY_ARGS
 Restart=always
 RestartSec=3
 

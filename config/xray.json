@@ -208,6 +208,54 @@
       "tag": "dns-socks"
     },
     {
+      "listen": "127.0.0.1",
+      "port": 14018,
+      "protocol": "vless",
+      "settings": {
+        "clients": [],
+        "decryption": "none",
+        "fallbacks": [
+          {
+            "dest": 14016,
+            "path": "/vless"
+          },
+          {
+            "dest": 23456,
+            "path": "/vmess"
+          },
+          {
+            "dest": 25432,
+            "path": "/trojan-ws"
+          },
+          {
+            "dest": 30300,
+            "path": "/ss-ws"
+          },
+          {
+            "dest": 23458
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "none"
+      },
+      "tag": "dnstt-entry"
+    },
+    {
+      "listen": "127.0.0.1",
+      "port": 23458,
+      "protocol": "vmess",
+      "settings": {
+        "clients": []
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "none"
+      },
+      "tag": "dnstt-vmess"
+    },
+    {
       "listen": "0.0.0.0",
       "port": 16491,
       "protocol": "vmess",

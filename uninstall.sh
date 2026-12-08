@@ -84,7 +84,7 @@ services=(
     dropbear dropbear-ws stunnel-ws ws-dropbear ws-stunnel
     udp-custom udpgw stunnel4
     wg-quick@wg0 zivpn
-    openvpn-server@server slowdns slowdns2 dns-router slipstream
+    openvpn-server@server slowdns slowdns2 slowdns-xray dns-router slipstream
     hysteria-server hysteria1-server sing-box juicity-server mita mita-start strongswan-starter
 )
 for svc in "${services[@]}"; do
@@ -122,6 +122,7 @@ rm -f /etc/systemd/system/udpgw.service
 rm -f /etc/systemd/system/zivpn.service
 rm -f /etc/systemd/system/slowdns.service
 rm -f /etc/systemd/system/slowdns2.service
+rm -f /etc/systemd/system/slowdns-xray.service
 rm -f /etc/systemd/system/dns-router.service
 rm -f /etc/systemd/system/slipstream.service
 rm -f /etc/systemd/system/autovpn-webui.service
@@ -155,6 +156,7 @@ rm -rf /etc/hysteria /etc/hysteria1 /etc/sing-box /etc/juicity /etc/mieru /etc/m
 rm -rf /etc/ikev2 /etc/ipsec.d
 rm -f /etc/ipsec.conf /etc/ipsec.secrets /etc/strongswan.conf
 rm -f /etc/vpn/dnstt2.key /etc/vpn/dnstt2.pub /etc/vpn/dnsboost.conf /etc/vpn/reality.conf
+rm -f /etc/vpn/dnstt-xray.key /etc/vpn/dnstt-xray.pub /etc/vpn/slowdns-xray.conf
 rm -rf /etc/vpn/slipstream /etc/vpn/slipstream.conf
 
 # ---------- remove configs ----------
@@ -226,7 +228,7 @@ chmod 644 /etc/issue.net
 info "Removing menu commands..."
 for bin in menu vpn m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn \
     m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic \
-    m-ikev2 m-dnsboost m-reality m-slipstream \
+    m-ikev2 m-dnsboost m-dnstt m-reality m-slipstream \
     tools-menu backup.sh speedtest.sh domain.sh running.sh \
     list-users.sh online.sh usage.sh; do
     rm -f "/usr/bin/$bin" "/usr/local/bin/$bin"

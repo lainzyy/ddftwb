@@ -70,6 +70,8 @@ DNSTT_PUBKEY = "/etc/vpn/dnstt.pub"
 DNSBOOST_CONF = "/etc/vpn/dnsboost.conf"
 DNSTT2_PUBKEY = "/etc/vpn/dnstt2.pub"
 SLIPSTREAM_CONF = "/etc/vpn/slipstream.conf"
+SLOWDNS_XRAY_CONF = "/etc/vpn/slowdns-xray.conf"
+DNSTT_XRAY_PUBKEY = "/etc/vpn/dnstt-xray.pub"
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{2,31}$")
 UUID_RE = re.compile(
@@ -88,17 +90,18 @@ SERVICES = [
     "udpgw", "udp-custom", "wg-quick@wg0", "zivpn",
     "hysteria-server", "hysteria1-server", "sing-box", "juicity-server", "mita",
     "strongswan-starter",
-    "openvpn-server@server", "slowdns", "slowdns2", "dns-router", "slipstream", "haproxy",
+    "openvpn-server@server", "slowdns", "slowdns2", "slowdns-xray", "dns-router", "slipstream", "haproxy",
     "autovpn-webui", "autovpn-telegram",
 ]
 
 # Xray inbound tags, exact, from CONTRACT.md
 XRAY_PROTOCOLS = {
-    "vmess": ["vmess-ws-tls", "vmess-ws-nontls", "vmess-grpc", "vmess-mkcp"],
-    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality"],
+    "vmess": ["vmess-ws-tls", "vmess-ws-nontls", "vmess-grpc", "vmess-mkcp", "dnstt-vmess"],
+    "vless": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality", "dnstt-entry"],
     # Reality is a VLESS user: the same UUID works on every VLESS
-    # inbound (WS, gRPC, mKCP, XHTTP-H3 and Reality, TCP 8443).
-    "reality": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality"],
+    # inbound (WS, gRPC, mKCP, XHTTP-H3, Reality TCP 8443 and the
+    # SlowDNS-Xray entry on loopback 14018).
+    "reality": ["vless-ws-tls", "vless-ws-nontls", "vless-grpc", "vless-mkcp", "vless-xhttp-h3", "vless-reality", "dnstt-entry"],
     "trojan": ["trojan-ws-tls", "trojan-grpc"],
     "ssws": ["ssws-ws-tls", "ssws-ws-nontls", "ssws-grpc"],
 }
@@ -332,6 +335,25 @@ def slipstream_info():
     return {
         "ns_domain": cfg.get("SLIPSTREAM_NS_DOMAIN", ""),
         "status": service_status("slipstream"),
+        "router": service_status("dns-router"),
+    }
+
+
+def slowdns_xray_info():
+    """SlowDNS-Xray tunnel (DNSTT front for Xray) for the dashboard
+    card, mirroring dnsboost_info(). The client still needs a
+    dnstt-client; Xray accounts themselves are unchanged."""
+    cfg = read_kv_file(SLOWDNS_XRAY_CONF)
+    pubkey = ""
+    try:
+        with open(DNSTT_XRAY_PUBKEY, "r", encoding="utf-8") as fh:
+            pubkey = fh.read().strip()
+    except OSError:
+        pubkey = ""
+    return {
+        "ns_domain": cfg.get("NS_DOMAIN", ""),
+        "pubkey": pubkey,
+        "status": service_status("slowdns-xray"),
         "router": service_status("dns-router"),
     }
 
@@ -912,7 +934,8 @@ def dashboard():
         statuses=statuses, counts=counts, xray_counts=xray_counts,
         online=online, total_online=total_online,
         info=server_info(), slowdns=slowdns_info(),
-        dnsboost=dnsboost_info(), slipstream=slipstream_info())
+        dnsboost=dnsboost_info(), slipstream=slipstream_info(),
+        dnsttx=slowdns_xray_info())
 
 
 # ------------------------------------------------------------------ users

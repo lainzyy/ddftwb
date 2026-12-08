@@ -77,7 +77,7 @@ fi
 
 # Snapshot only managed paths; never restore account DBs from stale copies.
 # Keep the private path and service manifests for manual disaster recovery.
-UNITS="xray nginx haproxy dropbear dropbear-ws stunnel-ws ws-dropbear ws-stunnel stunnel4 udp-custom udpgw wg-quick@wg0 openvpn-server@server zivpn slowdns slowdns2 dns-router slipstream autovpn-webui autovpn-telegram hysteria-server hysteria1-server sing-box juicity-server mita mita-start strongswan-starter"
+UNITS="xray nginx haproxy dropbear dropbear-ws stunnel-ws ws-dropbear ws-stunnel stunnel4 udp-custom udpgw wg-quick@wg0 openvpn-server@server zivpn slowdns slowdns2 slowdns-xray dns-router slipstream autovpn-webui autovpn-telegram hysteria-server hysteria1-server sing-box juicity-server mita mita-start strongswan-starter"
 PATHS=(/etc/autoscriptvpn
     /usr/local/bin/dropbearws /usr/local/bin/stunnelws
     /usr/local/bin/ws-dropbear.py /usr/local/bin/ws-stunnel.py
@@ -96,7 +96,7 @@ PATHS=(/etc/autoscriptvpn
     /etc/hysteria/cert.crt /etc/hysteria/private.key
     /etc/juicity/cert.crt /etc/juicity/private.key
     /usr/bin/menu /usr/local/bin/vpn)
-for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-reality m-slipstream tools-menu; do
+for m in m-ssh m-vmess m-vless m-trojan m-ssws m-wg m-zivpn m-openvpn m-hysteria m-hysteria1 m-anytls m-juicity m-mieru m-tuic m-ikev2 m-dnsboost m-dnstt m-reality m-slipstream tools-menu; do
     PATHS+=("/usr/bin/$m")
 done
 for t in backup.sh speedtest.sh domain.sh running.sh list-users.sh online.sh; do PATHS+=("/usr/bin/$t"); done
@@ -236,6 +236,10 @@ for svc in "${RESTARTED[@]}"; do
         slipstream)
             proto=udp
             port=5303
+            ;;
+        slowdns-xray)
+            proto=udp
+            port=5304
             ;;
         mita) port=9443 ;;
         strongswan-starter)

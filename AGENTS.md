@@ -23,7 +23,7 @@ AutoscriptXRAY). Focused Go/Python transport tests; no CI or lint config.
 
 ## Verification
 
-The shell inventory is 177 files and includes the extensionless menus
+The shell inventory is 179 files and includes the extensionless menus
 (`m-*`, `tools-menu`) — a bare `-name '*.sh'` misses them. Keep a
 newline-delimited list and feed it with `xargs -a`; this shell does not
 word-split unquoted variables, so `shfmt -d $flags` silently reports zero
