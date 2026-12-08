@@ -101,6 +101,13 @@ valid_domain "$NS_DOMAIN" && valid_domain "$NS2_DOMAIN" && [[ "$NS_DOMAIN" != "$
         err "DNS Boost needs two valid, distinct saved tunnel domains. Repair the domain settings before reinstalling."
         exit 1
     }
+# The router routes by QNAME suffix, so this domain must not duplicate
+# or nest under a domain another tunnel (Slipstream, SlowDNS-Xray)
+# already answers for - the branch checked first would swallow it.
+if NS2_CONFLICT=$(ns_domain_conflict "$NS2_DOMAIN" /etc/vpn/dnsboost.conf); then
+    err "DNS Boost domain $NS2_DOMAIN is already used by ${NS2_CONFLICT%% *} (${NS2_CONFLICT#* }) - each DNS tunnel needs its own NS domain."
+    exit 1
+fi
 step "Old SlowDNS NS domain : $NS_DOMAIN"
 step "DNS Boost NS domain  : $NS2_DOMAIN"
 warn "DNS Boost needs an NS record at your DNS provider: $NS2_DOMAIN NS -> $DOMAIN — without it, no client can reach the new tunnel."

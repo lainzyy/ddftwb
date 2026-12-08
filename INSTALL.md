@@ -122,6 +122,13 @@ tunnelling**, for example `dns.example.com`.
    If UDP 53 is already used by another DNS service on the VPS
    (for example `systemd-resolved` on port 53), stop it first:
    `systemctl stop systemd-resolved; systemctl disable systemd-resolved`.
+5. **The NS name is yours alone.** DNS Boost, Slipstream and
+   SlowDNS-Xray each need their own name (`v2dns.`, `slip.`,
+   `dnstt.`); the router on 5300 picks the tunnel by name suffix, so
+   a shared name (or a name nested under another tunnel's name) sends
+   every query to the wrong tunnel. The installers refuse such a
+   name. Verify the delegation any time with:
+   `dig +short NS dns.example.com`.
 
 ### DNS Boost NS domain
 
@@ -532,6 +539,11 @@ of them, and it creates no new accounts.
   provider. The installer prints it and refuses an NS domain that
   SlowDNS, DNS Boost or Slipstream already answers for (two
   `dnstt-server` instances on one name means one never gets a query).
+  At the end of the install it runs `dig +short NS dnstt.<domain>`
+  and reports OK / MISSING / MISMATCH — a missing record is only a
+  warning, because the record lives at your DNS provider and the
+  installer cannot create it. Check again any time from menu 29
+  (SLOWDNS-XRAY) -> 3 (Status), which prints the same result.
 - **Clients:** run `dnstt-client -privkey <pubkey> dnstt.<domain> 127.0.0.1:10000`
   on the device and leave it running, then point a normal profile at
   `127.0.0.1:10000`. Menu 29 (SLOWDNS-XRAY) -> Show Client Config

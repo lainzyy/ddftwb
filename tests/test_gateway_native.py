@@ -76,21 +76,14 @@ class NativeGatewayTests(unittest.TestCase):
         cls.work = Path(cls.temp.name)
         cls.root = cls.work / "root"
         cls.ports = {}
+        cls.reserved = {}
         cls.servers = []
         cls.processes = []
         cls.logs = []
         cls.addClassCleanup(cls.shutdown)
         for port in (80, 443, 10080, 10443, 10444, 10445, 2082, 2096, 14443, 109, 18080,
                      23456, 23457, 14016, 14017, 25432, 30300, 30301):
-            with socket.socket() as sock:
-                sock.bind(("127.0.0.1", 0))
-                candidate = sock.getsockname()[1]
-                while candidate in cls.ports.values():
-                    sock.close()
-                    sock = socket.socket()
-                    sock.bind(("127.0.0.1", 0))
-                    candidate = sock.getsockname()[1]
-                cls.ports[port] = candidate
+            cls.reserve(port)
         for name in ("etc/xray", "etc/vpn", "etc/haproxy"):
             (cls.root / name).mkdir(parents=True)
         cls.cert, cls.key = cls.root / "etc/xray/cert.crt", cls.root / "etc/xray/private.key"
@@ -153,6 +146,11 @@ class NativeGatewayTests(unittest.TestCase):
                 except OSError:
                     pass
         cls.serve(14443, AnyTLS)
+        # A backend that never came up surfaces much later as an
+        # unexplained 502 from nginx; name the port here instead.
+        for backend in (109, 18080, 2082, 23456, 23457, 14016, 14017,
+                        25432, 30300, 30301, 2096, 14443):
+            cls.ready(backend)
         bindir = Path(os.environ["GATE_NATIVE_BIN_DIR"])
         cls.stunnel = bindir / "stunnel"
         stconf = cls.work / "stunnel.conf"
@@ -163,6 +161,7 @@ class NativeGatewayTests(unittest.TestCase):
         config = config.replace("/etc/xray/", str(cls.root / "etc/xray") + "/")
         config = re.sub(r"(?m)^pid =.*$", "pid = " + str(cls.work / "stunnel.pid"), config)
         stconf.write_text("foreground = yes\n" + cls.remap(config) + "\n")
+        cls.release(10444)
         cls.start([str(cls.stunnel), str(stconf)], "stunnel")
         cls.ready(10444)
         site = cls.gate.nginx_site((ROOT / "config/xray.conf").read_text().replace("__DOMAIN__", "gate.invalid"), True)
@@ -178,6 +177,7 @@ class NativeGatewayTests(unittest.TestCase):
         result = subprocess.run([str(bindir / "nginx"), "-e", str(cls.work / "nginx-bootstrap.log"), "-t", "-p", str(cls.work), "-c", str(ngconf)], capture_output=True, text=True)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
+        cls.release(10080, 10443)
         cls.start([str(bindir / "nginx"), "-e", str(cls.work / "nginx-bootstrap.log"), "-p", str(cls.work), "-c", str(ngconf), "-g", "daemon off;"], "nginx")
         cls.ready(10080)
         hpconf = cls.work / "haproxy.cfg"
@@ -185,6 +185,7 @@ class NativeGatewayTests(unittest.TestCase):
         result = subprocess.run([str(bindir / "haproxy"), "-c", "-f", str(hpconf)], capture_output=True, text=True)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
+        cls.release(80, 443, 10445)
         cls.start([str(bindir / "haproxy"), "-db", "-f", str(hpconf)], "haproxy")
         cls.ready(443)
 
@@ -193,7 +194,39 @@ class NativeGatewayTests(unittest.TestCase):
         return re.sub(r":(\d+)\b", lambda m: ":" + str(cls.ports.get(int(m[1]), int(m[1]))), text)
 
     @classmethod
+    def reserve(cls, port):
+        """Pick an ephemeral port and HOLD it until its listener binds.
+
+        Binding to port 0 and closing right away leaves a window in
+        which any other process on the box can take the port — the
+        ephemeral range is shared, and certificate generation below
+        widens that window to a second or two. The gateway tests then
+        saw 502s from a port that was no longer ours. The holder is
+        released by release() immediately before the real bind."""
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            candidate = sock.getsockname()[1]
+        while candidate in cls.ports.values():
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                candidate = sock.getsockname()[1]
+        cls.ports[port] = candidate
+        holder = socket.socket()
+        holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        holder.bind(("127.0.0.1", candidate))
+        cls.reserved[port] = holder
+
+    @classmethod
+    def release(cls, *ports):
+        """Drop the holders so the real listener can bind the ports."""
+        for port in ports:
+            holder = cls.reserved.pop(port, None)
+            if holder is not None:
+                holder.close()
+
+    @classmethod
     def serve(cls, port, handler):
+        cls.release(port)
         server = Server(("127.0.0.1", cls.ports[port]), handler)
         cls.servers.append(server)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -218,6 +251,7 @@ class NativeGatewayTests(unittest.TestCase):
 
     @classmethod
     def shutdown(cls):
+        cls.release(*list(cls.reserved))
         for proc in reversed(cls.processes):
             proc.terminate()
         for proc in reversed(cls.processes):
@@ -347,19 +381,34 @@ class NativeGatewayTests(unittest.TestCase):
         processes, logs = [], []
         site_before = self.site.read_text()
         ports = set(self.ports.values())
+        holders = {}
         def free_port():
+            # Hold the port until start() binds it: releasing it here
+            # would leave the same steal-a-port window the gateway
+            # fixtures guard against in setUpClass.
             while True:
-                with socket.socket() as sock:
-                    sock.bind(("127.0.0.1", 0))
-                    port = sock.getsockname()[1]
+                sock = socket.socket()
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
                 if port not in ports:
                     ports.add(port)
+                    holders[port] = sock
                     return port
+                sock.close()
         def start(name, config, port):
             path = self.work / ("xray-" + name + ".json")
             path.write_text(json.dumps(config))
             result = subprocess.run([binary, "-test", "-config", str(path)], capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # Release every port this process binds: the holders exist
+            # only to keep a port free until this moment, and a holder
+            # left behind would leak the fd (and block a listener).
+            wanted = {port} | {i.get("port") for i in config.get("inbounds", [])}
+            for held in wanted:
+                holder = holders.pop(held, None)
+                if holder is not None:
+                    holder.close()
             stream = (self.work / ("xray-" + name + ".log")).open("wb")
             logs.append(stream)
             process = subprocess.Popen([binary, "-config", str(path)], stdout=stream, stderr=subprocess.STDOUT)

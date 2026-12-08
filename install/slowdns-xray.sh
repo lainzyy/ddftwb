@@ -37,6 +37,15 @@
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/install/common.sh"
+# lib.sh holds ns_record_status(), the delegation check printed at the
+# end of this installer; menus source the same file at runtime.
+# shellcheck disable=SC1090,SC1091  # same runtime fallback loop as the menus.
+for _l in "$SCRIPT_DIR/lib.sh" /etc/autoscriptvpn/lib.sh /root/AutoVPN-Pro/lib.sh ./lib.sh; do
+    [[ -f "$_l" ]] && {
+        source "$_l"
+        break
+    }
+done
 
 installer_begin "xray slowdns-xray dns-router" \
     /usr/local/bin/dnstt-server \
@@ -247,3 +256,21 @@ echo "  Tunnel      : UDP 5304 -> 127.0.0.1:14018 (Xray entry)"
 echo "  Public key  : /etc/vpn/dnstt-xray.pub ($(cat /etc/vpn/dnstt-xray.pub))"
 echo "  Client runs : dnstt-client -privkey <pubkey> $NS_DOMAIN 127.0.0.1:10000"
 echo "  Then point VMess/VLESS at 127.0.0.1:10000 — existing accounts work as-is."
+# The NS record is the one piece of this tunnel the installer cannot
+# create — it lives at the DNS provider — so verify it now rather than
+# let the first client fail with a timeout. Never fatal.
+MAIN_DOMAIN="$(cat /root/domain 2>/dev/null | tr -d '[:space:]')"
+case "$(ns_record_status "$NS_DOMAIN" "$MAIN_DOMAIN")" in
+    ok*)
+        ok "NS record verified: $NS_DOMAIN NS -> $MAIN_DOMAIN"
+        ;;
+    missing)
+        warn "No NS record answers for $NS_DOMAIN yet — add '$NS_DOMAIN NS $MAIN_DOMAIN' at your DNS provider (check with: dig +short NS $NS_DOMAIN)."
+        ;;
+    mismatch*)
+        warn "NS record for $NS_DOMAIN names something other than $MAIN_DOMAIN — clients may reach a different server. Check: dig +short NS $NS_DOMAIN."
+        ;;
+    *)
+        warn "Could not verify the NS record for $NS_DOMAIN (dig not installed) — run: dig +short NS $NS_DOMAIN."
+        ;;
+esac

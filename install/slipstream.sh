@@ -95,6 +95,12 @@ valid_domain "$SLIP_DOMAIN" || {
     err "Invalid Slipstream tunnel domain. Repair slipstream.conf before reinstalling."
     exit 1
 }
+# The router routes by QNAME suffix: a domain another tunnel already
+# answers for (or one nested under it) would go to the wrong backend.
+if SLIP_CONFLICT=$(ns_domain_conflict "$SLIP_DOMAIN" /etc/vpn/slipstream.conf); then
+    err "Slipstream domain $SLIP_DOMAIN is already used by ${SLIP_CONFLICT%% *} (${SLIP_CONFLICT#* }) - each DNS tunnel needs its own NS domain."
+    exit 1
+fi
 step "Slipstream NS domain : $SLIP_DOMAIN"
 warn "Slipstream needs an NS record at your DNS provider: $SLIP_DOMAIN NS -> $DOMAIN — without it, no client can reach the tunnel."
 

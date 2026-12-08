@@ -54,6 +54,109 @@ IKEv2 are optional addons installed from the CLI when needed.
 | Dashboard   | Interactive Panel, Service Status, Real Online Users, Traffic Statistics                    |
 | Go Services | Native Dropbear WS, Native Stunnel WS (Python fallbacks included)                           |
 
+## Requirements
+
+What a fresh install actually needs. Every protocol in the
+[protocol table](#protocols) is installed by `setup.sh`; OpenVPN and
+IKEv2 are addons (menu 14 / 23).
+
+### Server
+
+| Requirement  | Details                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------- |
+| OS           | Debian 11 / 12 or Ubuntu 22.04 / 24.04, 64-bit (amd64 or arm64), fresh — nothing else installed on it         |
+| Virtualization | KVM or VMware. OpenVZ / LXC are unsupported: no systemd and no iptables REDIRECT for UDP 53                 |
+| RAM          | 1 GB minimum, 2 GB recommended (Web UI + every protocol)                                                      |
+| Disk         | 10 GB free (binaries, certificates, logs, accounts)                                                            |
+| Privileges   | root, with systemd running                                                                                   |
+| Network      | one public IPv4 address; UDP 53 must be reachable from the internet for the DNS tunnels                       |
+| Firewall     | open what the installer lists at the end (TCP 22/80/443/109/143/8443/9443, UDP 53/443/500/4500/1194/2005/51820/5667/36712/8443/9443/16491-16493) — full list in [Default Ports](#default-ports); Oracle Cloud must allow **all UDP** |
+
+### Domain
+
+One **main domain** plus **one delegated NS name per DNS tunnel**.
+
+| What                 | Example              | Used for                                                                 |
+| -------------------- | -------------------- | ------------------------------------------------------------------------ |
+| Main domain          | `vpn.example.com`    | TLS certificates, Reality SNI, nginx `server_name`, Web UI. **A record → VPS public IP** |
+| SlowDNS NS name      | `dns.example.com`    | menu 15 — DNSTT → SSH (TCP 22)                                           |
+| DNS Boost NS name    | `v2dns.example.com`  | menu 24 — DNSTT → Xray SOCKS (`127.0.0.1:10808`)                         |
+| Slipstream NS name   | `slip.example.com`   | menu 26 — QUIC over DNS → Xray SOCKS                                     |
+| SlowDNS-Xray NS name | `dnstt.example.com`  | menu 29 — DNSTT → Xray (`127.0.0.1:14018`)                              |
+
+**Every DNS tunnel needs its own NS name: the four names can never be
+shared with each other, and one name can never sit under another.** Two
+reasons, both structural:
+
+1. The DNS router on UDP 5300 chooses the tunnel by matching the
+   queried name against a suffix (`dnsboost/dns-router.py` →
+   `pick_backend`). A shared name goes to the first branch that matches,
+   so the other tunnel never receives a query; a nested name
+   (`x.dnstt.example.com` under `dnstt.example.com`) is swallowed the
+   same way.
+2. Every `dnstt-server` has its own keypair (`/etc/vpn/dnstt.key`,
+   `dnstt2.key`, `dnstt-xray.key`), so a client signed for one tunnel
+   cannot complete the handshake with another.
+
+The installers refuse a domain another tunnel already answers for,
+including a name nested under it.
+
+Add one NS record per tunnel at your DNS provider, all pointing at the
+main domain (the main domain's A record is what resolves to this VPS):
+
+```text
+dns.example.com     NS  vpn.example.com
+v2dns.example.com   NS  vpn.example.com
+slip.example.com    NS  vpn.example.com
+dnstt.example.com   NS  vpn.example.com
+```
+
+Verify from any machine:
+
+```bash
+dig +short NS dnstt.example.com    # -> vpn.example.com.
+dig +short A vpn.example.com       # -> this VPS public IP
+```
+
+Each tunnel menu (15 / 24 / 26 / 29) prints the exact record to add in
+Show Client Config, and SlowDNS-Xray checks it at the end of the
+install and in menu 29 → 3 (Status). If a record is missing the tunnel
+is simply unreachable — the installer can only warn, because the record
+lives at your DNS provider.
+
+If the main domain sits behind a proxy (Cloudflare orange cloud), the
+NS target resolves to the proxy instead of the VPS and the DNS tunnels
+break: keep that name "DNS only", or delegate to a second name that
+resolves straight to the VPS.
+
+### Not required
+
+No domain is needed for Mieru, WireGuard, OpenVPN, IKEv2, UDP Custom,
+ZiVPN or the raw SSH ports. "Cloudflare supported" in
+[Notes](#notes) refers to the main domain only.
+
+## Unreleased — one NS name per DNS tunnel, shared link builders
+
+- Every DNS tunnel (SlowDNS, DNS Boost, Slipstream, SlowDNS-Xray) now
+  requires its own NS name: the router on UDP 5300 picks the tunnel by
+  QNAME suffix, so a shared or nested name sends the queries of one
+  tunnel to another. The installers refuse a candidate domain that
+  another tunnel already answers for (`ns_domain_conflict` in
+  `install/common.sh`).
+- SlowDNS-Xray verifies its NS record at the end of the install and in
+  menu 29 → 3 (Status) with `dig +short NS`, reporting OK / MISSING /
+  MISMATCH. The check never fails the install — the record lives at the
+  DNS provider.
+- VMess-WS, VLESS, Trojan and Shadowsocks share links are built by four
+  `lib.sh` helpers (`xray_vmess_ws_link`, `xray_vless_uri`,
+  `xray_trojan_uri`, `xray_ss_uri`) used by both `xray/xray-users.sh`
+  and `dnstt/m-dnstt`, so the two menus cannot drift apart.
+- README gains Requirements (server + domain), a full protocol table
+  (menu → inbound tag → port → network/TLS → credential) and the
+  loopback port map behind HAProxy/nginx.
+- Gateway tests hold their reserved ports until the real listener
+  binds, closing the window in which another process could steal an
+  ephemeral port and produce an unexplained 502.
 ## Unreleased — CLI/bot accounts and gateway repairs
 
 - CLI and Telegram share validated sing-box account operations for AnyTLS
@@ -305,6 +408,50 @@ chmod +x setup.sh
 screen -S setup ./setup.sh
 ```
 
+## Protocols
+
+Every account menu, its Xray inbound tag (the tag is what the online-user
+and usage counters key on), and the port a client actually connects to.
+Public ports go through HAProxy → nginx → the loopback listener listed in
+[Default Ports](#default-ports).
+
+| Menu | Protocol        | Inbound tag(s)                              | Client connects to        | Network / TLS                       | Credential          |
+| ---- | --------------- | ------------------------------------------- | ------------------------- | ----------------------------------- | ------------------- |
+| 1    | SSH             | —                                           | TCP 22, 109, 143          | plain TCP                           | username + password |
+| 1    | SSH WS / WSS    | —                                           | TCP 80, 2082 / 443, 2096 | ws, none / ws, tls                  | username + password |
+| 2    | VMess           | vmess-ws-tls, vmess-ws-nontls, vmess-grpc   | 443 / 80 / 443 (gRPC)    | ws+tls / ws / grpc+tls              | UUID                |
+| 2    | VMess (DNSTT)   | dnstt-vmess                                 | 127.0.0.1:23458 (tunnel) | tcp, none                           | UUID                |
+| 2    | VMess mKCP      | vmess-mkcp                                  | UDP 16491                 | mkcp+tls                            | UUID                |
+| 3    | VLESS           | vless-ws-tls, vless-ws-nontls, vless-grpc   | 443 / 80 / 443 (gRPC)    | ws+tls / ws / grpc+tls              | UUID                |
+| 3    | VLESS mKCP      | vless-mkcp                                  | UDP 16492                 | mkcp+tls                            | UUID                |
+| 3    | VLESS XHTTP     | vless-xhttp-h3                              | UDP 16493                 | xhttp + QUIC (h3)                   | UUID                |
+| 3    | VLESS Reality   | vless-reality                               | TCP 8443                  | tcp + REALITY (no TLS handshake)    | UUID                |
+| 4    | Trojan          | trojan-ws-tls, trojan-grpc                  | 443 / 443 (gRPC)         | ws+tls / grpc+tls                   | password            |
+| 5    | Shadowsocks WS  | ssws-ws-tls, ssws-ws-nontls, ssws-grpc      | 443 / 80 / 443 (gRPC)    | ws+tls / ws / grpc+tls (plugin)     | UUID as password    |
+| 6    | WireGuard       | —                                           | UDP 51820                 | WireGuard                           | key pair            |
+| 7    | UDP ZiVPN       | —                                           | UDP 5667                  | UDP custom                          | username            |
+| 13   | UDP Custom      | —                                           | UDP 36712 (range 1-65535)| UDP custom                          | username + password |
+| 14   | OpenVPN *       | —                                           | UDP 1194                  | OpenVPN (TLS)                       | certificate         |
+| 15   | SlowDNS         | — (DNSTT → SSH)                             | UDP 53                    | DNS tunnel → TCP 22 (OpenSSH)       | username + password |
+| 18   | Hysteria2       | —                                           | UDP 443                   | QUIC + TLS, Salamander obfs         | password            |
+| 19   | AnyTLS          | — (sing-box, via HAProxy SNI)               | TCP 443                   | TLS, dedicated subdomain SNI        | password            |
+| 20   | Juicity         | —                                           | UDP 8443                  | QUIC + TLS                         | password            |
+| 21   | Mieru           | —                                           | TCP 9443                  | obfuscated TCP                      | username + password |
+| 22   | TUIC            | —                                           | UDP 9443                  | QUIC + TLS 1.3                     | UUID                |
+| 23   | IKEv2 *         | —                                           | UDP 500, 4500             | IPsec                               | certificate         |
+| 24   | DNS Boost       | dns-socks (SOCKS backend)                   | UDP 53                    | DNS tunnel → 127.0.0.1:10808        | public key          |
+| 26   | Slipstream      | dns-socks (SOCKS backend)                   | UDP 53                    | QUIC over DNS → 127.0.0.1:10808     | public key          |
+| 28   | Hysteria1       | —                                           | UDP 2005                  | QUIC + Salamander obfs              | password            |
+| 29   | SlowDNS-Xray    | dnstt-entry (→ vmess-ws / vless-ws / …)     | UDP 53                    | DNS tunnel → 127.0.0.1:14018        | public key          |
+
+\* OpenVPN and IKEv2 are opt-in addons (menu 14 / 23), not part of the
+base install. Note the link export differs from what the inbounds
+serve: VMess, VLESS and Trojan print both a ws and a gRPC link, while
+Shadowsocks prints **ws links only** — the `ssws-grpc` inbound is
+live, but there is no standard `ss://` gRPC URI to hand out, so
+Shadowsocks gRPC users must set network=grpc + serviceName=ss-grpc by
+hand (menu 5 says so in "Link gRPC").
+
 ## Default Ports
 
 | Service        | Port    |
@@ -338,6 +485,28 @@ screen -S setup ./setup.sh
 | DNS Boost      | 53 (UDP, router on 5300: old tunnel 5302, new tunnel 5301, SOCKS 10808 localhost) |
 | Slipstream     | 53 (UDP, router on 5300: slip branch 5303, SOCKS 10808 localhost, QUIC over DNS) |
 | SlowDNS-Xray   | 53 (UDP, router on 5300: dnstt branch 5304 → Xray 14018, loopback only) |
+
+Public ports above; everything below listens on `127.0.0.1` only and
+is reached through HAProxy/nginx or through a DNS tunnel — never open
+these in the firewall.
+
+| Internal service            | Loopback port | Reached from outside as                          |
+| --------------------------- | ------------- | ------------------------------------------------- |
+| nginx (Xray + panel proxy)  | 10080, 10443 | TCP 80 / 443 via HAProxy                           |
+| HAProxy `decrypted-tls`     | 10445        | TCP 443 — HAProxy terminates TLS here, then sorts HTTP/1, HTTP/2 or raw SSH by payload |
+| stunnel → Dropbear          | 10444        | TCP 443 — raw SSH after the payload sniff (banner-first clients) |
+| AnyTLS (sing-box)           | 14443        | TCP 443 by SNI subdomain via HAProxy               |
+| Web UI (Flask)              | 18080        | TCP 443 only — nginx `location /panel/` (TLS server block) |
+| Xray API (usage/online)     | 10085        | internal only (statsd collectors)                  |
+| Xray SOCKS (DNS Boost / Slipstream / SlowDNS-Xray) | 10808 | UDP 53 DNS tunnel                        |
+| DNS router                  | 5300         | UDP 53 (iptables REDIRECT)                        |
+| DNS Boost old / new tunnel  | 5302 / 5301  | UDP 53 → router → `v2dns.` branch                 |
+| Slipstream branch           | 5303         | UDP 53 → router → `slip.` branch                  |
+| SlowDNS-Xray branch         | 5304         | UDP 53 → router → `dnstt.` branch → 14018          |
+| SlowDNS-Xray Xray entry     | 14018        | 5304 (dnstt-xray) → Xray `dnstt-entry` inbound     |
+| SlowDNS-Xray VMess loopback | 23458        | 14018 → `dnstt-vmess` (raw VMess-TCP inside)       |
+| VMess / VLESS / Trojan / SS WS backends | 23456/23457, 14016/14017, 25432, 30300/30301 | TCP 80/443 via nginx (ws) |
+| VMess / VLESS / SS gRPC backends | 31234, 24456, 33456, 30310 | TCP 443 via nginx (gRPC)             |
 
 ## DNS Boost — parallel DNSTT tunnels + V2Ray over DNS
 

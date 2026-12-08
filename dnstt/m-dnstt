@@ -107,22 +107,22 @@ case $opt in
         echo -e "Account     : $user"
         echo -e "$line"
         echo -e "Link - VMess over WebSocket (recommended):"
-        echo -e "vmess://$(printf '{"v":"2","ps":"%s","add":"127.0.0.1","port":"10000","id":"%s","aid":"0","net":"ws","type":"none","host":"%s","path":"/vmess","tls":"none"}' "$user-dnstt" "$uuid" "$NS_DOMAIN" | base64 -w 0 | tr -d '\n')"
+        echo -e "$(xray_vmess_ws_link "$user-dnstt" 127.0.0.1 10000 "$uuid" ws /vmess none "$NS_DOMAIN")"
         echo -e "$line"
         echo -e "Link - VMess raw TCP (fastest, no WebSocket):"
         echo -e "vmess://$(printf '{"v":"2","ps":"%s","add":"127.0.0.1","port":"10000","id":"%s","aid":"0","net":"tcp","type":"none","tls":"none"}' "$user-dnstt-tcp" "$uuid" | base64 -w 0 | tr -d '\n')"
         echo -e "$line"
         echo -e "Link - VLESS raw TCP:"
-        echo -e "vless://$uuid@127.0.0.1:10000?encryption=none&security=none&type=tcp#$user-dnstt"
+        echo -e "$(xray_vless_uri "$user-dnstt" "$uuid" 127.0.0.1 10000 none tcp)"
         echo -e "$line"
         if [[ -n "$password" ]]; then
             echo -e "Link - Trojan over WebSocket:"
-            echo -e "trojan://$(printf '%s' "$password" | jq -sRr '@uri')@127.0.0.1:10000?path=%2Ftrojan-ws&type=ws&security=none#$user-dnstt"
+            echo -e "$(xray_trojan_uri "$user-dnstt" "$password" 127.0.0.1 10000 none ws %2Ftrojan-ws)"
             echo -e "$line"
         fi
         if [[ -n "$ss_pass" ]]; then
             echo -e "Link - Shadowsocks over WebSocket:"
-            echo -e "ss://$(printf '%s:%s@127.0.0.1:10000' "$cipher" "$ss_pass" | base64 -w 0 | tr '+/' '-_' | tr -d '=')/?plugin=v2ray-plugin%3Bpath%3D%2Fss-ws#$user-dnstt"
+            echo -e "$(xray_ss_uri "$user-dnstt" "$cipher" "$ss_pass" 127.0.0.1 10000 "" "" /ss-ws)"
             echo -e "$line"
         fi
         echo -e "Notes:"
@@ -161,6 +161,20 @@ case $opt in
         echo ""
         echo " Router branch:"
         grep -o -- '--dnstt-xray-domain [^ ]*' /etc/systemd/system/dns-router.service 2>/dev/null || echo "  Not configured yet."
+        echo ""
+        echo " NS record:"
+        if [[ -z "$NS_DOMAIN" ]]; then
+            echo "  Not configured yet — run the installer first."
+        else
+            # The record lives at the DNS provider; this is the one
+            # piece of the tunnel the server cannot create or fix.
+            case "$(ns_record_status "$NS_DOMAIN" "$MAIN_DOMAIN")" in
+                ok*) echo "  OK: $NS_DOMAIN NS -> $MAIN_DOMAIN" ;;
+                missing) echo "  MISSING: add '$NS_DOMAIN NS ${MAIN_DOMAIN:-<main domain>}' at your DNS provider." ;;
+                mismatch*) echo "  MISMATCH: 'dig +short NS $NS_DOMAIN' does not name this server." ;;
+                *) echo "  UNKNOWN: dig is not installed — run 'dig +short NS $NS_DOMAIN' by hand." ;;
+            esac
+        fi
         echo ""
         echo " Service status:"
         systemctl status slowdns-xray --no-pager 2>/dev/null | head -n 12 || true

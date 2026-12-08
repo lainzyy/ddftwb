@@ -586,6 +586,106 @@ xray_client_field() {
     case "$1" in vmess | vless | reality) echo "id" ;; *) echo "password" ;; esac
 }
 
+# ---------- Xray share links ----------
+# One builder per link shape, shared by xray/xray-users.sh (public
+# endpoint: nginx / HAProxy on 443 and 80) and dnstt/m-dnstt (loopback
+# endpoint behind dnstt-client on 127.0.0.1:10000). The same account is
+# printed in two different places, so without a single builder the two
+# copies drift and one of them ends up handing out a broken link.
+# Every builder prints the ready-to-share URI and nothing else.
+
+# xray_vmess_ws_link PS ADD PORT ID NET PATH TLS HOST [SNI] -> vmess://...
+# The SNI key is emitted only for TLS, which is what both menus did by
+# hand before (a plain-WebSocket link must not carry an sni field).
+xray_vmess_ws_link() {
+    local ps="$1" add="$2" port="$3" id="$4" net="$5" path="$6" tls="$7" host="${8:-}" sni="${9:-}"
+    local json
+    json=$(printf '{"v":"2","ps":"%s","add":"%s","port":"%s","id":"%s","aid":"0","net":"%s","type":"none","host":"%s","path":"%s","tls":"%s"' \
+        "$ps" "$add" "$port" "$id" "$net" "$host" "$path" "$tls")
+    if [[ "$tls" == "tls" && -n "$sni" ]]; then
+        json+=$(printf ',"sni":"%s"' "$sni")
+    fi
+    json+='}'
+    printf 'vmess://%s' "$(printf '%s' "$json" | base64 -w 0 | tr -d '\n')"
+}
+
+# xray_vless_uri USER UUID HOST PORT SECURITY TYPE [PATH] [SNI] -> vless://...
+# PATH is passed already percent-encoded (%2Fvless), SNI omitted when
+# the link has no TLS.
+xray_vless_uri() {
+    local user="$1" id="$2" host="$3" port="$4" sec="$5" type="$6" path="${7:-}" sni="${8:-}"
+    local uri="vless://$id@$host:$port?encryption=none&security=$sec"
+    [[ -n "$sni" ]] && uri+="&sni=$sni"
+    uri+="&type=$type"
+    [[ -n "$path" ]] && uri+="&path=$path"
+    printf '%s#%s' "$uri" "$user"
+}
+
+# xray_trojan_uri USER PASSWORD HOST PORT SECURITY TYPE [PATH] [SNI] -> trojan://...
+# The password is percent-encoded here so no caller can forget it.
+xray_trojan_uri() {
+    local user="$1" pass="$2" host="$3" port="$4" sec="$5" type="$6" path="${7:-}" sni="${8:-}"
+    local uri enc
+    enc=$(printf '%s' "$pass" | jq -sRr '@uri' 2>/dev/null) || enc="$pass"
+    uri="trojan://$enc@$host:$port?security=$sec"
+    [[ -n "$sni" ]] && uri+="&sni=$sni"
+    uri+="&type=$type"
+    [[ -n "$path" ]] && uri+="&path=$path"
+    printf '%s#%s' "$uri" "$user"
+}
+
+# xray_ss_uri USER CIPHER PASSWORD HOST PORT [TLS] [PLUGIN_HOST] [PATH] -> ss://...
+# TLS / PLUGIN_HOST / PATH are the v2ray-plugin flags; pass "" to leave
+# one out (the loopback SlowDNS-Xray link carries the path only).
+xray_ss_uri() {
+    local user="$1" cipher="$2" pass="$3" host="$4" port="$5" tls="${6:-}" phost="${7:-}" path="${8:-}"
+    local b64 plugin enc
+    b64=$(printf '%s:%s@%s:%s' "$cipher" "$pass" "$host" "$port" | base64 -w 0 | tr '+/' '-_' | tr -d '=')
+    plugin="v2ray-plugin"
+    [[ -n "$tls" ]] && plugin+=";$tls"
+    [[ -n "$phost" ]] && plugin+=";host=$phost"
+    [[ -n "$path" ]] && plugin+=";path=$path"
+    enc=$(printf '%s' "$plugin" | sed -e 's|/|%2F|g' -e 's|=|%3D|g' -e 's|;|%3B|g')
+    printf 'ss://%s/?plugin=%s#%s' "$b64" "$enc" "$user"
+}
+
+# ---------- NS delegation check ----------
+# ns_record_status NS_DOMAIN MAIN_DOMAIN -> one token on stdout:
+#   ok <target>      the NS record points at the main domain
+#   missing          no NS record answers for the tunnel domain
+#   mismatch <list>  an NS record exists but names something else
+#   unknown          neither dig nor a probe command is available
+# The NS record lives at the DNS provider, so it is the one part of a
+# DNS tunnel the installer cannot create — check it right after the
+# install instead of letting the first client fail. Never fatal.
+# AUTOVPN_NS_CHECK_CMD replaces the probe (offline boxes and tests).
+ns_record_status() {
+    local ns="${1:-}" main="${2:-}" answer
+    if [[ -z "$ns" || -z "$main" ]]; then
+        printf 'unknown\n'
+        return 0
+    fi
+    main="${main%.}"
+    if [[ -n "${AUTOVPN_NS_CHECK_CMD:-}" ]]; then
+        answer=$(bash -c "$AUTOVPN_NS_CHECK_CMD" 2>/dev/null || true)
+    elif command -v dig >/dev/null 2>&1; then
+        answer=$(dig +time=1 +tries=1 +short NS "$ns" 2>/dev/null || true)
+    else
+        printf 'unknown\n'
+        return 0
+    fi
+    answer=$(printf '%s\n' "$answer" | tr '[:upper:]' '[:lower:]' | sed -e 's/\.$//' -e '/^$/d')
+    if [[ -z "$answer" ]]; then
+        printf 'missing\n'
+        return 0
+    fi
+    if printf '%s\n' "$answer" | grep -qFx "$main"; then
+        printf 'ok %s\n' "$main"
+        return 0
+    fi
+    printf 'mismatch %s\n' "$(printf '%s\n' "$answer" | tr '\n' ' ' | sed 's/ $//')"
+}
+
 # ---------- pause ----------
 pause() {
     read -n 1 -s -r -p "Press any key to continue..."

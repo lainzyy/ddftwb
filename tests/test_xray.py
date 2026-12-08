@@ -4,10 +4,12 @@
 Run: python3 -m unittest discover -s tests -p 'test_xray.py' -v
 """
 import ast
+import base64
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -286,6 +288,87 @@ nginx() { return 0; }
             self.assertTrue(usage["usage_available"])
         self.collector("invalid json")
         self.assertEqual(json.loads((self.work / "usage/alice.json").read_text())["used_bytes"], 393)
+
+
+
+class LinkBuilderTests(Sandbox):
+    """lib.sh builds every share link exactly once, for xray/xray-users.sh
+    (public endpoint behind nginx) and dnstt/m-dnstt (loopback endpoint
+    behind dnstt-client). Both menus must keep handing out the same URIs."""
+
+    def vmess_payload(self, code):
+        out = self.shell(code).stdout
+        self.assertTrue(out.startswith("vmess://"), out)
+        self.assertNotIn("\n", out)
+        return json.loads(base64.b64decode(out[len("vmess://"):]))
+
+    def test_vmess_ws_tls_link_is_the_old_json_field_for_field(self):
+        payload = self.vmess_payload(
+            f"xray_vmess_ws_link alice vpn.example.com 443 {IDENT} ws /vmess tls vpn.example.com vpn.example.com")
+        self.assertEqual(payload, {
+            "v": "2", "ps": "alice", "add": "vpn.example.com", "port": "443",
+            "id": IDENT, "aid": "0", "net": "ws", "type": "none",
+            "host": "vpn.example.com", "path": "/vmess", "tls": "tls",
+            "sni": "vpn.example.com"})
+
+    def test_vmess_ws_link_without_tls_has_no_sni_field(self):
+        payload = self.vmess_payload(
+            f"xray_vmess_ws_link alice-dnstt 127.0.0.1 10000 {IDENT} ws /vmess none dnstt.example.com")
+        self.assertNotIn("sni", payload)
+        self.assertEqual((payload["add"], payload["port"], payload["path"], payload["tls"]),
+                         ("127.0.0.1", "10000", "/vmess", "none"))
+
+    def test_vless_uri_keeps_the_query_order_the_menus_print(self):
+        tls = self.shell(
+            f"xray_vless_uri alice {IDENT} vpn.example.com 443 tls ws %2Fvless vpn.example.com").stdout
+        self.assertEqual(tls, f"vless://{IDENT}@vpn.example.com:443?encryption=none&security=tls"
+                              f"&sni=vpn.example.com&type=ws&path=%2Fvless#alice")
+        plain = self.shell(
+            f"xray_vless_uri alice-dnstt {IDENT} 127.0.0.1 10000 none tcp").stdout
+        self.assertEqual(plain, f"vless://{IDENT}@127.0.0.1:10000?encryption=none"
+                                f"&security=none&type=tcp#alice-dnstt")
+
+    def test_trojan_uri_encodes_the_password_once(self):
+        out = self.shell('xray_trojan_uri alice "p@ss:wd/1" vpn.example.com 443 tls ws '
+                         '%2Ftrojan-ws vpn.example.com').stdout
+        self.assertEqual(out, "trojan://p%40ss%3Awd%2F1@vpn.example.com:443?security=tls"
+                              "&sni=vpn.example.com&type=ws&path=%2Ftrojan-ws#alice")
+
+    def test_ss_uri_encodes_the_plugin_flags_like_the_menu_links(self):
+        out = self.shell("xray_ss_uri alice aes-128-gcm secret vpn.example.com 443 tls "
+                         "vpn.example.com /ss-ws").stdout
+        body, plugin = out.split("/?plugin=", 1)
+        self.assertEqual(plugin, "v2ray-plugin%3Btls%3Bhost%3Dvpn.example.com"
+                                 "%3Bpath%3D%2Fss-ws#alice")
+        raw = body[len("ss://"):]
+        raw += "=" * (-len(raw) % 4)
+        self.assertEqual(base64.urlsafe_b64decode(raw).decode(),
+                         "aes-128-gcm:secret@vpn.example.com:443")
+
+    def test_ss_uri_loopback_form_carries_the_path_only(self):
+        out = self.shell('xray_ss_uri alice-dnstt aes-128-gcm secret 127.0.0.1 10000 "" "" '
+                         "/ss-ws").stdout
+        self.assertEqual(out.split("/?plugin=", 1)[1],
+                         "v2ray-plugin%3Bpath%3D%2Fss-ws#alice-dnstt")
+
+    def ns_status(self, probe, ns="dnstt.example.com", main="vpn.example.com"):
+        code = "AUTOVPN_NS_CHECK_CMD=%s ns_record_status %s %s" % (
+            shlex.quote(probe), ns, main)
+        return self.shell(code).stdout.strip()
+
+    def test_ns_record_status_classifies_the_delegation(self):
+        self.assertEqual(self.ns_status("true"), "missing")
+        self.assertEqual(self.ns_status("printf 'vpn.example.com.\\n'"), "ok vpn.example.com")
+        self.assertEqual(self.ns_status("printf 'VPN.EXAMPLE.COM.\\n'"), "ok vpn.example.com")
+        self.assertEqual(self.ns_status("printf 'ns1.other.net.\\n'"), "mismatch ns1.other.net")
+        self.assertEqual(self.ns_status("printf 'a.example.net.\\nb.example.net.\\n'"),
+                         "mismatch a.example.net b.example.net")
+
+    def test_ns_record_status_is_unknown_without_a_domain_or_a_probe(self):
+        self.assertEqual(self.shell('ns_record_status "" ""').stdout.strip(), "unknown")
+        self.assertEqual(self.shell(
+            "PATH=/nonexistent ns_record_status dnstt.example.com vpn.example.com"
+        ).stdout.strip(), "unknown")
 
 
 class OnlineTests(Sandbox):

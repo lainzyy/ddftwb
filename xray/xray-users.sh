@@ -425,8 +425,8 @@ xray_show_links() {
         vmess)
             local j1 j2 j3 j4 mkcp_seed
             mkcp_seed=$(grep "^MKCP_SEED=" /etc/vpn/mkcp.conf 2>/dev/null | cut -d= -f2- | tr -d '[:space:]')
-            j1=$(printf '{"v":"2","ps":"%s","add":"%s","port":"443","id":"%s","aid":"0","net":"ws","type":"none","host":"%s","path":"/vmess","tls":"tls","sni":"%s"}' "$user" "$domain" "$uuid" "$domain" "$domain")
-            j2=$(printf '{"v":"2","ps":"%s","add":"%s","port":"80","id":"%s","aid":"0","net":"ws","type":"none","host":"%s","path":"/vmess","tls":"none"}' "$user" "$domain" "$uuid" "$domain")
+            j1=$(xray_vmess_ws_link "$user" "$domain" 443 "$uuid" ws /vmess tls "$domain" "$domain")
+            j2=$(xray_vmess_ws_link "$user" "$domain" 80 "$uuid" ws /vmess none "$domain")
             j3=$(printf '{"v":"2","ps":"%s","add":"%s","port":"443","id":"%s","aid":"0","net":"grpc","type":"gun","host":"%s","path":"vmess-grpc","tls":"tls","sni":"%s"}' "$user" "$domain" "$uuid" "$domain" "$domain")
             # No mKCP link without a seed: an empty seed makes a broken link.
             if [[ -n "$mkcp_seed" ]]; then
@@ -484,10 +484,10 @@ xray_show_links() {
             echo -e "ServiceName    : vless-grpc"
             echo -e "$line"
             echo -e "Link TLS       :"
-            echo -e "vless://$uuid@$domain:443?encryption=none&security=tls&sni=$domain&type=ws&path=%2Fvless#$user"
+            echo -e "$(xray_vless_uri "$user" "$uuid" "$domain" 443 tls ws %2Fvless "$domain")"
             echo -e "$line"
             echo -e "Link none TLS  :"
-            echo -e "vless://$uuid@$domain:80?encryption=none&security=none&type=ws&path=%2Fvless#$user"
+            echo -e "$(xray_vless_uri "$user" "$uuid" "$domain" 80 none ws %2Fvless)"
             echo -e "$line"
             echo -e "Link gRPC      :"
             echo -e "vless://$uuid@$domain:443?encryption=none&security=tls&sni=$domain&type=grpc&serviceName=vless-grpc#$user"
@@ -552,7 +552,7 @@ xray_show_links() {
             echo -e "ServiceName    : trojan-grpc"
             echo -e "$line"
             echo -e "Link TLS       :"
-            echo -e "trojan://$link_password@$domain:443?security=tls&sni=$domain&type=ws&path=%2Ftrojan-ws#$user"
+            echo -e "$(xray_trojan_uri "$user" "$uuid" "$domain" 443 tls ws %2Ftrojan-ws "$domain")"
             echo -e "$line"
             echo -e "Link gRPC      :"
             echo -e "trojan://$link_password@$domain:443?security=tls&sni=$domain&type=grpc&serviceName=trojan-grpc#$user"
@@ -574,10 +574,10 @@ xray_show_links() {
             echo -e "Expired On     : $exp"
             echo -e "$line"
             echo -e "Link TLS       :"
-            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:443' "$uuid" "$domain" | base64 -w 0 | tr '+/' '-_' | tr -d '=')/?plugin=v2ray-plugin%3Btls%3Bhost%3D$domain%3Bpath%3D%2Fss-ws#$user"
+            echo -e "$(xray_ss_uri "$user" aes-128-gcm "$uuid" "$domain" 443 tls "$domain" /ss-ws)"
             echo -e "$line"
             echo -e "Link None TLS  :"
-            echo -e "ss://$(printf 'aes-128-gcm:%s@%s:80' "$uuid" "$domain" | base64 -w 0 | tr '+/' '-_' | tr -d '=')/?plugin=v2ray-plugin%3Bhost%3D$domain%3Bpath%3D%2Fss-ws#$user"
+            echo -e "$(xray_ss_uri "$user" aes-128-gcm "$uuid" "$domain" 80 "" "$domain" /ss-ws)"
             echo -e "$line"
             echo -e "Link gRPC      : (no client link form for Shadowsocks over gRPC — use the WS TLS link above, or set network grpc + serviceName ss-grpc manually)"
             echo -e "$line"

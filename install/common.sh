@@ -354,6 +354,44 @@ setup_domain() {
     printf '%s\n' "$domain"
 }
 
+# ---------- NS domain conflicts ----------
+# domains_overlap A B -> 0 when the two names are equal or one is a
+# parent zone of the other. The DNS router picks a backend by QNAME
+# suffix (dnsboost/dns-router.py: pick_backend), so a nested name is
+# answered by whichever branch is checked first instead of by the
+# tunnel that owns it. Two tunnels can therefore never share a name,
+# and one name can never sit under another.
+domains_overlap() {
+    local a b
+    a=$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]')
+    a="${a%.}"
+    b="${b%.}"
+    [[ -n "$a" && -n "$b" ]] || return 1
+    [[ "$a" == "$b" || "$a" == *."$b" || "$b" == *."$a" ]]
+}
+
+# ns_domain_conflict CANDIDATE OWN_CONF -> prints "<file> <domain>"
+# and returns 0 when another DNS tunnel already answers for CANDIDATE.
+# SlowDNS, DNS Boost, Slipstream and SlowDNS-Xray each hold exactly one
+# NS domain, so a tunnel joining them must pick a name none of them
+# claims. OWN_CONF is the file the caller is about to write, which keeps
+# a re-run from conflicting with its own saved domain.
+ns_domain_conflict() {
+    local candidate file used
+    candidate=$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')
+    for file in /etc/vpn/slowdns.conf /etc/vpn/dnsboost.conf /etc/vpn/slipstream.conf /etc/vpn/slowdns-xray.conf; do
+        [[ -s "$file" && "$file" != "${2:-}" ]] || continue
+        used=$(grep -oP '^(NS_DOMAIN|DNSBOOST_NS_DOMAIN|SLIPSTREAM_NS_DOMAIN)="\K[^"]+' "$file" 2>/dev/null || true)
+        [[ -n "$used" ]] || continue
+        if domains_overlap "$candidate" "$used"; then
+            printf '%s %s\n' "$file" "$used"
+            return 0
+        fi
+    done
+    return 1
+}
+
 # ---------- SlowDNS domain ----------
 # setup_slowdns_domain -> prints ONLY the NS domain on stdout; all
 # logs to stderr (same rule as setup_domain: stdout is captured).
@@ -365,7 +403,7 @@ setup_domain() {
 # Reads /etc/vpn/slowdns.conf if it already exists, so a re-run or
 # a standalone slowdns.sh never asks twice.
 setup_slowdns_domain() {
-    local ns="" domain base_domain def input candidate
+    local ns="" domain base_domain def input candidate conflict
     if [[ -s /etc/vpn/slowdns.conf ]]; then
         ns=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns.conf 2>/dev/null || true)
         ns=$(normalize_domain "$ns")
@@ -396,6 +434,12 @@ setup_slowdns_domain() {
             valid_domain "$ns" || err "Use a valid fully-qualified SlowDNS NS domain."
         done
     fi
+    # Refuse a name another tunnel already answers for: two tunnels on
+    # one NS name means one of them silently never receives a query.
+    if conflict=$(ns_domain_conflict "$ns" /etc/vpn/slowdns.conf); then
+        err "Domain $ns is already used by ${conflict%% *} (${conflict#* }) - every DNS tunnel needs its own NS domain (edit that file to reclaim it)."
+        return 1
+    fi
     mkdir -p /etc/vpn || return 1
     candidate=$(mktemp /etc/vpn/.slowdns.XXXXXX) || return 1
     {
@@ -419,9 +463,11 @@ setup_slowdns_domain() {
 # DNSTT serves exactly one domain per instance and the router picks a
 # backend by QNAME suffix, so this domain MUST differ from the SlowDNS
 # (dns.<base>), DNS Boost (v2dns.<base>) and Slipstream (slip.<base>)
-# domains - otherwise two tunnels would answer for the same name.
+# domains - otherwise two tunnels would answer for the same name. A
+# name nested under another tunnel's name is refused too: the suffix
+# match would hand it to the wrong branch.
 setup_slowdns_xray_domain() {
-    local ns="" domain base_domain def input candidate other used
+    local ns="" domain base_domain def input candidate conflict
     if [[ -s /etc/vpn/slowdns-xray.conf ]]; then
         ns=$(grep -oP '^NS_DOMAIN="\K[^"]+' /etc/vpn/slowdns-xray.conf 2>/dev/null || true)
         ns=$(normalize_domain "$ns")
@@ -455,17 +501,10 @@ setup_slowdns_xray_domain() {
     # Refuse a domain another tunnel already answers for: two
     # dnstt-server instances on one name means one of them silently
     # never receives a query.
-    for other in /etc/vpn/slowdns.conf /etc/vpn/dnsboost.conf /etc/vpn/slipstream.conf; do
-        [[ -s "$other" ]] || continue
-        # Exact string compare, not a regex match: a "." in a domain
-        # would otherwise match any character and could refuse a
-        # perfectly valid name.
-        used=$(grep -oP '^(NS_DOMAIN|DNSBOOST_NS_DOMAIN|SLIPSTREAM_NS_DOMAIN)="\K[^"]+' "$other" 2>/dev/null || true)
-        if [[ -n "$used" && "$used" == "$ns" ]]; then
-            err "Domain $ns is already used by $other - SlowDNS-Xray needs its own NS domain."
-            return 1
-        fi
-    done
+    if conflict=$(ns_domain_conflict "$ns" /etc/vpn/slowdns-xray.conf); then
+        err "Domain $ns is already used by ${conflict%% *} (${conflict#* }) - SlowDNS-Xray needs its own NS domain (edit that file to reclaim it)."
+        return 1
+    fi
     mkdir -p /etc/vpn || return 1
     candidate=$(mktemp /etc/vpn/.slowdns-xray.XXXXXX) || return 1
     {

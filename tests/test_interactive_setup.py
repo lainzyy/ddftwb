@@ -178,6 +178,59 @@ manager.execute("regen-config")
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+
+class NsDomainConflictTests(PromptSandbox):
+    """The DNS router picks a backend by QNAME suffix (dns-router.py
+    pick_backend), so two tunnels can never share an NS domain and one
+    name can never sit under another — the branch checked first would
+    swallow the queries meant for the other tunnel."""
+
+    def save_tunnel_domain(self, name, key, domain):
+        path = self.system / "etc/vpn" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('%s="%s"\n' % (key, domain))
+        return path
+
+    def test_domains_overlap_rejects_equal_and_nested_names(self):
+        for a, b in (("dnstt.example.com", "dnstt.example.com"),
+                     ("x.dnstt.example.com", "dnstt.example.com"),
+                     ("dnstt.example.com", "x.dnstt.example.com"),
+                     ("DNS.EXAMPLE.COM.", "dns.example.com")):
+            with self.subTest(a=a, b=b):
+                self.assertEqual(self.helper('domains_overlap "%s" "%s"' % (a, b)).returncode, 0)
+        for a, b in (("dns.example.com", "dnstt.example.com"),
+                     ("v2dns.example.com", "slip.example.com")):
+            with self.subTest(a=a, b=b):
+                self.assertNotEqual(self.helper('domains_overlap "%s" "%s"' % (a, b)).returncode, 0)
+
+    def test_conflict_names_the_file_that_already_answers(self):
+        self.save_tunnel_domain("slowdns.conf", "NS_DOMAIN", "dns.example.com")
+        own = str(self.system / "etc/vpn/slowdns-xray.conf")
+        result = self.helper('ns_domain_conflict "dns.example.com" "%s"' % own)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("slowdns.conf", result.stdout)
+        self.assertIn("dns.example.com", result.stdout)
+
+    def test_a_tunnel_never_conflicts_with_its_own_saved_domain(self):
+        self.save_tunnel_domain("slowdns-xray.conf", "NS_DOMAIN", "dnstt.example.com")
+        own = str(self.system / "etc/vpn/slowdns-xray.conf")
+        result = self.helper('ns_domain_conflict "dnstt.example.com" "%s"' % own)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+
+    def test_slowdns_xray_domain_refuses_a_nested_name(self):
+        self.save_tunnel_domain("slowdns.conf", "NS_DOMAIN", "dnstt.example.com")
+        result = self.helper("setup_slowdns_xray_domain", "x.dnstt.example.com\n")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertFalse((self.system / "etc/vpn/slowdns-xray.conf").exists())
+
+    def test_slowdns_domain_refuses_a_name_another_tunnel_owns(self):
+        self.save_tunnel_domain("slipstream.conf", "SLIPSTREAM_NS_DOMAIN", "slip.example.com")
+        result = self.helper("setup_slowdns_domain", "slip.example.com\n")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.system / "etc/vpn/slowdns.conf").exists())
+
+
 class DomainChangeTests(PromptSandbox):
     def prepare_domain(self, renewal):
         script = self.copy("tools/domain.sh")
