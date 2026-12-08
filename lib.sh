@@ -694,7 +694,7 @@ pause() {
 
 # ==========================================================
 #  ONLINE USERS — REAL counting, no invented numbers.
-#  How each protocol is counted (also documented in README):
+#  How each protocol is counted (also documented in docs/REFERENCE.md):
 #   SSH:       `who` — real logged-in sshd sessions. A user is online
 #              while at least one sshd session exists for them.
 #   Xray:      /var/log/xray/access.log, last 15 minutes. Xray writes

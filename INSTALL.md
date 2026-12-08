@@ -3,6 +3,40 @@
 
 Complete installation guide for a fresh VPS. Read it once before you start.
 
+## 0. Before you start — pre-flight checklist
+
+Everything here is cheaper to fix before the install than after it.
+
+- [ ] **Fresh VPS**: Ubuntu 22.04 / 24.04 or Debian 11 / 12, 64-bit,
+      KVM or VMware (OpenVZ / LXC is refused by the installer),
+      1 GB RAM minimum, 10 GB free disk, root SSH access.
+- [ ] **Main domain A record** already points at the VPS public IP and
+      has propagated — `dig +short A vpn.example.com` returns the IP.
+      Without it the Let’s Encrypt certificate fails and every TLS
+      protocol stays down.
+- [ ] **NS names planned**, one per DNS tunnel (`dns.`, `v2dns.`,
+      `slip.`, `dnstt.`), never shared with each other and never nested
+      under one another. You may add the NS records during or after the
+      install; the affected tunnel just stays unreachable until you do.
+- [ ] **Cloud firewall / security group open**: TCP 22, 80, 443, 109,
+      143, 2082, 2096, 8443, 9443 and UDP 53, 443, 500, 1194, 2005,
+      4500, 8443, 9443, 51820, 5667, 36712, 16491-16493. Oracle Cloud
+      must allow **all UDP (1-65535)** — the script routes UDP itself
+      with iptables. The installer prints this same list at the end.
+- [ ] **Nothing else owns TCP 80/443 or UDP 53**: no second web server
+      and no local resolver in front of the installer
+      (`systemd-resolved` must be stopped before the SlowDNS module —
+      the installer says so when it matters). Another panel such as
+      3x-ui may coexist because it keeps its own Xray, but not on those
+      three ports.
+- [ ] **`screen` or `tmux`** available so a dropped SSH session cannot
+      kill the install (the commands in section 2 install `screen`).
+- [ ] **Clock correct** (`timedatectl`) — a wrong clock breaks
+      certificate validation and client handshakes.
+- [ ] **Plan for 10-25 minutes**: the installer downloads and builds
+      every protocol binary, then issues the certificate. Its full
+      output is saved to `/root/log-install.txt`.
+
 ## 1. Fresh VPS requirements
 
 | Requirement | Details |
@@ -64,6 +98,31 @@ reboot
 ```
 
 Then log in again — the menu opens automatically — or run `menu` any time.
+
+### Verify the deployment
+
+Run this after the installer reports DONE (and after the reboot). Every
+row must print what the "Expected" column says — anything else means the
+deployment is not finished, so fix it before handing out accounts. The
+last column points at the matching troubleshooting entry.
+
+| # | Check | Command | Expected | If not |
+| - | ----- | ------- | -------- | ------ |
+| 1 | Core services | `systemctl is-active nginx xray haproxy stunnel4 dropbear ssh` | `active` on every line | [A service is OFFLINE](#a-service-is-offline-in-the-menu) |
+| 2 | Front door | `ss -tlnp \| grep -E ":(80\|443) "` | one HAProxy listener on 80 and 443 | [HAProxy fails to start](#haproxy-fails-to-start) |
+| 3 | Gateway chain | `ss -tln \| grep -E ":(10080\|10443\|10444\|10445) "` | all four loopback listeners present | `journalctl -u nginx -n 50`, then section 10 |
+| 4 | Certificate | `echo \| openssl s_client -connect vpn.example.com:443 -servername vpn.example.com 2>/dev/null \| openssl x509 -noout -subject -dates` | `subject = vpn.example.com` and a future `notAfter` | [Certificate failed to issue](#certificate-failed-to-issue) |
+| 5 | Panel over TLS | `curl -sI https://vpn.example.com/panel/ \| head -1` | `HTTP/2 200` or a 30x redirect | [Web UI](#4-web-ui--first-login-and-password-change) |
+| 6 | Xray config | `xray -test -config /etc/xray/config.json` | `Configuration file is valid.` | `journalctl -u xray -n 50` |
+| 7 | Usage API | `ss -tln \| grep 10085` | Xray stats API on 127.0.0.1:10085 | [Usage shows 0.00 GB](#usage-shows-000-gb-for-everyone) |
+| 8 | DNS router | `ss -uln \| grep -E ":5300 \|:530[1-4] "` and `iptables -t nat -L PREROUTING -n \| grep 5300` | router on 5300, tunnels behind it, UDP 53 redirected | [SlowDNS](#slowdns-does-not-answer) / [DNS Boost](#dns-boost-does-not-answer) |
+| 9 | NS delegation | `dig +short NS dns.example.com` (after you add the record) | `vpn.example.com.` | the record is missing or wrong — section 3 |
+| 10 | The menu | `menu` | banner, service table, numbered menu | [A tool is "not found"](#the-menu-says-a-tool-is-not-found) |
+
+Then create one test account of each kind you plan to sell (section 6)
+and connect once from a real client before creating the rest: a link
+that does not connect now will not connect for a customer either.
+
 
 ## 3. Domain setup
 
@@ -228,6 +287,31 @@ The Web UI is installed at `https://<your-domain>/panel/`
 - **Check who is online:** menu → `16` (Online Users), or the web UI
   Online page. **Check usage:** menu → `17` (Usage), or the web UI
   Usage page.
+
+### First connection smoke test
+
+Do this once per protocol you intend to use, right after the first
+account exists:
+
+1. Copy the link the menu printed (or run the menu again and use
+   Show Client Config / Account-Link).
+2. Import it into a real client on a phone or laptop — Hiddify,
+   v2rayNG, NekoBox, Streisand, Shadowrocket, the official Mieru app,
+   or the native IKEv2 dialog (which needs no app).
+3. Connect, then browse to any HTTP site.
+4. Confirm the server sees it: menu → `16` (Online Users) lists the
+   username, and after about 5 minutes menu → `17` (Usage) shows a
+   non-zero GB figure (the collector runs every 5 minutes — see
+   section 10, "Usage shows 0.00 GB for everyone").
+5. Disconnect and confirm the user disappears from Online Users (SSH
+   sessions drop immediately; Xray counts activity in the last
+   15 minutes, so it may linger a little).
+
+If step 3 fails, the problem is almost always one of four things: the
+link was copied truncated, the client uses the wrong SNI or port, the
+cloud firewall blocks that port, or the certificate does not cover the
+SNI. Work through section 10 in that order before changing any config.
+
 
 ## 7. Updating, notifications and Hysteria2
 
@@ -624,7 +708,7 @@ instead, run `./setup.sh --force`. The end-of-install table now lists
 every service with its real ACTIVE/OFFLINE state, so a failed service
 is visible immediately.
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 ### The menu shows `(unknown)` for ISP
 The ISP lookup tries five free APIs with short timeouts and caches the

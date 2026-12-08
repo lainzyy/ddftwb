@@ -7,7 +7,7 @@
 #  Creates an SSH account with limits:
 #   - expiry in days (account expiry via useradd -e)
 #   - data limit in GB (0 = Unlimited), enforced by the
-#     iptables accounting + 10-minute check (see README)
+#     iptables accounting + 10-minute check (see docs/REFERENCE.md)
 #   - max simultaneous connections (0 = Unlimited), enforced
 #     at login (/etc/profile.d/vpn-limit.sh) and by the
 #     10-minute sweep, which ends sessions over the limit
@@ -185,7 +185,7 @@ user_record "$user" "ssh" "" "$EXP" "$gb" "$conn" ||
         exit 1
     }
 
-# iptables accounting: count this user's outbound bytes (see README).
+# iptables accounting: count this user's outbound bytes (see docs/REFERENCE.md).
 if command -v iptables >/dev/null 2>&1; then
     iptables -N VPNACCT 2>/dev/null || true
     iptables -C OUTPUT -j VPNACCT 2>/dev/null || iptables -A OUTPUT -j VPNACCT 2>/dev/null || true

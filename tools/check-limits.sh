@@ -6,7 +6,7 @@
 #  AutoVPN-Pro - tools/check-limits.sh
 #  Enforces data + connection limits every 10 minutes (cron).
 #
-#  Honest mechanism (see README):
+#  Honest mechanism (see docs/REFERENCE.md):
 #   - Data: GB used comes from /etc/vpn/usage/<user>.json
 #     (tools/usage-collect.sh, real counters). When used >=
 #     limit and the limit is > 0, the account is LOCKED:
@@ -34,7 +34,7 @@
 #   - Connections: for SSH users, `who` counts live sessions.
 #     Sessions beyond the limit are killed (newest first).
 #     Xray has no persistent session table, so no connection
-#     limit is enforced for Xray users (documented in README).
+#     limit is enforced for Xray users (documented in docs/REFERENCE.md).
 # ==========================================================
 set -u
 USERS_DIR="/etc/vpn/users"

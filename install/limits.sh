@@ -11,7 +11,7 @@
 #   - /etc/cron.d/autovpn-notify : every 6 hours, sends Telegram
 #     alerts when a user is near a data limit or about to expire
 #     (tools/notify.sh — silent until the Telegram bot is set up)
-#  Enforcement is documented honestly in README.md:
+#  Enforcement is documented honestly in docs/REFERENCE.md:
 #  expiry is exact (account expiry + daily removal), data is
 #  measured by real counters and checked every 10 minutes,
 #  connections are checked at login (profile hook) and by the

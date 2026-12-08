@@ -8,6 +8,14 @@ AutoscriptXRAY). Focused Go/Python transport tests; no CI or lint config.
 
 `CONTRACT.md` is binding. Highest-impact rules it enforces:
 
+Docs layout: `README.md` is the short front page (features,
+requirements, quick install, doc index); `INSTALL.md` is the
+step-by-step VPS deployment guide; `docs/CHANGELOG.md` holds all
+version history; `docs/PROTOCOLS.md` the protocol and port tables;
+`docs/REFERENCE.md` the counters, limits, downloads, transports,
+gateway and debugging. Keep new prose in the matching file instead
+of growing the README.
+
 - **English only** everywhere; copyright line in EVERY file
   (`2026//ddftwb`).
   `verify_copyright()` in `install/common.sh` auto-restores it.
@@ -102,7 +110,7 @@ FAILED and retried up to 3× with `repair_environment` in between.
   release assets (added manually). No script reads it — installers
   download from the release URL directly. Not gitignored; don't commit it.
 - **`VERSION` has no trailing newline** (`2.59`). `theme.sh` reads it for
-  the banner, so bump it together with the README changelog section.
+  the banner, so bump it together with the newest section in `docs/CHANGELOG.md`.
 - Extensionless scripts (`m-*`, `tools-menu`) are installed to `/usr/bin`
   by name in `setup.sh` — renaming one means editing that loop.
 - Hysteria1 (UDP 2005, `hysteria1-server`, JSON config) is a completely
