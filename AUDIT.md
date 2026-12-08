@@ -123,20 +123,24 @@ Formatting is not cosmetic here — `shfmt` canonicalises redirections
 fixture now matches `cat >+\s*/etc/stunnel/stunnel.conf` instead of
 requiring a space.
 
-Full runs occasionally return HTTP 502 from the native gateway tests
-(`test_tunnel_survives_more_than_sixty_seconds_idle`,
+Full runs occasionally returned HTTP 502 from the native gateway
+tests (`test_tunnel_survives_more_than_sixty_seconds_idle`,
 `test_ws_and_wss_paths_with_and_without_alpn`); the isolated native
-class (9 tests) passes every time. The idle test prints
-`nginx-error.log` on a handshake failure, and that capture now shows
-two distinct things on this Termux/Android host: ADB `CNXN` packets
-arriving at the test's PROXY-protocol listener (`broken header:
-"CNXN..." while reading PROXY protocol`), and
+class (9 tests) passed every time. The idle test prints
+`nginx-error.log` on a handshake failure, and that capture showed
 `connect() failed (111: Connection refused) ... upstream:
 http://127.0.0.1:<port>/vmess` — nginx proxying to an upstream socket
-that had already closed. So the 502 is a port/startup race amplified by
-unrelated local traffic on a shared device, not a gateway config
-regression: it reproduces only under full-suite load. Re-run the class
-in isolation before treating a 502 as a real failure.
+that had already closed, next to stray bytes from unrelated local
+traffic on this shared Android/Termux dev host hitting the test's
+PROXY-protocol listener. The 502 was therefore a port/startup race in
+the fixture (a port picked by bind-to-0 and immediately released could
+be taken by another process before the real listener bound), not a
+gateway config regression; it reproduced only under full-suite load.
+The fixture now holds every reserved port until its listener binds
+(`reserve()`/`release()` in `setUpClass`, and the holders are dropped
+right before each process starts), which closes that window. Nothing
+above concerns the deployed server: the target is a fresh Ubuntu/Debian
+VPS with no such local traffic.
 
 ## Required fresh-VPS checks
 
