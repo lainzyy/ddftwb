@@ -1264,6 +1264,9 @@ heal_services() {
     open_firewall_ports
     for pair in "${HEAL_MAP[@]}"; do
         unit="${pair%%:*}"; mod="${pair##*:}"
+        # Optional addons are never provisioned by the default setup heal pass.
+        if [[ "$mod" == openvpn && ! -f /etc/openvpn/server/server.conf ]]; then continue; fi
+        if [[ "$mod" == ikev2 ]] && { [[ ! -f /etc/ipsec.conf || ! -f /etc/ikev2/users.db ]]; }; then continue; fi
         systemctl cat "$unit" >/dev/null 2>&1 || continue
         systemctl is-active --quiet "$unit" 2>/dev/null && continue
         # Do not start disabled alternatives (especially Go/Python WS pairs)

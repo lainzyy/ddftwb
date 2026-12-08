@@ -38,11 +38,17 @@ The installer:
 3. Asks for your **main domain** (see section 3).
 4. Asks whether to install the Web UI and the Telegram bot.
 5. Runs the protocol modules, including Nginx, Xray + certificate, SSH
-   WS/WSS + stunnel, WireGuard, ZiVPN, OpenVPN, SlowDNS, DNS Boost,
-   Slipstream, Hysteria1/2, sing-box AnyTLS/TUIC, Juicity, Mieru and
-   IKEv2, followed by HAProxy and the selected management services.
+   WS/WSS + stunnel, WireGuard, ZiVPN, SlowDNS, DNS Boost,
+   Slipstream, Hysteria1/2, sing-box AnyTLS/TUIC, Juicity and Mieru,
+   followed by HAProxy and the selected management services.
    Unsupported modules are recorded as skipped.
 6. Installs the menu (`menu` / `vpn`) and all sub-menus and tools.
+
+OpenVPN and IKEv2 are optional addons. Setup, resume and `--force` do not
+install them. After setup, open `menu` → **14 (OpenVPN Addon)** or
+**23 (IKEv2 Addon)** → **i (Install / Reinstall)**. The submenu reports
+installation failures and allows retry. Existing addons and accounts remain
+available; they are not removed when setup is rerun.
 
 A failed module prints a warning and installation continues through the
 remaining modules. The final deployment stages the menu and script tree;
@@ -323,11 +329,19 @@ Clash Meta, Streisand or Shadowrocket** (it does NOT work in
 DarkTunnel). The SNI must match the server certificate (the main
 domain). Carrier billing depends on the operator and plan.
 
-### IKEv2/IPsec (UDP 500 + 4500, no app needed)
+### OpenVPN addon (UDP 1194)
 
-IKEv2 is installed by default (menu option **23**, server:
-StrongSwan). It is the only protocol here that needs **no app at
-all**: iOS, Android, Windows and macOS all have a native IKEv2
+OpenVPN is optional. Open `menu` → **14 (OpenVPN Addon)** → **i** to install
+it manually. After installation, the same submenu provides account creation,
+trial, renewal, deletion and `.ovpn` export. Allow UDP 1194 through the cloud
+firewall when using this addon. Reinstall preserves the existing CA/PKI and
+revocation list; incomplete identity state requires recovery.
+
+### IKEv2/IPsec addon (UDP 500 + 4500, no app needed)
+
+IKEv2 is optional: open `menu` → **23 (IKEv2 Addon)** → **i** to install
+it manually (server: StrongSwan). It is the only protocol here that needs
+**no app at all**: iOS, Android, Windows and macOS all have a native IKEv2
 client built in — add the VPN in the system settings with the
 server domain, a Remote ID equal to the domain, and the username
 + password from the menu. Auth is server certificate +

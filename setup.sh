@@ -39,7 +39,8 @@ installer_lock || exit 1
 
 # ---------- resume / --force (v2.38) ----------
 # --force / --reinstall ignores the install state file and runs
-# every module again. Unknown arguments warn and the install still
+# every default module again. Optional addons remain menu-only.
+# Unknown arguments warn and the install still
 # resumes — it never aborts on a typo here.
 INSTALL_RESUME=1
 INSTALL_FORCE=0
@@ -58,7 +59,8 @@ while [[ $# -gt 0 ]]; do
             echo "  (no argument)  Resume a previous install: completed steps"
             echo "                 are skipped, failed / missing steps run."
             echo "  --force        Ignore the install state and run every"
-            echo "                 module again from scratch."
+            echo "                 default module again from scratch."
+            echo "  OpenVPN and IKEv2 are optional CLI addons (menu 14 / 23)."
             exit 0
             ;;
         *)
@@ -122,7 +124,7 @@ step "Repository: $REPO_URL"
 # Shown up front so the user knows immediately whether this run is
 # resuming or starting over — not halfway through the module list.
 if [[ "$INSTALL_FORCE" == "1" ]]; then
-    step "Full reinstall requested (--force): ignoring previous install state, every module will run again."
+    step "Full reinstall requested (--force): ignoring previous install state, every default module will run again."
 elif [[ -f "$INSTALL_STATE_FILE" ]]; then
     RESUMED_DONE="$(install_state_count_done)"
     if (( RESUMED_DONE > 0 )); then
@@ -278,9 +280,9 @@ read -rp "Install the Telegram bot (needs a bot token later)? [Y/n]: " _ans || t
 chmod +x "$SCRIPT_DIR"/install/*.sh 2>/dev/null || true
 # Total module count for the numbered progress headers. Web UI and
 # Telegram are optional, so count only the ones actually enabled.
-# 21 base modules (the 20 below HAProxy plus Account Limits at the
-# end) + 1 each for Web UI / Telegram when enabled.
-MODULE_TOTAL=21
+# 19 default modules, including Account Limits, plus 1 each for
+# Web UI / Telegram when enabled. OpenVPN and IKEv2 are menu addons.
+MODULE_TOTAL=19
 [[ "$INSTALL_WEBUI" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 [[ "$INSTALL_TELEGRAM" == "y" ]] && MODULE_TOTAL=$(( MODULE_TOTAL + 1 ))
 run_module "NGINX Reverse Proxy" "$SCRIPT_DIR/install/nginx.sh"
@@ -290,7 +292,6 @@ run_module "SSH + WebSocket"     "$SCRIPT_DIR/install/ssh.sh"
 run_module "stunnel (raw SSH over TLS)" "$SCRIPT_DIR/install/stunnel.sh"
 run_module "WireGuard"           "$SCRIPT_DIR/install/wg.sh"
 run_module "UDP ZiVPN"           "$SCRIPT_DIR/install/zivpn.sh"
-run_module "OpenVPN"             "$SCRIPT_DIR/install/openvpn.sh"
 run_module "SlowDNS (DNSTT)"     "$SCRIPT_DIR/install/slowdns.sh"
 run_module "DNS Boost (parallel DNSTT + V2Ray)" "$SCRIPT_DIR/install/dnsboost.sh"
 run_module "Slipstream (QUIC over DNS)" "$SCRIPT_DIR/install/slipstream.sh"
@@ -300,7 +301,6 @@ run_module "AnyTLS (sing-box)"   "$SCRIPT_DIR/install/anytls.sh"
 run_module "Juicity (QUIC/UDP)"  "$SCRIPT_DIR/install/juicity.sh"
 run_module "Mieru (obfuscated)"  "$SCRIPT_DIR/install/mieru.sh"
 run_module "TUIC (sing-box)"     "$SCRIPT_DIR/install/tuic.sh"
-run_module "IKEv2/IPsec (StrongSwan)" "$SCRIPT_DIR/install/ikev2.sh"
 run_module "mKCP + XHTTP-H3 ports" "$SCRIPT_DIR/install/mkcp-xhttp.sh"
 run_module "HAProxy"             "$SCRIPT_DIR/install/haproxy.sh"
 if [[ "$INSTALL_WEBUI" == "y" ]]; then
@@ -419,7 +419,9 @@ fi
 print_svc stunnel4 "stunnel (raw SSH over TLS)"
 print_svc haproxy "HAProxy (front door)"
 print_svc wg-quick@wg0 "WireGuard"
-print_svc openvpn-server@server "OpenVPN"
+if [[ -f /etc/openvpn/server/server.conf ]]; then
+    print_svc openvpn-server@server "OpenVPN (optional addon)"
+fi
 print_svc zivpn "UDP ZiVPN"
 print_svc udp-custom "UDP Custom"
 print_svc udpgw "BadVPN UDPGW"
@@ -433,7 +435,9 @@ print_svc_port sing-box tcp 14443 "AnyTLS (sing-box, backend TCP 14443)"
 print_svc juicity-server "Juicity (QUIC/UDP 8443)"
 print_svc_mieru
 print_svc_port sing-box udp 9443 "TUIC (shares sing-box with AnyTLS)"
-print_svc strongswan-starter "IKEv2/IPsec (StrongSwan)"
+if [[ -f /etc/ipsec.conf && -f /etc/ikev2/users.db ]]; then
+    print_svc strongswan-starter "IKEv2/IPsec (optional addon)"
+fi
 # No systemd unit of their own: VLESS Reality, mKCP and XHTTP-H3 are
 # inbounds inside Xray, so their line mirrors Xray's live state and
 # says so — a separate check would be inventing a service.
@@ -482,6 +486,7 @@ fi
 theme_footer
 echo ""
 echo -e "Open the menu any time with:  menu   (or: vpn)"
+echo "Optional addons: OpenVPN (menu 14) / IKEv2 (menu 23), then i to install."
 echo -e "Web UI (if installed):       https://<your-domain>/panel/"
 echo -e "A reboot is recommended:     reboot"
 echo ""

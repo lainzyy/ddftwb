@@ -707,5 +707,139 @@ elif action == "gen-crl":
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertTrue((server / "crl.pem").exists())
 
+
+class OptionalAddonTests(LifecycleSandbox):
+    def prepare(self, protocol, fail=False, installed=False):
+        library = self.copy("lib.sh")
+        self.copy("install/common.sh")
+        script = self.copy(protocol + "/m-" + protocol)
+        if protocol == "openvpn": self.copy("openvpn/ovpn-lib.sh")
+        directory = self.system / "etc/autoscriptvpn"
+        directory.mkdir(parents=True)
+        (directory / "lib.sh").write_text('source "' + str(library) + '"\n')
+        (directory / "theme.sh").write_text('''# 2026//ddftwb
+GOLD=; NC=; AQUA=; MAGENTA=; GREEN=; RED=
+theme_banner() { echo "$*"; }
+theme_section() { :; }; theme_end() { :; }; theme_footer() { :; }
+theme_item() { echo "$1 $2"; }
+theme_ok() { echo "$*"; }; theme_err() { echo "$*"; }
+''')
+        self.tool("clear", "#!/bin/bash\n# 2026//ddftwb\nexit 0\n")
+        self.tool("menu", "#!/bin/bash\n# 2026//ddftwb\nexit 0\n")
+        config = self.system / ("etc/openvpn/server/server.conf" if protocol == "openvpn" else "etc/ipsec.conf")
+        database = self.system / "etc/ikev2/users.db"
+        installer = self.project / "install" / (protocol + ".sh")
+        self.env["ADDON_LOG"] = str(self.work / "addon.log")
+        installer.write_text('#!/bin/bash\n# 2026//ddftwb\necho install >> "$ADDON_LOG"\n' +
+                             ('exit 1\n' if fail else
+                              'mkdir -p "' + str(config.parent) + '" "' + str(database.parent) + '"\n' +
+                              'echo installed > "' + str(config) + '"\ntouch "' + str(database) + '"\n'))
+        if installed:
+            config.parent.mkdir(parents=True, exist_ok=True)
+            config.write_text("existing config\n")
+            database.parent.mkdir(parents=True, exist_ok=True)
+            database.write_text("alice Secret123 2099-01-01\n")
+        self.env["TERM"] = "xterm"
+        return script, config
+
+    def run_menu(self, script, data):
+        return subprocess.run(["bash", str(script)], input=data, cwd=self.work,
+                              env=self.env, capture_output=True, text=True, timeout=15)
+
+    def check_fresh_menu(self, protocol):
+        script, config = self.prepare(protocol)
+        result = self.run_menu(script, "x\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("NOT INSTALLED", result.stdout)
+        self.assertIn("Install / Reinstall", result.stdout)
+        self.assertNotIn("Add User", result.stdout)
+        self.assertNotIn("Add OpenVPN Account", result.stdout)
+        self.assertFalse(config.exists())
+        self.assertFalse((self.work / "addon.log").exists())
+        result = self.run_menu(script, "1\n\nx\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("addon first", result.stdout)
+        self.assertFalse((self.work / "addon.log").exists())
+
+    def test_fresh_openvpn_requires_explicit_install(self):
+        self.check_fresh_menu("openvpn")
+
+    def test_fresh_ikev2_requires_explicit_install(self):
+        self.check_fresh_menu("ikev2")
+
+    def check_install(self, protocol):
+        script, config = self.prepare(protocol)
+        result = self.run_menu(script, "i\n\nx\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.work / "addon.log").read_text(), "install\n")
+        self.assertTrue(config.exists())
+        self.assertIn("addon installed", result.stdout)
+        self.assertIn("Add OpenVPN Account" if protocol == "openvpn" else "Add User", result.stdout)
+        # The installer fixture has no executable bit: menus must invoke Bash.
+        self.assertEqual((self.project / "install" / (protocol + ".sh")).stat().st_mode & 0o111, 0)
+
+    def test_openvpn_install_returns_to_account_menu(self):
+        self.check_install("openvpn")
+
+    def test_ikev2_install_returns_to_account_menu(self):
+        self.check_install("ikev2")
+
+    def check_failure(self, protocol):
+        script, config = self.prepare(protocol, fail=True)
+        result = self.run_menu(script, "i\n\nx\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("installation failed", result.stdout)
+        self.assertNotIn("addon installed.", result.stdout)
+        self.assertFalse(config.exists())
+        self.assertIn("NOT INSTALLED", result.stdout)
+
+    def test_failed_openvpn_install_remains_optional(self):
+        self.check_failure("openvpn")
+
+    def test_failed_ikev2_install_remains_optional(self):
+        self.check_failure("ikev2")
+
+    def test_existing_addon_menu_keeps_accounts_without_reinstall(self):
+        script, config = self.prepare("ikev2", installed=True)
+        result = self.run_menu(script, "x\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("OFFLINE", result.stdout)
+        self.assertIn("Add User", result.stdout)
+        self.assertEqual(config.read_text(), "existing config\n")
+        self.assertFalse((self.work / "addon.log").exists())
+
+    def test_default_module_flow_excludes_addons_and_has_correct_total(self):
+        source = (ROOT / "setup.sh").read_text()
+        start = source.index("MODULE_TOTAL=")
+        end = source.index("# ---------- install menu", start)
+        flow = source[start:end]
+        command = 'SCRIPT_DIR="' + str(self.project) + '''"
+INSTALL_WEBUI=n; INSTALL_TELEGRAM=n
+run_module() { printf '%s\n' "$2"; }
+''' + flow + '\nprintf "total=%s\\n" "$MODULE_TOTAL"\n'
+        result = self.run_bash(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        modules = result.stdout.splitlines()
+        self.assertEqual(modules[-1], "total=19")
+        self.assertEqual(len(modules[:-1]), 19)
+        self.assertFalse(any(p.endswith(("/openvpn.sh", "/ikev2.sh")) for p in modules[:-1]))
+
+    def test_heal_does_not_install_missing_addons_from_enabled_package_units(self):
+        self.prepare("ikev2")
+        common = (ROOT / "install/common.sh").read_text()
+        heal = common[common.index("heal_services() {"):].split("\n}\n", 1)[0] + "\n}\n"
+        command = '''
+step() { :; }; warn() { :; }; ok() { :; }; err() { :; }
+HEAL_MAP=("openvpn-server@server:openvpn" "strongswan-starter:ikev2")
+HEALED_REPORT=()
+SCRIPT_DIR="''' + str(self.project) + '''"
+''' + self.scoped(heal) + "\nheal_services\n"
+        self.state.write_text(json.dumps({"openvpn-server@server": dict(active=False, enabled="enabled"),
+                                         "strongswan-starter": dict(active=False, enabled="enabled")}))
+        result = self.run_bash(command)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.work / "addon.log").exists())
+        self.assertFalse(json.loads(self.state.read_text())["strongswan-starter"]["active"])
+
 if __name__ == "__main__":
     unittest.main()

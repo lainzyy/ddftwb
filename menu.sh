@@ -84,7 +84,7 @@ UDPCUSTOM=$(svc_status udp-custom)
 DROPBEARWS=$(svc_status dropbear-ws)
 STUNNELWS=$(svc_status stunnel-ws)
 DROPBEAR=$(svc_status dropbear)
-OPENVPN=$(svc_status openvpn-server@server)
+OPENVPN=$(addon_status openvpn)
 SLOWDNS=$(svc_status slowdns)
 HAPROXY=$(svc_status haproxy)
 HYSTERIA=$(svc_status hysteria-server)
@@ -93,7 +93,7 @@ ANYTLS=$(svc_status sing-box)
 JUICITY=$(svc_status juicity-server)
 MIERU=$(mita status 2>/dev/null | grep -qi "RUNNING" && echo ONLINE || svc_status mita)
 TUIC=$(svc_status sing-box)
-IKEV2=$(svc_status strongswan-starter)
+IKEV2=$(addon_status ikev2)
 DNSBOOST=$(svc_status dns-router)
 SLIPSTREAM=$(svc_status slipstream)
 
@@ -173,15 +173,15 @@ theme_end
 # ---------- service ----------
 theme_section "SERVICE"
 # One row of two "NAME : STATUS" pairs. Names are padded to 10 and
-# statuses to 7 with printf, so every colon lines up whether a
-# service is ONLINE (6) or OFFLINE (7). (Hand-counted spaces drifted:
+# statuses to 13 with printf, including NOT INSTALLED, so the
+# second service column stays aligned. (Hand-counted spaces drifted:
 # the WSS row had one space too few before the second name.)
 svc_line() {
     local n1="$1" s1="$2" n2="$3" s2="$4" c1 c2
-    [[ "$s1" == "ONLINE" ]] && c1="$GREEN" || c1="$RED"
+    case "$s1" in ONLINE) c1="$GREEN" ;; 'NOT INSTALLED') c1="$YELLOW" ;; *) c1="$RED" ;; esac
     if [[ -n "$n2" ]]; then
-        [[ "$s2" == "ONLINE" ]] && c2="$GREEN" || c2="$RED"
-        printf " %b%-10s%b: %b%-7s%b  %b%-10s%b: %b%s%b\n" \
+        case "$s2" in ONLINE) c2="$GREEN" ;; 'NOT INSTALLED') c2="$YELLOW" ;; *) c2="$RED" ;; esac
+        printf " %b%-10s%b: %b%-13s%b  %b%-10s%b: %b%s%b\n" \
             "$AQUA" "$n1" "$NC" "$c1" "$s1" "$NC" "$AQUA" "$n2" "$NC" "$c2" "$s2" "$NC"
     else
         printf " %b%-10s%b: %b%s%b\n" "$AQUA" "$n1" "$NC" "$c1" "$s1" "$NC"
@@ -207,12 +207,12 @@ echo -e " ${MAGENTA}❮${GOLD}3${MAGENTA}❯${NC} ${WHITE}VLESS${NC}        ${MA
 echo -e " ${MAGENTA}❮${GOLD}4${MAGENTA}❯${NC} ${WHITE}TROJAN${NC}       ${MAGENTA}❮${GOLD}11${MAGENTA}❯${NC} ${WHITE}REBOOT VPS${NC}"
 echo -e " ${MAGENTA}❮${GOLD}5${MAGENTA}❯${NC} ${WHITE}SSWS${NC}         ${MAGENTA}❮${GOLD}12${MAGENTA}❯${NC} ${WHITE}UNINSTALL${NC}"
 echo -e " ${MAGENTA}❮${GOLD}6${MAGENTA}❯${NC} ${WHITE}WIREGUARD${NC}    ${MAGENTA}❮${GOLD}13${MAGENTA}❯${NC} ${WHITE}UDP CUSTOM${NC}"
-echo -e " ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} ${WHITE}UDP ZIVPN${NC}    ${MAGENTA}❮${GOLD}14${MAGENTA}❯${NC} ${WHITE}OPENVPN${NC}"
+echo -e " ${MAGENTA}❮${GOLD}7${MAGENTA}❯${NC} ${WHITE}UDP ZIVPN${NC}    ${MAGENTA}❮${GOLD}14${MAGENTA}❯${NC} ${WHITE}OPENVPN ADDON${NC}"
 echo -e " ${MAGENTA}❮${GOLD}15${MAGENTA}❯${NC} ${WHITE}SLOWDNS${NC}      ${MAGENTA}❮${GOLD}16${MAGENTA}❯${NC} ${WHITE}ONLINE USERS${NC}"
 echo -e " ${MAGENTA}❮${GOLD}17${MAGENTA}❯${NC} ${WHITE}USAGE${NC}        ${MAGENTA}❮${GOLD}18${MAGENTA}❯${NC} ${WHITE}HYSTERIA${NC}"
 echo -e " ${MAGENTA}❮${GOLD}19${MAGENTA}❯${NC} ${WHITE}ANYTLS${NC}       ${MAGENTA}❮${GOLD}20${MAGENTA}❯${NC} ${WHITE}JUICITY${NC}"
 echo -e " ${MAGENTA}❮${GOLD}21${MAGENTA}❯${NC} ${WHITE}MIERU${NC}        ${MAGENTA}❮${GOLD}22${MAGENTA}❯${NC} ${WHITE}TUIC${NC}"
-echo -e " ${MAGENTA}❮${GOLD}23${MAGENTA}❯${NC} ${WHITE}IKEV2${NC}        ${MAGENTA}❮${GOLD}24${MAGENTA}❯${NC} ${WHITE}DNS BOOST${NC}"
+echo -e " ${MAGENTA}❮${GOLD}23${MAGENTA}❯${NC} ${WHITE}IKEV2 ADDON${NC}  ${MAGENTA}❮${GOLD}24${MAGENTA}❯${NC} ${WHITE}DNS BOOST${NC}"
 echo -e " ${MAGENTA}❮${GOLD}25${MAGENTA}❯${NC} ${WHITE}REALITY${NC}       ${MAGENTA}❮${GOLD}26${MAGENTA}❯${NC} ${WHITE}SLIPSTREAM${NC}"
 echo -e " ${MAGENTA}❮${GOLD}27${MAGENTA}❯${NC} ${WHITE}MANAGE SERVICES${NC}    ${MAGENTA}❮${GOLD}x${MAGENTA}❯${NC} ${WHITE}EXIT${NC}"
 echo -e " ${MAGENTA}❮${GOLD}28${MAGENTA}❯${NC} ${WHITE}HYSTERIA1${NC}"

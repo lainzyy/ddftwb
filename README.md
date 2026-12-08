@@ -16,10 +16,11 @@
 
 AutoVPN-Pro is an improved copy of AutoscriptXRAY: Bash installers and small
 Go/Python services that set up SSH over WebSocket-style/SSL transports, an
-Xray core (VMess, VLESS, Trojan, Shadowsocks), WireGuard, OpenVPN, SlowDNS
+Xray core (VMess, VLESS, Trojan, Shadowsocks), WireGuard, SlowDNS
 (DNSTT), UDP tunnels and an HAProxy front door on a fresh VPS, and manage
 them through one interactive menu, a web UI and a Telegram bot. Every screen
-shares one violet-to-magenta theme, defined once in `theme.sh`.
+shares one violet-to-magenta theme, defined once in `theme.sh`. OpenVPN and
+IKEv2 are optional addons installed from the CLI when needed.
 
 > **Status:** revised build, not yet live-tested on a real VPS. The feature
 > list describes what the scripts are designed to install and manage.
@@ -32,7 +33,7 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | SSH WS      | OpenSSH, Dropbear, SSH WS (no TLS), SSH WSS (TLS), UDP Custom, BadVPN UDPGW, account limits (days/GB/connections) |
 | XRAY Core   | VMess, VLESS, Trojan, Shadowsocks, gRPC, NGINX Reverse Proxy, Auto SSL, UUID editing, per-user traffic stats |
 | WireGuard   | WireGuard VPN, Client Generator, QR Code                                                    |
-| OpenVPN     | OpenVPN UDP 1194, local PKI, client template                                                |
+| OpenVPN     | Optional addon (menu 14 → i): UDP 1194, local PKI, client template                                                |
 | SlowDNS     | DNSTT DNS tunnelling, UDP 53                                                                |
 | DNS Boost   | Parallel DNSTT tunnels + V2Ray (SOCKS) over DNS, UDP 53 — for SIMs with only DNS open |
 | Hysteria2   | Hysteria2 (QUIC/UDP) on UDP 443, same TLS certificate as Xray, per-user passwords, `hysteria2://` links |
@@ -41,7 +42,7 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
 | Juicity     | Juicity (QUIC/UDP) on UDP 8443, same TLS certificate as Xray, per-user UUID + password, `juicity://` links (Shadowrocket / NekoBox / Stash) |
 | Mieru       | Mieru (obfuscated, looks like random data) on TCP 9443, no certificate, no SNI, per-user passwords, `mierus://` links (official Mieru app / Clash Meta) |
 | TUIC        | TUIC v5 (QUIC/UDP) on UDP 9443, sing-box inbound (same instance as AnyTLS), per-user UUID + password, `tuic://` links (Hiddify / NekoBox / sing-box / Clash Meta) |
-| IKEv2       | IKEv2/IPsec (StrongSwan) on UDP 500 + 4500, native client in iOS / Android / Windows / macOS, no app needed, username + password |
+| IKEv2       | Optional addon (menu 23 → i): IKEv2/IPsec (StrongSwan) on UDP 500 + 4500, native client in iOS / Android / Windows / macOS, no app needed, username + password |
 | mKCP        | VMess/VLESS over mKCP (UDP) — VMess 16491, VLESS 16492, TLS + shared mask, `v2rayNG / v2rayN / Hiddify` |
 | XHTTP-H3    | VLESS over XHTTP stream-one + HTTP/3 (QUIC) on UDP 16493, `v2rayNG / v2rayN / Hiddify` |
 | UDP Tunnel  | UDP Custom, ZIVPN UDP, BadVPN UDPGW                                                         |
@@ -72,6 +73,14 @@ shares one violet-to-magenta theme, defined once in `theme.sh`.
   Self-signed fallback certificates use the same validated deployment path.
 - Direct UDP exceptions survive ZiVPN reruns and UDP Custom restarts.
   Firewall allowances include Hysteria1 UDP 2005 and SSH TCP 2082/2096.
+
+## Unreleased — optional VPN addons
+
+- OpenVPN and IKEv2 are excluded from default setup, resume and full reinstall.
+  Install them explicitly with `menu` → **14 (OpenVPN Addon)** or
+  **23 (IKEv2 Addon)** → **i (Install / Reinstall)**.
+- Existing installations and accounts remain managed. Uninstalled addons show
+  `NOT INSTALLED`, and account actions appear after their configuration exists.
 
 ## Unreleased — installation lifecycle audit
 
@@ -439,8 +448,9 @@ from menu 25. See INSTALL.md section 7.
   it as TLS passthrough before inspecting other TLS traffic. Per-user passwords,
   managed from menu option 19, with `anytls://` links. The SNI must match
   the subdomain certificate; carrier billing depends on the operator and plan.
-- **Juicity, Mieru, TUIC, IKEv2, mKCP, XHTTP-H3.** Six more protocols,
-  all installed by default. **Juicity** (menu 20) is a QUIC/UDP proxy
+- **Juicity, Mieru, TUIC, IKEv2, mKCP, XHTTP-H3.** Additional protocols;
+  IKEv2 is an optional addon, while the others are installed by default.
+  **Juicity** (menu 20) is a QUIC/UDP proxy
   on UDP 8443 with per-user UUID + password and `juicity://` links
   (Shadowrocket / NekoBox / Stash). **Mieru** (menu 21) is an
   obfuscation protocol on TCP 9443 whose traffic looks like random

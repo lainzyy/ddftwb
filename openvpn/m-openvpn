@@ -17,7 +17,9 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/ovpn-lib.sh"
 
 clear
-theme_banner "MENU OPENVPN"
+theme_banner "MENU OPENVPN — OPTIONAL ADDON"
+printf 'Status: %s\n\n' "$(addon_status openvpn)"
+if addon_installed openvpn; then
 theme_item "1" "Add OpenVPN Account"
 theme_item "2" "Delete OpenVPN Account"
 theme_item "3" "Renew OpenVPN Account"
@@ -27,9 +29,26 @@ theme_item "6" "Check OpenVPN Status"
 theme_item "7" "Restart OpenVPN"
 theme_item "8" "Repair OpenVPN PKI (rebuild CA + server cert)"
 theme_item "9" "Trial OpenVPN Account (1 day)"
+fi
+theme_item "i" "Install / Reinstall OpenVPN Addon"
 theme_item "x" "Back to main menu"
 theme_footer
-read -rp "$(echo -e "${GOLD}Select option: ${NC}")" opt
+read -rp "$(echo -e "${GOLD}Select option: ${NC}")" opt || exit 0
+
+if [[ "$opt" == i || "$opt" == I ]]; then
+    if addon_install openvpn; then
+        theme_ok "OpenVPN addon installed."
+    else
+        theme_err "OpenVPN addon installation failed. Review the installer output and retry."
+    fi
+    pause
+    exec bash "$0"
+fi
+if [[ "$opt" != x ]] && ! addon_installed openvpn; then
+    echo "Install the OpenVPN addon first: choose i from this menu."
+    pause
+    exec bash "$0"
+fi
 
 case $opt in
 1) clear; bash "$DIR/add-openvpn.sh" ;;

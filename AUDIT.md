@@ -9,6 +9,7 @@ reinstall, config rebuild, updater, uninstall and managed service startup.
 
 | Flow | Checked behaviour |
 | --- | --- |
+| Optional addons | OpenVPN and IKEv2 are excluded from default setup/resume/reinstall. CLI menus 14/23 install them explicitly; existing accounts and service management remain available. |
 | Installation concurrency | setup, managed module transactions, update and uninstall share an inherited flock. Child installers reuse the lock; independent operations fail before mutation. |
 | Module failure/retry | Managed paths and prior active/enabled service states are snapshotted privately before modification. Normal failures restore bytes, modes, ownership and symlinks; failed recovery retains its backup and reports its location. Exit 3 is unsupported, not success. |
 | Downloads/builds | Replacement binaries are staged before promotion. Working Dropbear and host keys are reused. Failed optional UDP downloads retain existing binaries/units. |

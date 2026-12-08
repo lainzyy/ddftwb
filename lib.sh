@@ -25,6 +25,42 @@ valid_password() { [[ "$1" =~ ^[A-Za-z0-9]{1,64}$ ]]; }
 valid_uuid() { [[ "${1,,}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; }
 new_uuid() { cat /proc/sys/kernel/random/uuid; }
 
+# Optional VPN addons are installed explicitly from their CLI submenus.
+addon_installed() {
+    case "${1:-}" in
+        openvpn) [[ -f /etc/openvpn/server/server.conf ]] ;;
+        ikev2) [[ -f /etc/ipsec.conf && -f /etc/ikev2/users.db ]] ;;
+        *) return 1 ;;
+    esac
+}
+
+addon_status() {
+    local unit
+    case "${1:-}" in
+        openvpn) unit=openvpn-server@server ;;
+        ikev2) unit=strongswan-starter ;;
+        *) return 1 ;;
+    esac
+    if systemctl is-active --quiet "$unit" 2>/dev/null; then
+        printf 'ONLINE'
+    elif addon_installed "$1"; then
+        printf 'OFFLINE'
+    else
+        printf 'NOT INSTALLED'
+    fi
+}
+
+addon_install() {
+    local proto="${1:-}" base
+    case "$proto" in openvpn|ikev2) ;; *) return 1 ;; esac
+    base="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
+    [[ -f "$base/install/$proto.sh" ]] || {
+        echo "ERROR: Addon installer is missing. Update the scripts and retry." >&2
+        return 1
+    }
+    bash "$base/install/$proto.sh"
+}
+
 # ---------- user records (shared by CLI, web UI and Telegram bot) ----------
 # user_record USERNAME PROTOCOL UUID EXPIRY DATA_GB CONN_LIMIT
 # v2.52: the old heredoc wrote the values raw — a quote in any field
